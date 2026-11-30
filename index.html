@@ -234,6 +234,18 @@
     .location-card { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:14px; }
     .location-card h4 { margin:0 0 8px; color:var(--primary); }
     .location-card .location-route { padding:7px 0; border-top:1px solid rgba(148,163,184,.14); font-size:12px; display:flex; justify-content:space-between; gap:8px; }
+    .shift-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:14px; }
+    .shift-card { background:linear-gradient(145deg,rgba(30,41,59,.9),rgba(15,23,42,.92)); border:1px solid var(--border); border-radius:14px; padding:16px; cursor:pointer; transition:.18s; }
+    .shift-card:hover { border-color:var(--primary); transform:translateY(-2px); }
+    .shift-card.selected { border-color:var(--primary); box-shadow:0 0 0 1px rgba(56,189,248,.25); }
+    .shift-card .shift-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+    .shift-card .shift-head strong { font-size:20px; color:var(--primary); }
+    .shift-card .shift-numbers { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .shift-card .shift-number { background:rgba(2,6,23,.28); border-radius:9px; padding:9px; }
+    .shift-card .shift-number small { display:block; color:var(--text-muted); font-size:11px; }
+    .shift-card .shift-number b { font-size:18px; }
+    .shift-progress { height:7px; background:rgba(148,163,184,.16); border-radius:8px; overflow:hidden; margin:12px 0 8px; }
+    .shift-progress i { display:block; height:100%; background:linear-gradient(90deg,var(--primary),#34d399); border-radius:inherit; }
 
     .pkg-counters {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0;
@@ -526,6 +538,23 @@
         <div class="panel-box">
           <div class="panel-title"><span>Rotas e Gaiolas por Turno, Localidade e Veículo</span><span style="font-size:12px;color:var(--text-muted);">Romaneio do dia</span></div>
           <div id="dashboard-location-summary" class="location-summary"><div style="color:var(--text-muted);font-size:13px;">Importe o romaneio para separar Campo Grande, Mobile Hub/Interior e veículos.</div></div>
+        </div>
+        <div class="panel-box">
+          <div class="panel-title"><span>Visão Geral do Turno — Produção, Recebimento e Expedição</span><span class="sync-pill"><span class="dot-pulse"></span> Ao vivo</span></div>
+          <p style="color:var(--text-muted);font-size:13px;margin-bottom:14px;">Carregue o romaneio de cada turno em <strong>Romaneio &amp; Dados</strong>. Os cartões não misturam AM1, AM2 e PM.</p>
+          <div id="shift-cards" class="shift-cards"><div style="color:var(--text-muted);font-size:13px;">Nenhum romaneio de turno carregado.</div></div>
+          <div id="shift-detail" class="panel-box" style="display:none;margin-top:14px;background:rgba(15,23,42,.38);"></div>
+        </div>
+        <div class="panel-box">
+          <div class="panel-title"><span>Consolidado do Dia — 3 Turnos</span><span style="font-size:12px;color:var(--text-muted);">AM1 + AM2 + PM</span></div>
+          <div class="kpi-grid" style="margin-bottom:0;">
+            <div class="kpi-card"><div class="label">Pacotes previstos</div><div class="val" id="dayExpectedPackages">0</div></div>
+            <div class="kpi-card"><div class="label">Pacotes recebidos</div><div class="val c-blue" id="dayReceivedPackages">0</div></div>
+            <div class="kpi-card"><div class="label">Rotas previstas</div><div class="val" id="dayExpectedRoutes">0</div></div>
+            <div class="kpi-card"><div class="label">Rotas expedidas</div><div class="val c-green" id="dayFinishedRoutes">0</div></div>
+            <div class="kpi-card"><div class="label">Faltou receber</div><div class="val" style="color:var(--yellow-vol);" id="dayMissingPackages">0</div></div>
+            <div class="kpi-card"><div class="label">Faltou expedir</div><div class="val c-red" id="dayMissingRoutes">0</div></div>
+          </div>
         </div>
       </section>
 
@@ -865,6 +894,11 @@
             Compatível com as colunas: <code>Sequence, Stop, SPX TN, Zipcode, Destination Address, City, Neighborhood, Latitude, Longitude, Planned AT, Corridor Cage, Rota</code> (CSV, TSV ou Excel .xlsx).
           </p>
           <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+            <select id="romaneio-turno" class="form-control" style="max-width:150px;">
+              <option value="AM1">Turno AM1</option>
+              <option value="AM2">Turno AM2</option>
+              <option value="PM">Turno PM</option>
+            </select>
             <input type="file" id="file-romaneio" accept=".csv,.txt,.xlsx,.xls" class="form-control" style="max-width:360px;" />
             <button class="btn btn-primary" onclick="importarArquivoRomaneio()">Carregar Arquivo</button>
             <button class="btn btn-secondary" onclick="carregarDadosExemplo()">Carregar Exemplo Teste</button>
@@ -1241,6 +1275,11 @@ const defaultDB = {
   ],
   rotas: [],
   pacotes: [],
+  turnos: {
+    AM1: { rotas: [], pacotes: [], received: 0, finalized: false, finalizedAt: '' },
+    AM2: { rotas: [], pacotes: [], received: 0, finalized: false, finalizedAt: '' },
+    PM: { rotas: [], pacotes: [], received: 0, finalized: false, finalizedAt: '' }
+  },
   logs: [],
   receive: {
     totalRecebido: 0,
@@ -1285,6 +1324,7 @@ function loadDB() {
       users: mergedUsers,
       config: { ...cloneData(defaultDB.config), ...(parsed.config || {}) },
       receive: { ...cloneData(defaultDB.receive), ...(parsed.receive || {}) },
+      turnos: { ...cloneData(defaultDB.turnos), ...(parsed.turnos || {}) },
       auditStats: { ...cloneData(defaultDB.auditStats), ...(parsed.auditStats || {}) },
       auditLive: { ...cloneData(defaultDB.auditLive), ...(parsed.auditLive || {}) },
       auditAlertResolutions: { ...(parsed.auditAlertResolutions || {}) },
@@ -1296,6 +1336,9 @@ function loadDB() {
 }
 
 let db = loadDB();
+if (db.rotas?.length && !Object.values(db.turnos || {}).some((turno) => turno.pacotes?.length)) {
+  db.turnos.AM1 = { rotas: db.rotas.map((r) => ({ ...r, turno: 'AM1' })), pacotes: db.pacotes.map((p) => ({ ...p, turno: 'AM1' })), received: Number(db.receive?.totalRecebido || 0), finalized: false, finalizedAt: '' };
+}
 let currentUser = null;
 let mesaSession = loadMesaSession();
 let isMesaMode = new URLSearchParams(window.location.search).get('modo') === 'mesa';
@@ -2487,6 +2530,8 @@ function carregarDadosExemplo() {
     { seq: 4, stop: 4, spxTn: 'BR261948528717P', zipcode: '79041-010', address: 'Rua do Seminário, 450', city: 'Campo Grande', neighborhood: 'Tiradentes', lat: -20.4775, lng: -54.5860, at: 'AT991003', cageOriginal: 'P-16', rotaAtual: 'P-16', rotaNome: 'Rota 019', tipo: 'NORMAL' },
     { seq: 5, stop: 5, spxTn: 'BR261948528718Q', zipcode: '79080-001', address: 'Av. Guaicurus, 3100', city: 'Campo Grande', neighborhood: 'Aero Rancho', lat: -20.5110, lng: -54.6340, at: 'AT991004', cageOriginal: 'P-20', rotaAtual: 'P-20', rotaNome: 'Rota 022', tipo: 'NORMAL' }
   ];
+  db.turnos.AM1 = { rotas: db.rotas.map((r) => ({ ...r, turno: 'AM1', packageCount: db.pacotes.filter((p) => p.cageOriginal === r.cage).length })), pacotes: db.pacotes.map((p) => ({ ...p, turno: 'AM1', lhTrip: p.lhTrip || 'LH exemplo' })), received: 0, finalized: false, finalizedAt: '' };
+  rebuildConsolidatedRomaneio();
 
   registrarLog('IMPORT_EXEMPLO', '-', 'Dados de exemplo carregados (P-14, P-15, P-16, P-20)');
   saveDB(true);
@@ -2494,7 +2539,76 @@ function carregarDadosExemplo() {
   alert('Dados de exemplo carregados! Teste bipar BR261948528714L em Coleta de Volumosos ou Realocar.');
 }
 
-function parseRowsToDB(rows) {
+function rebuildConsolidatedRomaneio() {
+  const allRoutes = [];
+  const allPackages = [];
+  Object.entries(db.turnos || {}).forEach(([turno, data]) => {
+    (data.rotas || []).forEach((r) => allRoutes.push({ ...r, turno }));
+    (data.pacotes || []).forEach((p) => allPackages.push({ ...p, turno }));
+  });
+  // Compatibilidade: se existirem dados antigos sem turnos, não os apaga.
+  if (!allRoutes.length && db.rotas?.length) return;
+  db.rotas = allRoutes;
+  db.pacotes = allPackages;
+}
+
+function shiftReceivedCount(turno, expected) {
+  const own = Number(db.turnos?.[turno]?.received || 0);
+  if (own) return Math.min(expected, own);
+  const byShift = db.receive?.byShift?.[turno];
+  if (Number(byShift || 0)) return Math.min(expected, Number(byShift));
+  let remaining = Number(db.receive?.totalRecebido || 0);
+  for (const shift of ['AM1', 'AM2', 'PM']) {
+    const amount = Number(db.turnos?.[shift]?.pacotes?.length || 0);
+    if (shift === turno) return Math.min(expected, Math.max(0, remaining));
+    remaining = Math.max(0, remaining - amount);
+  }
+  return 0;
+}
+
+function finalizeShift(turno) {
+  if (!db.turnos?.[turno]) return;
+  db.turnos[turno].finalized = true;
+  db.turnos[turno].finalizedAt = new Date().toISOString();
+  registrarLog('FINALIZAR_TURNO', '-', `${turno} finalizado pelo administrador`);
+  saveDB(true);
+  renderAll();
+}
+
+function routeFinished(r) {
+  if (r.auditStatus === 'VALIDATED') return true;
+  const live = (db.auditLive?.details || []).find((d) => String(d.atTo || '').toUpperCase() === String(r.at || '').toUpperCase());
+  return Boolean(live && /VALIDATED|VALIDADO|COMPLETED|CONCLUI/i.test(`${live.statusKey || ''} ${live.status || ''}`));
+}
+
+function showShiftDetail(turno) {
+  const box = document.getElementById('shift-detail');
+  const data = db.turnos?.[turno];
+  if (!box || !data) return;
+  document.querySelectorAll('.shift-card').forEach((card) => card.classList.toggle('selected', card.dataset.turno === turno));
+  const byLh = new Map();
+  (data.pacotes || []).forEach((p) => { const lh = p.lhTrip || 'LH não informada'; const item = byLh.get(lh) || { expected: 0, received: 0 }; item.expected += 1; byLh.set(lh, item); });
+  const received = shiftReceivedCount(turno, data.pacotes?.length || 0);
+  [...byLh.values()].forEach((item) => { item.received = Math.min(item.expected, Math.round(received * (item.expected / Math.max(1, data.pacotes.length)))); });
+  box.style.display = 'block';
+  box.innerHTML = `<div class="panel-title"><span>${turno} · LH e conferência de BR</span><button class="btn btn-secondary btn-sm" onclick="document.getElementById('shift-detail').style.display='none'">Fechar</button></div><table><thead><tr><th>LH</th><th>Quantidade prevista</th><th>Recebida</th><th>Falta</th><th>Conferência</th></tr></thead><tbody>${[...byLh.entries()].map(([lh, item]) => `<tr><td><strong>${auditEsc(lh)}</strong></td><td>${fmtNum(item.expected)}</td><td class="c-blue">${fmtNum(item.received)}</td><td style="color:var(--yellow-vol);">${fmtNum(Math.max(0,item.expected-item.received))}</td><td>${item.received >= item.expected ? '<span class="badge badge-validated">Conferida</span>' : item.received ? '<span class="badge badge-progress">Parcial</span>' : '<span class="badge badge-not-val">Aguardando</span>'}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma LH carregada.</td></tr>'}</tbody></table>`;
+}
+
+function renderShiftOverview() {
+  const box = document.getElementById('shift-cards');
+  if (!box) return;
+  const shifts = ['AM1', 'AM2', 'PM'];
+  const loaded = shifts.filter((shift) => db.turnos?.[shift]?.pacotes?.length);
+  const totalExpected = loaded.reduce((n, shift) => n + db.turnos[shift].pacotes.length, 0);
+  const totalReceived = loaded.reduce((n, shift) => n + shiftReceivedCount(shift, db.turnos[shift].pacotes.length), 0);
+  const totalRoutes = loaded.reduce((n, shift) => n + db.turnos[shift].rotas.length, 0);
+  const finishedRoutes = loaded.reduce((n, shift) => n + db.turnos[shift].rotas.filter(routeFinished).length, 0);
+  const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = fmtNum(value); };
+  set('dayExpectedPackages', totalExpected); set('dayReceivedPackages', totalReceived); set('dayExpectedRoutes', totalRoutes); set('dayFinishedRoutes', finishedRoutes); set('dayMissingPackages', Math.max(0, totalExpected - totalReceived)); set('dayMissingRoutes', Math.max(0, totalRoutes - finishedRoutes));
+  box.innerHTML = loaded.length ? shifts.filter((s) => loaded.includes(s)).map((shift) => { const data = db.turnos[shift]; const expected = data.pacotes.length; const received = shiftReceivedCount(shift, expected); const routes = data.rotas.length; const done = data.rotas.filter(routeFinished).length; const pct = expected ? Math.min(100, received / expected * 100) : 0; const finalized = data.finalized; return `<div class="shift-card" data-turno="${shift}" onclick="showShiftDetail('${shift}')"><div class="shift-head"><strong>${shift}</strong><span class="badge ${finalized ? 'badge-validated' : 'badge-progress'}">${finalized ? 'Finalizado' : 'Em produção'}</span></div><div class="shift-numbers"><div class="shift-number"><small>Produção prevista</small><b>${fmtNum(expected)}</b></div><div class="shift-number"><small>Recebida</small><b class="c-blue">${fmtNum(received)}</b></div><div class="shift-number"><small>Rotas</small><b>${fmtNum(done)} / ${fmtNum(routes)}</b></div><div class="shift-number"><small>Falta receber</small><b style="color:var(--yellow-vol);">${fmtNum(Math.max(0, expected-received))}</b></div></div><div class="shift-progress"><i style="width:${pct.toFixed(1)}%"></i></div><div style="font-size:12px;color:var(--text-muted);">Clique para ver LH, BR conferidos e faltantes.</div>${!finalized ? `<button class="btn btn-success btn-sm" style="margin-top:12px;width:100%;" onclick="event.stopPropagation(); finalizeShift('${shift}')">Finalizar turno</button>` : `<div style="font-size:12px;color:#86efac;margin-top:12px;">Concluído em ${new Date(data.finalizedAt).toLocaleString('pt-BR')}</div>`}</div>`; }).join('') : '<div style="color:var(--text-muted);font-size:13px;">Nenhum romaneio de turno carregado.</div>';
+}
+
+function parseRowsToDB(rows, shift = document.getElementById('romaneio-turno')?.value || 'AM1') {
   if (!rows || !rows.length) return;
   const rotasMap = new Map();
   const pacotesList = [];
@@ -2560,12 +2674,14 @@ function parseRowsToDB(rows) {
     });
   });
 
-  db.rotas = Array.from(rotasMap.values());
-  db.pacotes = pacotesList;
-  registrarLog('IMPORT_ROMANEIO', '-', `${db.pacotes.length} pacotes e ${db.rotas.length} rotas importados`);
+  const turnRoutes = Array.from(rotasMap.values()).map((r) => ({ ...r, turno: shift }));
+  const turnPackages = pacotesList.map((p) => ({ ...p, turno: shift }));
+  db.turnos[shift] = { ...(db.turnos[shift] || {}), rotas: turnRoutes, pacotes: turnPackages, received: Number(db.turnos[shift]?.received || 0), finalized: false, finalizedAt: '' };
+  rebuildConsolidatedRomaneio();
+  registrarLog('IMPORT_ROMANEIO', '-', `${shift}: ${turnPackages.length} pacotes e ${turnRoutes.length} rotas importados`);
   saveDB(true);
   renderAll();
-  alert(`Romaneio importado com sucesso: ${db.rotas.length} rotas e ${db.pacotes.length} pacotes.`);
+  alert(`Romaneio ${shift} importado com sucesso: ${turnRoutes.length} rotas e ${turnPackages.length} pacotes.`);
 }
 
 function importarArquivoRomaneio() {
@@ -2751,6 +2867,7 @@ window.addEventListener('message', (event) => {
     db.auditLive = event.data.payload || { details: [] };
     saveDB(false);
     renderAuditLiveViews();
+    renderShiftOverview();
     return;
   }
   if (event.source !== window || !event.data || event.data.source !== 'GIA_EXTENSION_BRIDGE') return;
@@ -2830,6 +2947,7 @@ function renderSalvamentoPacotes() {
 
 function renderAll() {
   renderDashboard();
+  renderShiftOverview();
   renderRotas();
   renderRecebimento();
   renderTabelaVolumosos();
