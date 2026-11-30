@@ -207,6 +207,24 @@
     .badge-validated { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
     .badge-bad { background: rgba(239, 68, 68, 0.18); color: #f87171; }
 
+    .audit-live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(285px, 1fr)); gap: 14px; }
+    .audit-route-card { background: linear-gradient(145deg, rgba(16,185,129,.10), rgba(17,25,46,.96)); border: 1px solid rgba(16,185,129,.55); border-radius: 12px; padding: 15px; transition: .2s; }
+    .audit-route-card:hover { transform: translateY(-2px); border-color: var(--primary); }
+    .audit-route-card.time-green { animation: auditGreenPulse 1.8s infinite; }
+    .audit-route-card.time-yellow { border-color: #facc15; animation: auditYellowPulse 1.25s infinite; }
+    .audit-route-card.time-red { border-color: #ef4444; animation: auditRedPulse 1s infinite; }
+    @keyframes auditGreenPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(16,185,129,.25); } 50% { box-shadow: 0 0 0 5px rgba(16,185,129,0); } }
+    @keyframes auditYellowPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(250,204,21,.28); } 50% { box-shadow: 0 0 0 5px rgba(250,204,21,0); } }
+    @keyframes auditRedPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.35); } 50% { box-shadow: 0 0 0 6px rgba(239,68,68,0); } }
+    .audit-card-title { display:flex; justify-content:space-between; gap:8px; align-items:flex-start; margin-bottom:8px; }
+    .audit-card-title strong { font-size:17px; }
+    .audit-progress { height:10px; background:#263247; border-radius:99px; overflow:hidden; margin:10px 0 8px; }
+    .audit-progress > div { height:100%; background:linear-gradient(90deg,#facc15,#f97316); transition:width .4s; }
+    .audit-card-meta { color:var(--text-muted); font-size:12.5px; line-height:1.65; }
+    .audit-status-line { font-size:12px; margin-top:8px; }
+    .audit-filter-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .audit-filter-row .form-control { max-width:240px; }
+
     .pkg-counters {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0;
       background: var(--bg-input); padding: 9px; border-radius: 8px; text-align: center;
@@ -319,8 +337,11 @@
           <span>🛡️ Gestão Auditoria</span><span>▾</span>
         </button>
         <div class="nav-sub">
-          <button class="nav-item" onclick="openView('view-auditoria', 'Auditoria / Status VT Detail', this)">Monitor VT Detail & Mesas</button>
-          <button class="nav-item" onclick="openView('view-logs', 'Auditoria / Log de Ações', this)">Histórico & Rastreabilidade</button>
+          <button class="nav-item" onclick="openView('view-auditoria', 'Auditoria / Status VT Detail', this)">Monitor VT Detail &amp; Mesas</button>
+          <button class="nav-item" onclick="openView('view-auditoria-live', 'Auditoria / Mesas & Rotas ao Vivo', this)">Mesas &amp; Rotas ao Vivo</button>
+          <button class="nav-item" onclick="openView('view-auditoria-operadores', 'Auditoria / Operadores & Histórico', this)">Operadores &amp; Histórico</button>
+          <button class="nav-item" onclick="openView('view-auditoria-alertas', 'Auditoria / Alertas de Tempo & Pacotes', this)">Alertas de Tempo &amp; Pacotes</button>
+          <button class="nav-item" onclick="openView('view-logs', 'Auditoria / Log de Ações', this)">Histórico &amp; Rastreabilidade</button>
         </div>
       </div>
 
@@ -744,6 +765,46 @@
         </div>
       </section>
 
+      <!-- ==================== 8B. MESAS & ROTAS AO VIVO ==================== -->
+      <section id="view-auditoria-live" class="view-section">
+        <div class="panel-box">
+          <div class="panel-title">
+            <span>Mesas &amp; Rotas ao Vivo</span>
+            <span class="sync-pill"><span class="dot-pulse"></span> Actualização contínua</span>
+          </div>
+          <p style="color:var(--text-muted); font-size:13px; margin-bottom:14px;">Cada cartão mostra a rota em processamento, a progressão dos bipes, o tempo desde o primeiro pacote e a situação da mesa.</p>
+          <div class="audit-live-grid" id="auditLiveCards"><div style="color:var(--text-muted);">Aguardando dados do VT Detail...</div></div>
+        </div>
+        <div class="panel-box">
+          <div class="panel-title"><span>Mesas acompanhadas</span><span style="font-size:12px;color:var(--text-muted);">Login e estado da mesa</span></div>
+          <div class="audit-live-grid" id="auditWaitingTables"><div style="color:var(--text-muted);">Nenhuma mesa registada.</div></div>
+        </div>
+        <div class="panel-box" style="font-size:12.5px;color:var(--text-muted);">
+          <strong style="color:#86efac;">Verde:</strong> até 5 minutos &nbsp; <strong style="color:#fde047;">Amarelo:</strong> acima de 5 minutos &nbsp; <strong style="color:#f87171;">Vermelho:</strong> acima de 6 minutos.
+        </div>
+      </section>
+
+      <!-- ==================== 8C. OPERADORES & HISTÓRICO ==================== -->
+      <section id="view-auditoria-operadores" class="view-section">
+        <div class="panel-box">
+          <div class="panel-title"><span>Operadores conectados e histórico de conferência</span></div>
+          <div class="audit-live-grid" id="auditOperatorsCards"><div style="color:var(--text-muted);">Aguardando dados do VT Detail...</div></div>
+        </div>
+        <div class="panel-box">
+          <div class="panel-title"><span id="auditOperatorDetailTitle">Seleccione um operador para ver as rotas</span></div>
+          <div id="auditOperatorDetail"><div style="color:var(--text-muted);">Clique num cartão acima para ver cada rota, tempo e média.</div></div>
+        </div>
+      </section>
+
+      <!-- ==================== 8D. ALERTAS ==================== -->
+      <section id="view-auditoria-alertas" class="view-section">
+        <div class="panel-box">
+          <div class="panel-title"><span>Alertas de tempo e pacotes</span><span style="font-size:12px;color:var(--text-muted);">Sem alerta sonoro para erros de classificação</span></div>
+          <div id="auditAlertsList"><div style="color:var(--text-muted);">Nenhum alerta activo.</div></div>
+        </div>
+        <div class="panel-box" style="font-size:13px;color:var(--text-muted);">Os alertas acima de 6 minutos e os pacotes faltantes são derivados directamente do VT Detail. Para cada ocorrência pode marcar: <strong style="color:var(--text-main);">Encontrado</strong>, <strong style="color:var(--text-main);">Não encontrado</strong> ou <strong style="color:var(--text-main);">Não procurei</strong>.</div>
+      </section>
+
       <!-- ==================== 9. LOGS ==================== -->
       <section id="view-logs" class="view-section">
         <div class="panel-box">
@@ -1163,7 +1224,10 @@ const defaultDB = {
   },
   mesasAtivas: [],
   historicoRotasMesa: [],
-  alertasSalvamento: []
+  alertasSalvamento: [],
+  auditLive: { taskId: '', details: [], lastSeenAt: '' },
+  auditAlertResolutions: {},
+  auditFirstSeen: {}
 };
 
 function cloneData(obj) {
@@ -1187,7 +1251,10 @@ function loadDB() {
       users: mergedUsers,
       config: { ...cloneData(defaultDB.config), ...(parsed.config || {}) },
       receive: { ...cloneData(defaultDB.receive), ...(parsed.receive || {}) },
-      auditStats: { ...cloneData(defaultDB.auditStats), ...(parsed.auditStats || {}) }
+      auditStats: { ...cloneData(defaultDB.auditStats), ...(parsed.auditStats || {}) },
+      auditLive: { ...cloneData(defaultDB.auditLive), ...(parsed.auditLive || {}) },
+      auditAlertResolutions: { ...(parsed.auditAlertResolutions || {}) },
+      auditFirstSeen: { ...(parsed.auditFirstSeen || {}) }
     };
   } catch {
     return cloneData(defaultDB);
@@ -1203,6 +1270,7 @@ let mapLayerGroup = null;
 let knownAlertIds = new Set();
 let mesaBlinkTimer = null;
 let mesaBlinkFlip = false;
+let selectedAuditOperator = '';
 
 function saveDB(syncToExtension = true) {
   localStorage.setItem(DB_KEY, JSON.stringify(db));
@@ -1585,6 +1653,7 @@ function openView(viewId, breadcrumb, el) {
   if (viewId === 'view-usuarios') renderUsuarios();
   if (viewId === 'view-logs') renderLogs();
   if (viewId === 'view-auditoria') renderAuditoria();
+  if (viewId === 'view-auditoria-live' || viewId === 'view-auditoria-operadores' || viewId === 'view-auditoria-alertas') renderAuditLiveViews();
   if (viewId === 'view-recebimento') renderRecebimento();
 }
 
@@ -1990,6 +2059,149 @@ function finalizarRotaMesa() {
     saveDB(true);
     renderAll();
   }
+}
+
+function auditEsc(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
+function auditRowsLive() {
+  return Array.isArray(db.auditLive?.details) ? db.auditLive.details : [];
+}
+
+function auditStatusText(row) {
+  return String(row.statusKey || row.status || '').toUpperCase();
+}
+
+function auditIsInProgress(row) {
+  return /IN_PROGRESS|EM ANDAMENTO|DOING|EM PROCESSO/.test(auditStatusText(row));
+}
+
+function auditParseDate(value) {
+  if (!value) return 0;
+  const text = String(value).trim();
+  const direct = Date.parse(text.replace(' ', 'T'));
+  if (!Number.isNaN(direct)) return direct;
+  const clock = text.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!clock) return 0;
+  const now = new Date();
+  now.setHours(Number(clock[1]), Number(clock[2]), Number(clock[3] || 0), 0);
+  return now.getTime();
+}
+
+function auditOperatorName(row) {
+  return String(row.auditOperator || row.operator || row.recheckOperator || 'Operador não identificado').trim();
+}
+
+function auditRouteElapsed(row) {
+  const start = auditParseDate(row.startedAt || row.startAt || row.createdAt);
+  const end = auditParseDate(row.finishedAt || row.endAt);
+  const key = String(row.atTo || row.taskId || 'rota');
+  if (!start && Number(row.scanned || row.conferenceCount || 0) > 0) {
+    if (!db.auditFirstSeen[key]) { db.auditFirstSeen[key] = Date.now(); saveDB(false); }
+    return Math.max(0, (Date.now() - db.auditFirstSeen[key]) / 1000);
+  }
+  if (!start) return 0;
+  return Math.max(0, ((end || Date.now()) - start) / 1000);
+}
+
+function auditCardClass(seconds) {
+  if (seconds > 360) return 'time-red';
+  if (seconds > 300) return 'time-yellow';
+  return 'time-green';
+}
+
+function auditProgress(row) {
+  const total = Math.max(0, Number(row.initialTotal || row.finalTotal || 0));
+  const done = Math.max(0, Number(row.scanned || row.conferenceCount || 0));
+  return { total, done, pct: total ? Math.min(100, (done / total) * 100) : 0 };
+}
+
+function renderAuditLiveViews() {
+  const rows = auditRowsLive();
+  const active = rows.filter(auditIsInProgress);
+  const cards = document.getElementById('auditLiveCards');
+  if (cards) {
+    cards.innerHTML = active.length ? active.map((row) => {
+      const progress = auditProgress(row);
+      const elapsed = auditRouteElapsed(row);
+      const mesa = db.mesasAtivas.find((m) => String(m.ops || '').toLowerCase() === String(row.auditOperator || '').toLowerCase() || String(m.rota || '').toUpperCase() === String(row.atTo || '').toUpperCase());
+      const mesaLabel = mesa?.mesa || 'Mesa não identificada';
+      const loginLabel = mesa?.ops ? 'Login registado' : 'Login não confirmado';
+      return `<div class="audit-route-card ${auditCardClass(elapsed)}" onclick="openAuditOperator('${auditEsc(auditOperatorName(row)).replace(/'/g, "\\'")}')" title="Abrir histórico do operador">
+        <div class="audit-card-title"><div><strong>${auditEsc(auditOperatorName(row))}</strong><div class="rota-sub">Rota ${auditEsc(row.atTo || '-')}</div></div><span class="badge badge-progress">Em andamento</span></div>
+        <div class="audit-progress"><div style="width:${progress.pct.toFixed(1)}%"></div></div>
+        <div style="font-size:15px;"><strong>${fmtNum(progress.done)}</strong> / ${fmtNum(progress.total)} <span style="color:var(--text-muted);">(${progress.pct.toFixed(0)}%) · ${formatDuration(elapsed)}</span></div>
+        <div class="audit-card-meta">${auditEsc(row.corridor || 'Corredor não informado')} · ${auditEsc(mesaLabel)}<br/>${auditEsc(loginLabel)} · Faltantes: <strong>${fmtNum(row.missing || 0)}</strong> · Incorretos: <strong>${fmtNum(row.misclassified || 0)}</strong></div>
+      </div>`;
+    }).join('') : `<div style="color:var(--text-muted);">Nenhuma rota em processo neste momento.</div>`;
+  }
+
+  const waiting = document.getElementById('auditWaitingTables');
+  if (waiting) {
+    const mesas = Array.isArray(db.mesasAtivas) ? db.mesasAtivas : [];
+    waiting.innerHTML = mesas.length ? mesas.map((m) => {
+      const route = m.status === 'EM_ROTA' ? `Rota ${auditEsc(m.rota || '-')}` : 'Mesa em espera de rota';
+      const since = m.status === 'EM_ROTA' ? m.routeStartTs : (m.waitStartTs || m.loginTs || Date.now());
+      return `<div class="panel-box" style="margin:0;"><strong>${auditEsc(m.mesa || 'Mesa')}</strong><div class="audit-card-meta">${auditEsc(m.operador || m.ops || 'Operador não identificado')}<br/>${route}<br/><span class="badge ${m.status === 'EM_ROTA' ? 'badge-progress' : 'badge-not-val'}">${m.status === 'EM_ROTA' ? 'Conferindo' : 'Em espera de rota'}</span> · ${formatDuration((Date.now() - Number(since || Date.now())) / 1000)}</div></div>`;
+    }).join('') : `<div style="color:var(--text-muted);">Nenhuma mesa registada. O login de cada mesa será confirmado quando houver sessão ou rota associada.</div>`;
+  }
+
+  const operatorCards = document.getElementById('auditOperatorsCards');
+  if (operatorCards) {
+    const grouped = new Map();
+    rows.forEach((row) => {
+      const name = auditOperatorName(row);
+      const item = grouped.get(name) || { name, routes: [], scanned: 0 };
+      item.routes.push(row);
+      item.scanned += Number(row.scanned || row.conferenceCount || 0);
+      grouped.set(name, item);
+    });
+    operatorCards.innerHTML = grouped.size ? [...grouped.values()].map((item) => {
+      const completed = item.routes.filter((r) => /VALIDATED|VALIDADO|DONE|CONCLU/.test(auditStatusText(r))).length;
+      const avg = item.routes.reduce((sum, r) => sum + auditRouteElapsed(r), 0) / Math.max(1, item.routes.length);
+      return `<div class="audit-route-card" onclick="openAuditOperator('${auditEsc(item.name).replace(/'/g, "\\'")}')"><div class="audit-card-title"><strong>${auditEsc(item.name)}</strong><span class="badge ${item.routes.some(auditIsInProgress) ? 'badge-progress' : 'badge-not-val'}">${item.routes.some(auditIsInProgress) ? 'A trabalhar' : 'Acompanhar'}</span></div><div class="audit-card-meta">${item.routes.length} rotas · ${fmtNum(item.scanned)} pacotes bipados<br/>Média de conferência: <strong>${formatDuration(avg)}</strong><br/>Concluídas: ${completed}</div></div>`;
+    }).join('') : `<div style="color:var(--text-muted);">Nenhum operador identificado no VT Detail.</div>`;
+  }
+
+  renderAuditOperatorDetail();
+  renderAuditAlerts();
+}
+
+function openAuditOperator(name) {
+  selectedAuditOperator = name || '';
+  const nav = [...document.querySelectorAll('.nav-item')].find((b) => b.textContent.includes('Operadores & Histórico'));
+  openView('view-auditoria-operadores', 'Auditoria / Operadores & Histórico', nav);
+}
+
+function renderAuditOperatorDetail() {
+  const box = document.getElementById('auditOperatorDetail');
+  const title = document.getElementById('auditOperatorDetailTitle');
+  if (!box || !title) return;
+  if (!selectedAuditOperator) { title.textContent = 'Seleccione um operador para ver as rotas'; box.innerHTML = `<div style="color:var(--text-muted);">Clique num cartão acima para ver cada rota, tempo e média.</div>`; return; }
+  const routes = auditRowsLive().filter((r) => auditOperatorName(r) === selectedAuditOperator);
+  const avg = routes.reduce((sum, r) => sum + auditRouteElapsed(r), 0) / Math.max(1, routes.length);
+  title.textContent = `${selectedAuditOperator} · ${routes.length} rota(s) · média ${formatDuration(avg)}`;
+  box.innerHTML = routes.length ? `<table><thead><tr><th>Rota</th><th>Mesa</th><th>Bipados / Total</th><th>Tempo</th><th>Faltantes</th><th>Incorretos</th><th>Estado</th></tr></thead><tbody>${routes.map((r) => { const p = auditProgress(r); const elapsed = auditRouteElapsed(r); const mesa = db.mesasAtivas.find((m) => String(m.rota || '').toUpperCase() === String(r.atTo || '').toUpperCase()); return `<tr><td><strong>${auditEsc(r.atTo || '-')}</strong></td><td>${auditEsc(mesa?.mesa || 'Não identificada')}</td><td>${fmtNum(p.done)} / ${fmtNum(p.total)} (${p.pct.toFixed(0)}%)</td><td>${formatDuration(elapsed)}</td><td>${fmtNum(r.missing || 0)}</td><td>${fmtNum(r.misclassified || 0)}</td><td>${auditEsc(r.status || r.statusKey || '-')}</td></tr>`; }).join('')}</tbody></table>` : `<div style="color:var(--text-muted);">Nenhuma rota encontrada para este operador.</div>`;
+}
+
+function setAuditAlertResolution(id, value) {
+  db.auditAlertResolutions[id] = value;
+  saveDB(false);
+  renderAuditAlerts();
+}
+
+function renderAuditAlerts() {
+  const box = document.getElementById('auditAlertsList');
+  if (!box) return;
+  const alerts = [];
+  auditRowsLive().forEach((row) => {
+    const elapsed = auditRouteElapsed(row);
+    const missing = Number(row.missing || 0);
+    if (elapsed > 360) alerts.push({ id: `${row.atTo}:tempo`, row, title: 'Tempo acima de 6 minutos', detail: `Conferência em ${formatDuration(elapsed)}` });
+    if (missing > 0) alerts.push({ id: `${row.atTo}:faltantes`, row, title: 'Pacotes faltantes', detail: `${fmtNum(missing)} pacote(s) faltante(s)` });
+  });
+  box.innerHTML = alerts.length ? alerts.map((alert) => { const value = db.auditAlertResolutions[alert.id] || 'NAO_PROCUREI'; return `<div class="alert-box" style="border-left-color:${alert.id.endsWith(':tempo') ? '#ef4444' : '#eab308'};"><strong>${auditEsc(alert.title)}</strong> · Rota ${auditEsc(alert.row.atTo || '-')} · ${auditEsc(auditOperatorName(alert.row))}<div style="font-size:13px;margin:5px 0;">${auditEsc(alert.detail)} · Incorretos (informativo): ${fmtNum(alert.row.misclassified || 0)}</div><label style="font-size:12px;color:var(--text-muted);">Resolver: <select class="form-control" style="display:inline-block;width:auto;padding:5px 8px;font-size:12px;" onchange="setAuditAlertResolution('${auditEsc(alert.id).replace(/'/g, "\\'")}', this.value)"><option value="NAO_PROCUREI" ${value === 'NAO_PROCUREI' ? 'selected' : ''}>Não procurei</option><option value="ENCONTRADO" ${value === 'ENCONTRADO' ? 'selected' : ''}>Encontrado</option><option value="NAO_ENCONTRADO" ${value === 'NAO_ENCONTRADO' ? 'selected' : ''}>Não encontrado</option></select></label></div>`; }).join('') : `<div style="color:var(--text-muted);">Nenhum alerta activo neste momento.</div>`;
 }
 
 function renderAuditoria() {
@@ -2443,6 +2655,12 @@ function requestSync() {
 }
 
 window.addEventListener('message', (event) => {
+  if (event.source === window && event.data?.source === 'GIA_EXTENSION' && event.data.type === 'AUDIT_METRICS') {
+    db.auditLive = event.data.payload || { details: [] };
+    saveDB(false);
+    renderAuditLiveViews();
+    return;
+  }
   if (event.source !== window || !event.data || event.data.source !== 'GIA_EXTENSION_BRIDGE') return;
   const p = event.data.payload || {};
 
@@ -2481,6 +2699,7 @@ function renderAll() {
   renderRecebimento();
   renderTabelaVolumosos();
   renderAuditoria();
+  renderAuditLiveViews();
   renderLogs();
   if (isMesaMode) renderMesaTerminal();
 }
@@ -2498,6 +2717,7 @@ function renderAll() {
     if (isMesaMode && mesaSession) {
       renderMesaTerminal();
     }
+    renderAuditLiveViews();
   }, 1000);
 
   if (isMesaMode) {
