@@ -224,6 +224,16 @@
     .audit-status-line { font-size:12px; margin-top:8px; }
     .audit-filter-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
     .audit-filter-row .form-control { max-width:240px; }
+    .reconcile-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:18px; }
+    .reconcile-donut { width:112px; height:112px; border-radius:50%; margin:4px auto 12px; display:grid; place-items:center; background:conic-gradient(var(--green-ok) 0 0%, var(--border) 0 100%); position:relative; }
+    .reconcile-donut::after { content:''; width:70px; height:70px; border-radius:50%; background:var(--bg-card); position:absolute; }
+    .reconcile-donut span { position:relative; z-index:1; font-weight:800; font-size:18px; }
+    .reconcile-route-card { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:14px; }
+    .reconcile-route-card .route-line { display:flex; justify-content:space-between; gap:8px; font-size:12.5px; color:var(--text-muted); margin-top:6px; }
+    .location-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+    .location-card { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:14px; }
+    .location-card h4 { margin:0 0 8px; color:var(--primary); }
+    .location-card .location-route { padding:7px 0; border-top:1px solid rgba(148,163,184,.14); font-size:12px; display:flex; justify-content:space-between; gap:8px; }
 
     .pkg-counters {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0;
@@ -341,6 +351,7 @@
           <button class="nav-item" onclick="openView('view-auditoria-live', 'Auditoria / Mesas & Rotas ao Vivo', this)">Mesas &amp; Rotas ao Vivo</button>
           <button class="nav-item" onclick="openView('view-auditoria-operadores', 'Auditoria / Operadores & Histórico', this)">Operadores &amp; Histórico</button>
           <button class="nav-item" onclick="openView('view-auditoria-alertas', 'Auditoria / Alertas de Tempo & Pacotes', this)">Alertas de Tempo &amp; Pacotes</button>
+          <button class="nav-item" onclick="openView('view-salvamento-pacotes', 'Auditoria / Salvamento de Pacotes', this)">Salvamento de Pacotes</button>
           <button class="nav-item" onclick="openView('view-logs', 'Auditoria / Log de Ações', this)">Histórico &amp; Rastreabilidade</button>
         </div>
       </div>
@@ -511,6 +522,10 @@
           <div id="dashboard-alerts" style="color:var(--text-muted); font-size:13.5px;">
             Importe o romaneio do dia ou carregue os dados de exemplo em <strong>Romaneio & Dados</strong> para iniciar.
           </div>
+        </div>
+        <div class="panel-box">
+          <div class="panel-title"><span>Rotas e Gaiolas por Turno, Localidade e Veículo</span><span style="font-size:12px;color:var(--text-muted);">Romaneio do dia</span></div>
+          <div id="dashboard-location-summary" class="location-summary"><div style="color:var(--text-muted);font-size:13px;">Importe o romaneio para separar Campo Grande, Mobile Hub/Interior e veículos.</div></div>
         </div>
       </section>
 
@@ -803,6 +818,24 @@
           <div id="auditAlertsList"><div style="color:var(--text-muted);">Nenhum alerta activo.</div></div>
         </div>
         <div class="panel-box" style="font-size:13px;color:var(--text-muted);">Os alertas acima de 6 minutos e os pacotes faltantes são derivados directamente do VT Detail. Para cada ocorrência pode marcar: <strong style="color:var(--text-main);">Encontrado</strong>, <strong style="color:var(--text-main);">Não encontrado</strong> ou <strong style="color:var(--text-main);">Não procurei</strong>.</div>
+      </section>
+
+      <!-- ==================== 8E. SALVAMENTO E CRUZAMENTO DE PACOTES ==================== -->
+      <section id="view-salvamento-pacotes" class="view-section">
+        <div class="panel-box">
+          <div class="panel-title"><span>Salvamento de Pacotes — Romaneio × SPX</span><span class="sync-pill"><span class="dot-pulse"></span> Leitura somente</span></div>
+          <p style="color:var(--text-muted);font-size:13px;margin-bottom:14px;">O romaneio define a rota esperada de cada BR. A extensão lê apenas as linhas visíveis das rotas AT/TO em processo e cruza o resultado sem validar, abrir acções ou alterar o SPX.</p>
+          <div class="reconcile-grid">
+            <div class="kpi-card"><div class="label">BR no romaneio</div><div class="val" id="saveTotalPackages">0</div><div class="hint">Base carregada</div></div>
+            <div class="kpi-card"><div class="label">BR lidos no SPX</div><div class="val c-blue" id="saveReadPackages">0</div><div class="hint">Rotas em processo</div></div>
+            <div class="kpi-card"><div class="label">Fora da rota</div><div class="val c-red" id="saveWrongPackages">0</div><div class="hint">Rota esperada diferente</div></div>
+            <div class="kpi-card"><div class="label">Faltantes indicados</div><div class="val" style="color:var(--yellow-vol);" id="saveMissingPackages">0</div><div class="hint">Informação do SPX</div></div>
+            <div class="kpi-card"><div class="label">Aguardando leitura</div><div class="val" id="saveWaitingPackages">0</div><div class="hint">Não é considerado faltante</div></div>
+          </div>
+        </div>
+        <div class="panel-box"><div class="panel-title"><span>Estado geral do cruzamento</span><span id="saveLastRead" style="font-size:12px;color:var(--text-muted);">Sem leitura do SPX</span></div><div id="saveDonutCards" class="reconcile-grid"><div style="color:var(--text-muted);">Carregue um romaneio em Romaneio &amp; Dados para começar.</div></div></div>
+        <div class="panel-box"><div class="panel-title"><span>Rotas do romaneio e estado de conferência</span><input id="saveRouteFilter" class="form-control" style="max-width:220px;" placeholder="Filtrar rota..." oninput="renderSalvamentoPacotes()" /></div><div id="saveRouteCards" class="audit-live-grid"><div style="color:var(--text-muted);">Nenhuma rota carregada.</div></div></div>
+        <div class="panel-box"><div class="panel-title"><span>Pacotes fora da rota, classificados incorrectamente ou faltantes</span></div><div id="saveAnomalies"><div style="color:var(--text-muted);">Nenhuma ocorrência registada.</div></div></div>
       </section>
 
       <!-- ==================== 9. LOGS ==================== -->
@@ -1226,6 +1259,7 @@ const defaultDB = {
   historicoRotasMesa: [],
   alertasSalvamento: [],
   auditLive: { taskId: '', details: [], lastSeenAt: '' },
+  auditPackages: { rows: [], lastSeenAt: '' },
   auditAlertResolutions: {},
   auditFirstSeen: {}
 };
@@ -1720,9 +1754,25 @@ function badgeAuditoria(status) {
 }
 
 function badgeVeiculo(v) {
-  return v === 'PASSEIO'
+  return v === 'MOTO'
+    ? `<span class="badge badge-progress">Moto</span>`
+    : v === 'PASSEIO'
     ? `<span class="badge badge-passeio">Passeio</span>`
     : `<span class="badge badge-util">Utilitário</span>`;
+}
+
+function classifyLocation(city, destinationStation) {
+  const text = `${city || ''} ${destinationStation || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const interior = ['aquidauana','bodoquena','miranda','anastacio','bandeirantes','sidrolandia','terenos','jaraguari','corguinho','corumba'].find((name) => text.includes(name));
+  return interior ? { group: 'MOBILE_HUB_INTERIOR', label: 'Mobile Hub / Interior' } : { group: 'CAMPO_GRANDE', label: 'Campo Grande' };
+}
+
+function inferVehicle(row) {
+  const text = Object.entries(row || {}).filter(([key]) => /vehicle|veiculo|veículo|transport/i.test(key)).map(([, value]) => value).join(' ').toLowerCase();
+  if (/moto|motorcycle/.test(text)) return 'MOTO';
+  if (/util|van|truck/.test(text)) return 'UTILITARIO';
+  if (/passeio|carro|sedan/.test(text)) return 'PASSEIO';
+  return '';
 }
 
 function renderDashboard() {
@@ -1754,6 +1804,18 @@ function renderDashboard() {
     alertBox.innerHTML = `<ul style="padding-left:18px; line-height:1.8; color:#fca5a5;">${alertas.join('')}</ul>`;
   } else if (totalRotas > 0) {
     alertBox.innerHTML = `<span style="color:#34d399;">✓ Nenhum carro de passeio acima do limite de volumosos no momento.</span>`;
+  }
+
+  const summary = document.getElementById('dashboard-location-summary');
+  if (summary) {
+    const groups = new Map();
+    db.rotas.forEach((r) => {
+      const key = r.locationGroup || 'CAMPO_GRANDE';
+      const label = r.locationLabel || (key === 'MOBILE_HUB_INTERIOR' ? 'Mobile Hub / Interior' : 'Campo Grande');
+      if (!groups.has(key)) groups.set(key, { label, routes: [] });
+      groups.get(key).routes.push(r);
+    });
+    summary.innerHTML = groups.size ? [...groups.values()].map((group) => `<div class="location-card"><h4>${auditEsc(group.label)}</h4><div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">${fmtNum(group.routes.length)} rota(s) · ${fmtNum(group.routes.reduce((n, r) => n + Number(r.packageCount || 0), 0))} BR</div>${group.routes.slice(0,80).map((r) => `<div class="location-route"><span><strong>${auditEsc(r.rota || r.cage)}</strong><br><small>${auditEsc(r.cidade || 'Cidade não informada')} · ${auditEsc(r.cage || '-')} · ${auditEsc(r.lhTrip || 'LH -')}</small></span><span style="text-align:right;">${badgeVeiculo(r.vehicleType)}<br><small>${auditEsc(r.ciclo || 'Turno -')}</small></span></div>`).join('')}</div>`).join('') : `<div style="color:var(--text-muted);font-size:13px;">Importe o romaneio para iniciar.</div>`;
   }
 }
 
@@ -2440,8 +2502,15 @@ function parseRowsToDB(rows) {
   rows.forEach((row, i) => {
     const spxTn = String(row['SPX TN'] || row['spx_tn'] || row['Tracking Number'] || `BR_EX_${i + 1}`).trim();
     const cage = String(row['Corridor Cage'] || row['Corridor/Cage'] || row['Cage'] || 'P-01').trim();
+    // Mantém o valor da coluna Rota do romaneio (por exemplo A-1).
     const rota = String(row['Rota'] || row['Route'] || cage).trim();
     const at = String(row['Planned AT'] || row['AT'] || 'AT-GERAL').trim();
+    const lhTrip = String(row['LH Trip'] || row['LH'] || '').trim();
+    const ciclo = String(row['Ciclo'] || row['Turno'] || '').trim();
+    const cidade = String(row['City'] || row['Cidade'] || row['Destination Station'] || '').trim();
+    const destino = String(row['Destination Station'] || row['Hub'] || '').trim();
+    const location = classifyLocation(cidade, destino);
+    const vehicleFromSheet = inferVehicle(row);
     const lat = parseFloat(row['Latitude'] || row['lat'] || -20.4697) || -20.4697;
     const lng = parseFloat(row['Longitude'] || row['lng'] || -54.6201) || -54.6201;
 
@@ -2450,12 +2519,23 @@ function parseRowsToDB(rows) {
         cage,
         rota,
         at,
-        vehicleType: 'PASSEIO',
         auditStatus: 'NOT_VALIDATED',
         centerLat: lat,
-        centerLng: lng
+        centerLng: lng,
+        lhTrip,
+        ciclo,
+        cidade,
+        locationGroup: location.group,
+        locationLabel: location.label,
+        vehicleType: vehicleFromSheet || 'PASSEIO',
+        packageCount: 0
       });
     }
+
+    const routeRecord = rotasMap.get(cage);
+    routeRecord.packageCount = Number(routeRecord.packageCount || 0) + 1;
+    if (!routeRecord.cidade && cidade) routeRecord.cidade = cidade;
+    if (vehicleFromSheet) routeRecord.vehicleType = vehicleFromSheet;
 
     pacotesList.push({
       seq: Number(row['Sequence'] || i + 1),
@@ -2471,6 +2551,11 @@ function parseRowsToDB(rows) {
       cageOriginal: cage,
       rotaAtual: cage,
       rotaNome: rota,
+      lhTrip,
+      ciclo,
+      cidade,
+      locationGroup: location.group,
+      locationLabel: location.label,
       tipo: 'NORMAL'
     });
   });
@@ -2655,6 +2740,13 @@ function requestSync() {
 }
 
 window.addEventListener('message', (event) => {
+  if (event.source === window && event.data?.source === 'GIA_EXTENSION' && event.data.type === 'PACKAGE_METRICS') {
+    const payload = event.data.payload || {};
+    db.auditPackages = { rows: Array.isArray(payload.rows) ? payload.rows : [], lastSeenAt: payload.capturedAt || new Date().toISOString() };
+    saveDB(false);
+    renderSalvamentoPacotes();
+    return;
+  }
   if (event.source === window && event.data?.source === 'GIA_EXTENSION' && event.data.type === 'AUDIT_METRICS') {
     db.auditLive = event.data.payload || { details: [] };
     saveDB(false);
@@ -2693,6 +2785,49 @@ window.addEventListener('message', (event) => {
   renderAll();
 });
 
+function renderSalvamentoPacotes() {
+  const expected = db.pacotes || [];
+  const live = Array.isArray(db.auditPackages?.rows) ? db.auditPackages.rows : [];
+  const liveByBr = new Map(live.filter((r) => r?.br).map((r) => [String(r.br).toUpperCase(), r]));
+  const expectedByBr = new Map(expected.map((p) => [String(p.spxTn || '').toUpperCase(), p]));
+  let correct = 0, wrong = 0, missing = 0, waiting = 0;
+  const anomalies = [];
+  expected.forEach((p) => {
+    const br = String(p.spxTn || '').toUpperCase();
+    const scan = liveByBr.get(br);
+    if (!scan) { waiting += 1; return; }
+    const expectedAt = String(p.at || '').toUpperCase();
+    const currentAt = String(scan.atTo || scan.currentAtTo || '').toUpperCase();
+    if (currentAt && expectedAt && currentAt !== expectedAt) {
+      wrong += 1;
+      anomalies.push({ p, scan, status: 'Classificado incorrectamente', detail: `Esperado ${p.rotaNome || p.cageOriginal || expectedAt} · lido em ${scan.atTo || currentAt}` });
+    } else if (/missing|faltante|não encontrado|nao encontrado/i.test(`${scan.status || ''} ${scan.state || ''}`)) {
+      missing += 1;
+      anomalies.push({ p, scan, status: 'Faltante', detail: scan.status || scan.state });
+    } else correct += 1;
+  });
+  live.forEach((scan) => { const br = String(scan.br || '').toUpperCase(); if (br && !expectedByBr.has(br)) { wrong += 1; anomalies.push({ p: {}, scan, status: 'BR fora do romaneio', detail: `Lido em ${scan.atTo || '-'} · mesa ${scan.mesa || '-'}` }); } });
+  const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = fmtNum(value); };
+  set('saveTotalPackages', expected.length); set('saveReadPackages', liveByBr.size); set('saveWrongPackages', wrong); set('saveMissingPackages', missing); set('saveWaitingPackages', waiting);
+  const last = document.getElementById('saveLastRead'); if (last) last.textContent = db.auditPackages?.lastSeenAt ? `Última leitura: ${new Date(db.auditPackages.lastSeenAt).toLocaleTimeString('pt-BR')}` : 'Sem leitura do SPX';
+  const donut = document.getElementById('saveDonutCards');
+  if (donut) { const pct = expected.length ? Math.round(correct / expected.length * 100) : 0; donut.innerHTML = `<div class="reconcile-route-card" style="text-align:center;"><div class="reconcile-donut" style="background:conic-gradient(var(--green-ok) 0 ${pct}%, #eab308 ${pct}% 100%);"><span>${pct}%</span></div><strong>Cruzamento confirmado</strong><div class="route-line"><span>Correctos</span><b>${fmtNum(correct)}</b></div><div class="route-line"><span>Aguardando</span><b>${fmtNum(waiting)}</b></div></div><div class="reconcile-route-card"><strong>Regra de segurança</strong><p style="color:var(--text-muted);font-size:13px;line-height:1.5;margin-top:10px;">Enquanto a rota estiver em processo, BR não lido fica como <b>Não confirmado</b>. Só aparece como faltante quando o próprio SPX informar essa condição.</p></div>`; }
+  const filter = String(document.getElementById('saveRouteFilter')?.value || '').toLowerCase();
+  const routeCards = document.getElementById('saveRouteCards');
+  if (routeCards) {
+    const cards = (db.rotas || []).filter((r) => `${r.rota || ''} ${r.cage || ''}`.toLowerCase().includes(filter)).map((r) => {
+      const pkgs = expected.filter((p) => p.cageOriginal === r.cage || p.rotaNome === r.rota);
+      const reads = pkgs.filter((p) => liveByBr.has(String(p.spxTn || '').toUpperCase())).length;
+      const liveRoute = (db.auditLive?.details || []).find((d) => String(d.atTo || '').toUpperCase() === String(r.at || '').toUpperCase() || String(d.corridor || '').toUpperCase() === String(r.cage || '').toUpperCase());
+      const status = liveRoute ? (/VALIDATED|VALIDADO/i.test(`${liveRoute.statusKey} ${liveRoute.status}`) ? 'Finalizada' : 'Em conferência') : 'Aguardando conferência';
+      return `<div class="reconcile-route-card"><strong>${auditEsc(r.rota || r.cage || '-')}</strong><div style="font-size:12px;color:var(--text-muted);margin-top:5px;">AT/TO: ${auditEsc(r.at || '-')} · ${auditEsc(r.lhTrip || 'LH não informada')}</div><div class="route-line"><span>Pacotes lidos</span><b>${fmtNum(reads)} / ${fmtNum(pkgs.length)}</b></div><div class="route-line"><span>Estado</span><span class="badge ${status === 'Finalizada' ? 'badge-not-val' : status === 'Em conferência' ? 'badge-progress' : 'badge-bad'}">${status}</span></div></div>`;
+    });
+    routeCards.innerHTML = cards.length ? cards.join('') : `<div style="color:var(--text-muted);">Nenhuma rota encontrada.</div>`;
+  }
+  const box = document.getElementById('saveAnomalies');
+  if (box) box.innerHTML = anomalies.length ? `<table><thead><tr><th>BR</th><th>Rota esperada</th><th>Leitura SPX</th><th>Estado</th><th>Mesa / OPS</th></tr></thead><tbody>${anomalies.slice(0,300).map((a) => `<tr><td><strong>${auditEsc(a.scan.br || a.p.spxTn || '-')}</strong></td><td>${auditEsc(a.p.rotaNome || a.p.cageOriginal || '-')}</td><td>${auditEsc(a.scan.atTo || '-')}<br><small>${auditEsc(a.detail || '')}</small></td><td><span class="badge badge-bad">${auditEsc(a.status)}</span></td><td>${auditEsc(a.scan.mesa || '-')} / ${auditEsc(a.scan.operator || a.scan.ops || '-')}</td></tr>`).join('')}</tbody></table>` : `<div style="color:var(--text-muted);">Nenhuma divergência confirmada. BR ainda não lido permanece como Não confirmado.</div>`;
+}
+
 function renderAll() {
   renderDashboard();
   renderRotas();
@@ -2700,6 +2835,7 @@ function renderAll() {
   renderTabelaVolumosos();
   renderAuditoria();
   renderAuditLiveViews();
+  renderSalvamentoPacotes();
   renderLogs();
   if (isMesaMode) renderMesaTerminal();
 }
