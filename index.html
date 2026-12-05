@@ -8,6 +8,9 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <style>
     :root {
       --primary: #38bdf8;
@@ -221,6 +224,10 @@
     .audit-progress { height:10px; background:#263247; border-radius:99px; overflow:hidden; margin:10px 0 8px; }
     .audit-progress > div { height:100%; background:linear-gradient(90deg,#facc15,#f97316); transition:width .4s; }
     .audit-card-meta { color:var(--text-muted); font-size:12.5px; line-height:1.65; }
+    .audit-timers { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:10px 0; }
+    .audit-timer { background:rgba(2,6,23,.34); border:1px solid rgba(148,163,184,.16); border-radius:8px; padding:7px 6px; text-align:center; }
+    .audit-timer small { display:block; color:var(--text-muted); font-size:10px; }
+    .audit-timer strong { display:block; margin-top:2px; font-size:13px; }
     .audit-status-line { font-size:12px; margin-top:8px; }
     .audit-filter-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
     .audit-filter-row .form-control { max-width:240px; }
@@ -816,7 +823,7 @@
             <span>Mesas &amp; Rotas ao Vivo</span>
             <span class="sync-pill"><span class="dot-pulse"></span> Actualização contínua</span>
           </div>
-          <p style="color:var(--text-muted); font-size:13px; margin-bottom:14px;">Cada cartão mostra a rota em processamento, a progressão dos bipes, o tempo desde o primeiro pacote e a situação da mesa.</p>
+          <p style="color:var(--text-muted); font-size:13px; margin-bottom:14px;">Cada cartão mostra a rota em processamento, a progressão dos bipes e os cronómetros separados: doca, conferência e troca de carro.</p>
           <div class="audit-live-grid" id="auditLiveCards"><div style="color:var(--text-muted);">Aguardando dados do VT Detail...</div></div>
         </div>
         <div class="panel-box">
@@ -824,7 +831,7 @@
           <div class="audit-live-grid" id="auditWaitingTables"><div style="color:var(--text-muted);">Nenhuma mesa registada.</div></div>
         </div>
         <div class="panel-box" style="font-size:12.5px;color:var(--text-muted);">
-          <strong style="color:#86efac;">Verde:</strong> até 5 minutos &nbsp; <strong style="color:#fde047;">Amarelo:</strong> acima de 5 minutos &nbsp; <strong style="color:#f87171;">Vermelho:</strong> acima de 6 minutos.
+          <strong style="color:#86efac;">Verde:</strong> até 5 minutos &nbsp; <strong style="color:#fde047;">Amarelo:</strong> acima de 5 e até 7 minutos &nbsp; <strong style="color:#f87171;">Vermelho:</strong> acima de 7 minutos.
         </div>
       </section>
 
@@ -845,6 +852,11 @@
         <div class="panel-box">
           <div class="panel-title"><span>Alertas de tempo e pacotes</span><span style="font-size:12px;color:var(--text-muted);">Sem alerta sonoro para erros de classificação</span></div>
           <div id="auditAlertsList"><div style="color:var(--text-muted);">Nenhum alerta activo.</div></div>
+        </div>
+        <div class="panel-box">
+          <div class="panel-title"><span>Alertas centrais — todos os PCs</span><span id="firebase-live-status" class="sync-pill"><span class="dot-pulse"></span> A ligar...</span></div>
+          <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px;">Os eventos enviados pelas extensões dos operadores aparecem aqui sem depender do computador que fez a leitura.</p>
+          <div id="firebaseAlertsList"><div style="color:var(--text-muted);">A ligar ao Firebase...</div></div>
         </div>
         <div class="panel-box" style="font-size:13px;color:var(--text-muted);">Os alertas acima de 6 minutos e os pacotes faltantes são derivados directamente do VT Detail. Para cada ocorrência pode marcar: <strong style="color:var(--text-main);">Encontrado</strong>, <strong style="color:var(--text-main);">Não encontrado</strong> ou <strong style="color:var(--text-main);">Não procurei</strong>.</div>
       </section>
@@ -1298,7 +1310,8 @@ const defaultDB = {
   historicoRotasMesa: [],
   alertasSalvamento: [],
   auditLive: { taskId: '', details: [], lastSeenAt: '' },
-  auditPackages: { rows: [], lastSeenAt: '' },
+  auditPackages: { rows: [], timingByRoute: {}, lastSeenAt: '' },
+  auditTimings: {},
   auditAlertResolutions: {},
   auditFirstSeen: {}
 };
@@ -1327,6 +1340,8 @@ function loadDB() {
       turnos: { ...cloneData(defaultDB.turnos), ...(parsed.turnos || {}) },
       auditStats: { ...cloneData(defaultDB.auditStats), ...(parsed.auditStats || {}) },
       auditLive: { ...cloneData(defaultDB.auditLive), ...(parsed.auditLive || {}) },
+      auditPackages: { ...cloneData(defaultDB.auditPackages), ...(parsed.auditPackages || {}) },
+      auditTimings: { ...(parsed.auditTimings || {}) },
       auditAlertResolutions: { ...(parsed.auditAlertResolutions || {}) },
       auditFirstSeen: { ...(parsed.auditFirstSeen || {}) }
     };
@@ -1348,6 +1363,77 @@ let knownAlertIds = new Set();
 let mesaBlinkTimer = null;
 let mesaBlinkFlip = false;
 let selectedAuditOperator = '';
+let firebaseCentralAlerts = {};
+let firebaseLiveStarted = false;
+
+const GIA_FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyB6uHhw1ypQTlUizLo0JgGU8txtXClr24',
+  authDomain: 'gia-d8b19.firebaseapp.com',
+  databaseURL: 'https://gia-d8b19-default-rtdb.firebaseio.com',
+  projectId: 'gia-d8b19',
+  storageBucket: 'gia-d8b19.firebasestorage.app',
+  messagingSenderId: '531983000643',
+  appId: '1:531983000643:web:0a7b50cf0ba3a58861a0f6'
+};
+
+function firebaseStatus(text, color) {
+  const el = document.getElementById('firebase-live-status');
+  if (!el) return;
+  el.innerHTML = `<span class="dot-pulse" style="background:${color || 'var(--primary)'};box-shadow:0 0 8px ${color || 'var(--primary)'};"></span> ${auditEsc(text)}`;
+}
+
+function renderFirebaseAlerts() {
+  const box = document.getElementById('firebaseAlertsList');
+  if (!box) return;
+  const alerts = Object.values(firebaseCentralAlerts || {})
+    .filter((item) => item && item.br)
+    .filter((item) => {
+      if (!isMesaMode || !mesaSession) return true;
+      const correct = String(item.correctRoute || '').toUpperCase();
+      return (db.mesasAtivas || []).some((mesa) => {
+        const sameMesa = String(mesa.mesa || '').toLowerCase() === String(mesaSession.mesa || '').toLowerCase() || String(mesa.ops || '').toLowerCase() === String(mesaSession.ops || '').toLowerCase();
+        const sameRoute = String(mesa.rota || '').toUpperCase() === correct || String(mesa.at || '').toUpperCase() === correct;
+        return sameMesa && sameRoute;
+      });
+    })
+    .sort((a, b) => String(b.publishedAt || b.firstSeenAt || '').localeCompare(String(a.publishedAt || a.firstSeenAt || '')))
+    .slice(0, 200);
+  if (!alerts.length) {
+    box.innerHTML = `<div style="color:var(--text-muted);">Nenhum alerta central recebido.</div>`;
+    return;
+  }
+  box.innerHTML = alerts.map((alert) => {
+    const correct = String(alert.correctRoute || '').toUpperCase();
+    const target = (db.mesasAtivas || []).find((mesa) => String(mesa.rota || '').toUpperCase() === correct || String(mesa.at || '').toUpperCase() === correct);
+    const targetLabel = target ? `${target.mesa || 'Mesa'} · ${target.operador || target.ops || 'Operador não identificado'}` : 'Mesa da rota correcta ainda não identificada';
+    const status = String(alert.status || 'UNKNOWN').toUpperCase();
+    const stateLabel = { IN_PROGRESS: 'Em conferência', NOT_VALIDATED: 'Aguardando conferência', VALIDATED: 'Já validada/finalizada', DIVERTED: 'Desviada' }[status] || 'Estado não identificado';
+    return `<div class="alert-box" style="border-left-color:${status === 'VALIDATED' ? '#facc15' : '#ef4444'};">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;"><strong>${auditEsc(alert.br)}</strong><span class="badge ${status === 'VALIDATED' ? 'badge-progress' : 'badge-bad'}">${auditEsc(stateLabel)}</span></div>
+      <div style="font-size:13px;margin-top:6px;line-height:1.65;">Foi bipado em <strong>${auditEsc(alert.wrongRoute || '-')}</strong> · pertence a <strong>${auditEsc(correct || '-')}</strong><br/>Mesa/operador da rota correcta: <strong>${auditEsc(targetLabel)}</strong><br/>Origem da leitura: ${auditEsc(alert.sourceDeviceId || 'PC não identificado')} · ${alert.publishedAt ? new Date(alert.publishedAt).toLocaleString('pt-BR') : '-'}</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-top:5px;">${auditEsc(alert.action || '')}</div>
+    </div>`;
+  }).join('');
+}
+
+async function initFirebaseLive() {
+  if (firebaseLiveStarted || !window.firebase) return;
+  firebaseLiveStarted = true;
+  try {
+    if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
+    await firebase.auth().signInAnonymously();
+    const alertsRef = firebase.database().ref('giaLive/alerts');
+    alertsRef.on('value', (snapshot) => {
+      firebaseCentralAlerts = snapshot.val() || {};
+      firebaseStatus('Firebase ligado', '#10b981');
+      renderFirebaseAlerts();
+    }, () => {
+      firebaseStatus('Erro de leitura Firebase', '#ef4444');
+    });
+  } catch (_) {
+    firebaseStatus('Firebase indisponível', '#ef4444');
+  }
+}
 
 function saveDB(syncToExtension = true) {
   localStorage.setItem(DB_KEY, JSON.stringify(db));
@@ -1446,6 +1532,7 @@ function iniciarApp() {
   populateMesaSelects();
   applyMesaModeLayout();
   renderAll();
+  initFirebaseLive();
   requestSync();
 }
 
@@ -2211,9 +2298,38 @@ function auditRouteElapsed(row) {
 }
 
 function auditCardClass(seconds) {
-  if (seconds > 360) return 'time-red';
+  if (seconds > 420) return 'time-red';
   if (seconds > 300) return 'time-yellow';
   return 'time-green';
+}
+
+function auditTimingForRoute(row) {
+  const key = String(row?.atTo || '').toUpperCase();
+  return db.auditTimings?.[key] || {};
+}
+
+function auditTimestamp(value) {
+  if (!value) return 0;
+  const parsed = Date.parse(String(value).replace(' ', 'T'));
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function auditTimerSeconds(timing, startKey, endKey) {
+  const start = auditTimestamp(timing?.[startKey]);
+  const end = auditTimestamp(timing?.[endKey]);
+  if (!start) return 0;
+  return Math.max(0, ((end || Date.now()) - start) / 1000);
+}
+
+function auditRouteTimers(row) {
+  const timing = auditTimingForRoute(row);
+  const first = timing.firstPackageAt || timing.conferenceStartedAt;
+  return {
+    dock: auditTimerSeconds(timing, 'dockStartedAt', 'firstPackageAt'),
+    conference: auditTimerSeconds({ ...timing, conferenceStartedAt: first }, 'conferenceStartedAt', 'finishedAt'),
+    swap: auditTimerSeconds(timing, 'finishedAt', 'nextCarAt'),
+    timing
+  };
 }
 
 function auditProgress(row) {
@@ -2230,13 +2346,15 @@ function renderAuditLiveViews() {
     cards.innerHTML = active.length ? active.map((row) => {
       const progress = auditProgress(row);
       const elapsed = auditRouteElapsed(row);
+      const timers = auditRouteTimers(row);
       const mesa = db.mesasAtivas.find((m) => String(m.ops || '').toLowerCase() === String(row.auditOperator || '').toLowerCase() || String(m.rota || '').toUpperCase() === String(row.atTo || '').toUpperCase());
       const mesaLabel = mesa?.mesa || 'Mesa não identificada';
       const loginLabel = mesa?.ops ? 'Login registado' : 'Login não confirmado';
       return `<div class="audit-route-card ${auditCardClass(elapsed)}" onclick="openAuditOperator('${auditEsc(auditOperatorName(row)).replace(/'/g, "\\'")}')" title="Abrir histórico do operador">
         <div class="audit-card-title"><div><strong>${auditEsc(auditOperatorName(row))}</strong><div class="rota-sub">Rota ${auditEsc(row.atTo || '-')}</div></div><span class="badge badge-progress">Em andamento</span></div>
         <div class="audit-progress"><div style="width:${progress.pct.toFixed(1)}%"></div></div>
-        <div style="font-size:15px;"><strong>${fmtNum(progress.done)}</strong> / ${fmtNum(progress.total)} <span style="color:var(--text-muted);">(${progress.pct.toFixed(0)}%) · ${formatDuration(elapsed)}</span></div>
+        <div style="font-size:15px;"><strong>${fmtNum(progress.done)}</strong> / ${fmtNum(progress.total)} <span style="color:var(--text-muted);">(${progress.pct.toFixed(0)}%) · conferência ${formatDuration(timers.conference || elapsed)}</span></div>
+        <div class="audit-timers"><div class="audit-timer"><small>Doca</small><strong>${timers.dock ? formatDuration(timers.dock) : 'Aguardando'}</strong></div><div class="audit-timer"><small>Conferência</small><strong>${formatDuration(timers.conference || elapsed)}</strong></div><div class="audit-timer"><small>Troca de carro</small><strong>${timers.swap ? formatDuration(timers.swap) : 'Aguardando'}</strong></div></div>
         <div class="audit-card-meta">${auditEsc(row.corridor || 'Corredor não informado')} · ${auditEsc(mesaLabel)}<br/>${auditEsc(loginLabel)} · Faltantes: <strong>${fmtNum(row.missing || 0)}</strong> · Incorretos: <strong>${fmtNum(row.misclassified || 0)}</strong></div>
       </div>`;
     }).join('') : `<div style="color:var(--text-muted);">Nenhuma rota em processo neste momento.</div>`;
@@ -2858,7 +2976,19 @@ function requestSync() {
 window.addEventListener('message', (event) => {
   if (event.source === window && event.data?.source === 'GIA_EXTENSION' && event.data.type === 'PACKAGE_METRICS') {
     const payload = event.data.payload || {};
-    db.auditPackages = { rows: Array.isArray(payload.rows) ? payload.rows : [], lastSeenAt: payload.capturedAt || new Date().toISOString() };
+    db.auditPackages = { rows: Array.isArray(payload.rows) ? payload.rows : [], timingByRoute: payload.timingByRoute || {}, lastSeenAt: payload.capturedAt || new Date().toISOString() };
+    const incomingTimings = payload.timingByRoute || {};
+    const previousTimings = db.auditTimings || {};
+    Object.entries(incomingTimings).forEach(([key, timing]) => {
+      const nextDock = auditTimestamp(timing?.dockStartedAt);
+      if (!nextDock || !timing?.operator) return;
+      Object.entries(previousTimings).forEach(([previousKey, previous]) => {
+        if (previousKey === key || previous?.nextCarAt || !previous?.finishedAt) return;
+        if (String(previous.operator || '').trim().toLowerCase() !== String(timing.operator || '').trim().toLowerCase()) return;
+        if (auditTimestamp(previous.finishedAt) <= nextDock) previous.nextCarAt = timing.dockStartedAt;
+      });
+    });
+    db.auditTimings = { ...previousTimings, ...incomingTimings };
     saveDB(false);
     renderSalvamentoPacotes();
     return;
@@ -2955,6 +3085,7 @@ function renderAll() {
   renderAuditLiveViews();
   renderSalvamentoPacotes();
   renderLogs();
+  renderFirebaseAlerts();
   if (isMesaMode) renderMesaTerminal();
 }
 
