@@ -993,9 +993,14 @@
               <option value="AM2">Turno AM2</option>
               <option value="PM">Turno PM</option>
             </select>
-            <input type="file" id="file-romaneio" accept=".csv,.txt,.xlsx,.xls" class="form-control" style="max-width:360px;" />
-            <button class="btn btn-primary" onclick="importarArquivoRomaneio()">Carregar Arquivo</button>
+            <input type="file" id="file-romaneio" accept=".csv,.tsv,.txt,.xlsx,.xls" class="form-control" style="max-width:360px;" />
+            <button id="gia-import-button" class="btn btn-primary" onclick="importarArquivoRomaneio()">Carregar Arquivo</button>
             <button class="btn btn-secondary" onclick="carregarDadosExemplo()">Carregar Exemplo Teste</button>
+          </div>
+          <div id="gia-import-progress" hidden style="margin-top:16px;padding:14px;border:1px solid var(--border-color);border-radius:10px;background:var(--bg-card);">
+            <div id="gia-import-status" role="status" aria-live="polite" data-gia-no-translate style="font-size:13px;font-weight:700;color:var(--primary);"></div>
+            <progress id="gia-import-bar" max="100" value="0" style="width:100%;height:14px;margin-top:10px;accent-color:var(--primary);"></progress>
+            <div id="gia-import-note" data-gia-no-translate style="font-size:12px;margin-top:8px;color:var(--text-muted);"></div>
           </div>
         </div>
 
@@ -1618,19 +1623,63 @@ function giaQueueLargeCheckpoint(force = false) {
   giaStorageStatus('A guardar o romaneio e os BRs neste navegador…');
   giaStorageTimer = setTimeout(() => { giaStorageTimer = null; giaWriteLargeCheckpoint().catch(() => {}); }, 250);
 }
+/* A gravação dos arrays grandes corre fora da thread da interface. O formato IndexedDB existente mantém-se. */
+async function giaPersistSnapshotResponsive(snapshot) {
+  if (typeof Worker === 'undefined') throw new Error('Este navegador não permite a gravação em segundo plano. Use uma versão actual do Chrome.');
+  const source = `
+    let state = null;
+    self.onmessage = async function(event) {
+      const m = event.data;
+      try {
+        if (m.type === 'begin') { state = { pacotes: [], turnPackages: {}, auditPackageRows: [], overviewReceipts: {}, savedAt: m.savedAt }; self.postMessage({ack: m.id}); }
+        if (m.type === 'chunk') {
+          if (m.field === 'overviewReceipts') { for (const entry of m.rows) state.overviewReceipts[entry[0]] = entry[1]; }
+          else { const target = m.field === 'turnPackages' ? (state.turnPackages[m.shift] ||= []) : state[m.field]; for (const row of m.rows) target.push(row); }
+          self.postMessage({ack: m.id});
+        }
+        if (m.type === 'commit') {
+          const connection = await new Promise((resolve,reject) => {
+            const request = indexedDB.open('GIA_LARGE_DATA_V1', 1);
+            request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains('state')) request.result.createObjectStore('state'); };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+            request.onblocked = () => reject(new Error('Armazenamento bloqueado por outra aba.'));
+          });
+          await new Promise((resolve,reject) => {
+            const tx = connection.transaction('state', 'readwrite'); tx.objectStore('state').put(state, m.key);
+            tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error || new Error('Gravação interrompida.'));
+          });
+          connection.close(); state = null; self.postMessage({ack:m.id, saved:true});
+        }
+      } catch(error) { self.postMessage({error: error && error.message || String(error), id:m.id}); }
+    };
+  `;
+  const url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
+  let worker;
+  try { worker = new Worker(url); } catch(error) { URL.revokeObjectURL(url); throw new Error('A política deste navegador bloqueou a gravação em segundo plano. ' + error.message); }
+  let serial = 0, waiting = null;
+  worker.onmessage = event => { const message=event.data; if (!waiting) return; if(message.error) waiting.reject(new Error(message.error)); else if(message.ack===waiting.id) waiting.resolve(message); };
+  worker.onerror = event => { if (waiting) waiting.reject(new Error(event.message || 'Falha na gravação em segundo plano.')); };
+  function send(message) {
+    return new Promise((resolve,reject) => { const id=++serial; const timeout=setTimeout(()=>reject(new Error('A gravação local demorou demasiado.')),60000); waiting={id, resolve:v=>{clearTimeout(timeout);waiting=null;resolve(v);}, reject:e=>{clearTimeout(timeout);waiting=null;reject(e);}}; try{worker.postMessage({...message,id});}catch(error){waiting.reject(error);} });
+  }
+  try {
+    await send({type:'begin',savedAt:snapshot.savedAt});
+    const arrays = [{field:'pacotes', rows:snapshot.pacotes}, ...Object.entries(snapshot.turnPackages || {}).map(([shift,rows])=>({field:'turnPackages',shift,rows})), {field:'auditPackageRows',rows:snapshot.auditPackageRows}];
+    for (const item of arrays) {
+      if (item.field==='turnPackages' && !item.rows.length) await send({type:'chunk',field:item.field,shift:item.shift,rows:[]});
+      for(let i=0;i<item.rows.length;i+=500) await send({type:'chunk',field:item.field,shift:item.shift,rows:item.rows.slice(i,i+500)});
+    }
+    const receiptKeys=Object.keys(snapshot.overviewReceipts || {});
+    for(let i=0;i<receiptKeys.length;i+=500) await send({type:'chunk',field:'overviewReceipts',rows:receiptKeys.slice(i,i+500).map(key=>[key,snapshot.overviewReceipts[key]])});
+    await send({type:'commit',key:DB_KEY});
+  } finally { worker.terminate(); URL.revokeObjectURL(url); }
+}
 function giaWriteLargeCheckpoint() {
   const snapshot = giaLargeStorageState();
-  giaStorageQueue = giaStorageQueue.catch(() => {}).then(async () => {
-    const connection = await giaOpenStorage();
-    await new Promise((resolve, reject) => {
-      const transaction = connection.transaction('state', 'readwrite');
-      transaction.objectStore('state').put(snapshot, DB_KEY);
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error || new Error('Erro ao guardar romaneio'));
-      transaction.onabort = () => reject(transaction.error || new Error('Gravação interrompida'));
-    });
-    giaStorageStatus('Romaneio e BRs guardados neste navegador. O arquivo original continua a ser a sua cópia de segurança.');
-  }).catch((error) => { giaStorageStatus(`Não foi possível guardar os dados locais: ${error.message}. Não feche a aba; conserve o romaneio original.`, true); throw error; });
+  giaStorageQueue = giaStorageQueue.catch(() => {}).then(() => giaPersistSnapshotResponsive(snapshot))
+    .then(() => giaStorageStatus('Romaneio e BRs guardados neste navegador. O arquivo original continua a ser a sua cópia de segurança.'))
+    .catch(error => { giaStorageStatus(`Não foi possível guardar os dados locais: ${error.message}. Não feche a aba; conserve o romaneio original.`, true); throw error; });
   return giaStorageQueue;
 }
 function giaFlushLargeState() {
@@ -1673,7 +1722,7 @@ function loadMesaSession() {
   }
 }
 
-function registrarLog(acao, spxTn, detalhes) {
+function registrarLog(acao, spxTn, detalhes, persist = true) {
   db.logs.unshift({
     dataHora: new Date().toLocaleString('pt-BR'),
     operador: mesaSession ? `${mesaSession.mesa} (${mesaSession.ops})` : (currentUser ? `${currentUser.id} (${currentUser.name})` : 'Sistema'),
@@ -1682,7 +1731,7 @@ function registrarLog(acao, spxTn, detalhes) {
     detalhes
   });
   if (db.logs.length > 500) db.logs.pop();
-  saveDB(false);
+  if (persist) saveDB(false);
 }
 
 function formatDuration(sec) {
@@ -2990,10 +3039,11 @@ function rebuildConsolidatedRomaneio() {
   }
 
   function expectedInfo(item) {
+    if (item.expectedInfoCache) return item.expectedInfoCache;
     var expectedWave = item.waves.size === 1 ? Array.from(item.waves)[0] : null;
     var lhMap = expectedWave ? item.lhs.get(expectedWave) : null;
     var expectedLh = lhMap && lhMap.size === 1 ? Array.from(lhMap.values())[0] : null;
-    return { expectedWave: expectedWave, expectedLh: expectedLh };
+    return (item.expectedInfoCache = { expectedWave: expectedWave, expectedLh: expectedLh });
   }
 
   function buildLhToWaves(manifest) {
@@ -3476,19 +3526,27 @@ function giaBindDayFirebase() {
 }
 setInterval(() => { giaDayUpdateFreshness(); if (giaHasFirebaseSession()) giaBindDayFirebase(); if (giaOverviewLastKey && !giaOverviewLastKey.includes(`\"day\":\"${giaDayKey()}\"`)) { giaOverviewLastKey = ''; renderShiftOverview(); } }, 1000);
 
-function parseRowsToDB(rows, shift = document.getElementById('romaneio-turno')?.value || 'AM1') {
-  if (!rows || !rows.length) return;
-  const rotasMap = new Map();
-  const pacotesList = [];
-  const seenBR = new Set();
-  const previousPackages = new Map((db.pacotes || []).filter(p => p.turno === shift).map(p => [String(p.spxTn).toUpperCase().replace(/\s/g, ""), p]));
-
-  rows.forEach((row, i) => {
+/* A montagem de romaneios grandes cede tempo ao navegador e só altera o banco no fim. */
+const giaYieldImport = () => new Promise(resolve => setTimeout(resolve, 0));
+async function parseRowsToDB(rows, shift = document.getElementById('romaneio-turno')?.value || 'AM1', options = {}) {
+  if (!rows?.length) throw new Error('Arquivo sem linhas válidas: nenhum BR com tracking foi importado.');
+  if (!['AM1', 'AM2', 'PM'].includes(shift)) throw new Error('Onda de importação inválida.');
+  const started = performance.now();
+  const progress = options.onProgress || (() => {});
+  const day = options.day || giaDayKey();
+  const rotasMap = new Map(), pacotesList = [], seenBR = new Set(), previousPackages = new Map();
+  const previousRoutes = new Map((db.rotas || []).filter(r => r.turno === shift).map(r => [r.cage, r]));
+  let deadline = performance.now() + 8;
+  for (const p of db.pacotes || []) {
+    if (p.turno === shift) previousPackages.set(String(p.spxTn).toUpperCase().replace(/\s/g, ''), p);
+    if (performance.now() > deadline) { await giaYieldImport(); deadline = performance.now() + 8; }
+  }
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     const spxTn = String(row['SPX TN'] || row['spx_tn'] || row['Tracking Number'] || '').toUpperCase().replace(/\s/g, '');
-    if (!spxTn || seenBR.has(spxTn)) return;
+    if (!spxTn || seenBR.has(spxTn)) continue;
     seenBR.add(spxTn);
     const cage = String(row['Corridor Cage'] || row['Corridor/Cage'] || row['Cage'] || 'P-01').trim();
-    // Mantém o valor da coluna Rota do romaneio (por exemplo A-1).
     const rota = String(row['Rota'] || row['Route'] || cage).trim();
     const at = String(row['Planned AT'] || row['AT'] || 'AT-GERAL').trim();
     const lhTrip = String(row['LH Trip'] || row['LH'] || '').trim();
@@ -3499,63 +3557,77 @@ function parseRowsToDB(rows, shift = document.getElementById('romaneio-turno')?.
     const vehicleFromSheet = inferVehicle(row);
     const lat = parseFloat(row['Latitude'] || row['lat'] || -20.4697) || -20.4697;
     const lng = parseFloat(row['Longitude'] || row['lng'] || -54.6201) || -54.6201;
-
     if (!rotasMap.has(cage)) {
+      const oldRoute = previousRoutes.get(cage);
+      const sameRoute = oldRoute?.at === at;
       rotasMap.set(cage, {
-        cage,
-        rota,
-        at,
-        auditStatus: 'NOT_VALIDATED',
-        centerLat: lat,
-        centerLng: lng,
-        lhTrip,
-        ciclo,
-        cidade,
-        locationGroup: location.group,
-        locationLabel: location.label,
-        vehicleType: vehicleFromSheet || 'PASSEIO',
-        packageCount: 0
+        cage, rota, at, auditStatus: sameRoute ? oldRoute.auditStatus : 'NOT_VALIDATED',
+        centerLat: lat, centerLng: lng, lhTrip, ciclo, cidade,
+        locationGroup: location.group, locationLabel: location.label,
+        vehicleType: vehicleFromSheet || (sameRoute && oldRoute.vehicleType) || 'PASSEIO',
+        packageCount: 0, turno: shift
       });
     }
-
     const routeRecord = rotasMap.get(cage);
-    routeRecord.packageCount = Number(routeRecord.packageCount || 0) + 1;
+    routeRecord.packageCount++;
     if (!routeRecord.cidade && cidade) routeRecord.cidade = cidade;
     if (vehicleFromSheet) routeRecord.vehicleType = vehicleFromSheet;
-
+    const old = previousPackages.get(spxTn);
     pacotesList.push({
-      seq: Number(row['Sequence'] || i + 1),
-      stop: Number(row['Stop'] || i + 1),
-      spxTn,
-      zipcode: String(row['Zipcode'] || ''),
-      address: String(row['Destination Address'] || row['Address'] || ''),
-      city: String(row['City'] || ''),
-      neighborhood: String(row['Neighborhood'] || ''),
-      lat,
-      lng,
-      at,
-      cageOriginal: cage,
-      rotaAtual: cage,
-      rotaNome: rota,
-      lhTrip,
-      ciclo,
-      cidade,
-      parcelCategory: String(row['Parcel Category'] || row['Categoria Pacote'] || '').trim(),
+      ...old, seq: Number(row['Sequence'] || i + 1), stop: Number(row['Stop'] || i + 1), spxTn,
+      zipcode: String(row['Zipcode'] || ''), address: String(row['Destination Address'] || row['Address'] || ''),
+      city: String(row['City'] || ''), neighborhood: String(row['Neighborhood'] || ''), lat, lng, at,
+      cageOriginal: cage, rotaAtual: old?.tipo === 'VOLUMOSO_REALOCADO' ? old.rotaAtual : cage,
+      rotaNome: rota, lhTrip, ciclo, cidade, parcelCategory: String(row['Parcel Category'] || row['Categoria Pacote'] || '').trim(),
       plannedVolumoso: /^(bulky|volumoso)$/i.test(String(row['Parcel Category'] || row['Categoria Pacote'] || '').trim()),
-      locationGroup: location.group,
-      locationLabel: location.label,
-      tipo: previousPackages.get(spxTn)?.tipo || 'NORMAL'
+      locationGroup: location.group, locationLabel: location.label, tipo: old?.tipo || 'NORMAL', turno: shift
     });
-  });
-
-  const turnRoutes = Array.from(rotasMap.values()).map((r) => ({ ...r, turno: shift }));
-  const turnPackages = pacotesList.map((p) => ({ ...p, turno: shift }));
-  db.turnos[shift] = { ...(db.turnos[shift] || {}), operationDay: giaDayKey(), rotas: turnRoutes, pacotes: turnPackages, received: Number(db.turnos[shift]?.received || 0), finalized: false, finalizedAt: '' };
-  rebuildConsolidatedRomaneio();
-  registrarLog('IMPORT_ROMANEIO', '-', `${shift}: ${turnPackages.length} pacotes e ${turnRoutes.length} rotas importados`);
-  saveDB(true);
+    if (performance.now() > deadline) {
+      progress({ stage: 'build', completed: i + 1, total: rows.length, percent: 76 + Math.floor((i + 1) / rows.length * 12) });
+      await giaYieldImport(); deadline = performance.now() + 8;
+    }
+  }
+  if (!pacotesList.length) throw new Error('Arquivo sem linhas válidas: nenhum BR com tracking foi importado.');
+  const turnRoutes = Array.from(rotasMap.values());
+  const nextTurn = { ...(db.turnos[shift] || {}), operationDay: day, rotas: turnRoutes, pacotes: pacotesList,
+    received: Number(db.turnos[shift]?.received || 0), finalized: false, finalizedAt: '' };
+  if (options.importStats) nextTurn.importStats = options.importStats;
+  const allRoutes = [], allPackages = [];
+  for (const [turno, data] of Object.entries({ ...db.turnos, [shift]: nextTurn })) {
+    for (const r of data.rotas || []) allRoutes.push({ ...r, turno });
+    for (const p of data.pacotes || []) {
+      allPackages.push({ ...p, turno });
+      if (performance.now() > deadline) { await giaYieldImport(); deadline = performance.now() + 8; }
+    }
+  }
+  const prior = { turn: db.turnos[shift], rotas: db.rotas, pacotes: db.pacotes, logs: db.logs.slice(), large: db.__largeStorage, metadata: localStorage.getItem(DB_KEY) };
+  db.turnos[shift] = nextTurn; db.rotas = allRoutes; db.pacotes = allPackages;
+  registrarLog('IMPORT_ROMANEIO', '-', `${shift}: ${pacotesList.length} pacotes e ${turnRoutes.length} rotas importados`, false);
+  progress({ stage: 'save', percent: 92, completed: pacotesList.length, total: pacotesList.length });
+  await giaYieldImport();
+  try {
+    saveDB(true);
+    const storedMetadata = JSON.parse(localStorage.getItem(DB_KEY) || 'null');
+    const savedTurn = storedMetadata?.turnos?.[shift];
+    if (!savedTurn || Number(savedTurn.storedPackageCount ?? savedTurn.pacotes?.length) !== pacotesList.length) throw new Error('Não foi possível guardar os metadados locais.');
+    if (options.importStats && savedTurn.importStats?.importedAt !== options.importStats.importedAt) throw new Error('Não foi possível guardar os metadados da nova importação.');
+    await giaFlushLargeState();
+  } catch (error) {
+    db.turnos[shift] = prior.turn; db.rotas = prior.rotas; db.pacotes = prior.pacotes; db.logs = prior.logs;
+    db.__largeStorage = prior.large;
+    if (giaStorageTimer) { clearTimeout(giaStorageTimer); giaStorageTimer = null; }
+    giaStorageFingerprint = '';
+    try { if (prior.metadata !== null) localStorage.setItem(DB_KEY, prior.metadata); else localStorage.removeItem(DB_KEY); } catch (_) {}
+    if (typeof giaFastInvalidate === 'function') giaFastInvalidate();
+    renderAll();
+    throw new Error('A importação não foi guardada. Os dados anteriores foram mantidos. Verifique o espaço disponível no navegador. ' + error.message);
+  }
+  progress({ stage: 'render', percent: 98 });
+  await giaYieldImport();
   renderAll();
-  giaFlushLargeState().then(() => alert(`Romaneio ${shift} importado e guardado: ${turnRoutes.length} rotas e ${turnPackages.length} BRs únicos.`)).catch(() => alert('O romaneio está em memória, mas não foi guardado. Não feche a aba e conserve o arquivo original.'));
+  const result = { packages: pacotesList.length, routes: turnRoutes.length, shift, buildAndSaveMs: performance.now() - started };
+  if (!options.silent) alert(`Romaneio ${shift} importado e guardado: ${turnRoutes.length} rotas e ${pacotesList.length} BRs únicos.`);
+  return result;
 }
 
 /*
@@ -5232,6 +5304,850 @@ window.GIA_I18N_CATALOG={"html":{"pt":"html","en":"html","es":"html","zh":"html"
 }(typeof window !== 'undefined' ? window : this));
 
 window.GIA_I18N.hook(function(event) { if (event.reason === 'language' && typeof renderAll === 'function') { giaOverviewLastKey = ''; renderAll(); window.GIA_I18N.apply(document); } });
+
+
+
+/*
+ * G.ia — suplemento de performance dos renderizadores
+ *
+ * Integração: inserir este bloco no mesmo <script> do index.html, depois das
+ * declarações originais (antes de <\/script>). Ele substitui apenas
+ * renderDashboard, renderRotas, renderSalvamentoPacotes,
+ * giaCurrentDayModel, renderShiftOverview, renderAll, openView e limita os
+ * renderizadores live/Firebase às views visíveis.
+ *
+ * Não altera renderRecebimento(), o coletor/ponte SPX ou o parser/importador.
+ * O código usa as referências lexicais existentes (db, currentUser,
+ * giaDayInput, giaBuildDayModel, etc.); não deve ser carregado como script
+ * independente antes do script principal.
+ */
+(function installGiaFastRender() {
+  'use strict';
+
+  if (globalThis.__GIA_FAST_RENDER_INSTALLED__) return;
+  globalThis.__GIA_FAST_RENDER_INSTALLED__ = true;
+
+  const state = globalThis.__GIA_FAST_RENDER_STATE__ || {
+    mutationRevision: 0,
+    indexKey: '',
+    index: null,
+    dayModelKey: '',
+    dayModel: null,
+    saveDerivedKey: '',
+    saveDerived: null,
+    refIds: new WeakMap(),
+    nextRefId: 1
+  };
+  globalThis.__GIA_FAST_RENDER_STATE__ = state;
+
+  function objectId(value) {
+    if (!value || (typeof value !== 'object' && typeof value !== 'function')) return String(value);
+    let id = state.refIds.get(value);
+    if (!id) {
+      id = state.nextRefId++;
+      state.refIds.set(value, id);
+    }
+    return id;
+  }
+
+  function activeViewId() {
+    if (isMesaMode) return 'view-mesa-terminal';
+    return document.querySelector('.view-section.active')?.id || 'view-dashboard';
+  }
+
+  function isActive(viewId) {
+    return activeViewId() === viewId;
+  }
+
+  function touchFastCaches() {
+    state.mutationRevision += 1;
+    state.indexKey = '';
+    state.dayModelKey = '';
+    state.saveDerivedKey = '';
+  }
+
+  /* A revisão é incrementada na persistência já existente. Não intercepta
+   * mensagens, leituras ou escrita Firebase; só invalida caches de UI. */
+  if (!state.originalSaveDB) {
+    state.originalSaveDB = saveDB;
+    saveDB = function giaFastSaveDB() {
+      touchFastCaches();
+      return state.originalSaveDB.apply(this, arguments);
+    };
+  }
+
+  function liveStamp(collection) {
+    if (!collection || typeof collection !== 'object') return '0:';
+    let count = 0;
+    let latest = '';
+    Object.keys(collection).forEach((key) => {
+      const value = collection[key];
+      if (Array.isArray(value)) count += value.length;
+      else if (value && typeof value === 'object') {
+        if (Array.isArray(value.rows)) count += value.rows.length;
+        if (Array.isArray(value.details)) count += value.details.length;
+      }
+      const stamp = String(value?.capturedAt || value?.lastSeenAt || '');
+      if (stamp > latest) latest = stamp;
+    });
+    return `${Object.keys(collection).length}:${count}:${latest}`;
+  }
+
+  /* Leve, mas cobre mutação in-place dos dados operacionais: além da revisão
+   * de saveDB, observa refs/tamanhos, lastSeenAt, snapshots, flags de onda e
+   * o contador de recibos. O intervalo de 1 s continua reconhecendo o dia
+   * por causa do campo JSON "day" em giaOverviewLastKey. */
+  function dayInputSignature() {
+    const turns = db.turnos || {};
+    const turnStamp = ['AM1', 'AM2', 'PM'].map((id) => {
+      const turn = turns[id] || {};
+      return [
+        id,
+        objectId(turn),
+        objectId(turn.pacotes), turn.pacotes?.length || 0,
+        objectId(turn.rotas), turn.rotas?.length || 0,
+        turn.operationDay || '', turn.finalized ? 1 : 0, turn.finalizedAt || ''
+      ].join(':');
+    }).join('|');
+    const live = db.auditLive || {};
+    const auditPackages = db.auditPackages || {};
+    return [
+      giaDayKey(), state.mutationRevision,
+      objectId(db.pacotes), db.pacotes?.length || 0,
+      objectId(db.rotas), db.rotas?.length || 0,
+      objectId(db.turnos), turnStamp,
+      objectId(db.overviewReceipts), db.overviewReceiptRevision || 0,
+      objectId(db.overviewReceiveSummaries), liveStamp(db.overviewReceiveSummaries),
+      objectId(db.overviewAuditSnapshots), liveStamp(db.overviewAuditSnapshots),
+      objectId(live), objectId(live.details), live.details?.length || 0,
+      live.taskId || '', live.lastSeenAt || '',
+      objectId(auditPackages), objectId(auditPackages.rows), auditPackages.rows?.length || 0,
+      auditPackages.lastSeenAt || '',
+      db.receive?.totalRecebido || 0
+    ].join('¦');
+  }
+
+  function packageBr(value) {
+    return String(value?.spxTn || '').toUpperCase();
+  }
+
+  function addIndex(map, key, index) {
+    let list = map.get(key);
+    if (!list) {
+      list = [];
+      map.set(key, list);
+    }
+    list.push(index);
+  }
+
+  function ensureFastIndexes() {
+    const live = Array.isArray(db.auditPackages?.rows) ? db.auditPackages.rows : [];
+    const details = Array.isArray(db.auditLive?.details) ? db.auditLive.details : [];
+    const key = [
+      state.mutationRevision,
+      objectId(db.pacotes), db.pacotes?.length || 0,
+      objectId(db.rotas), db.rotas?.length || 0,
+      objectId(live), live.length, db.auditPackages?.lastSeenAt || '',
+      objectId(details), details.length, db.auditLive?.lastSeenAt || ''
+    ].join('|');
+    if (state.index && state.indexKey === key) return state.index;
+
+    const packages = Array.isArray(db.pacotes) ? db.pacotes : [];
+    const routes = Array.isArray(db.rotas) ? db.rotas : [];
+    const byCurrentCage = new Map();
+    const byOriginalCage = new Map();
+    const byRouteName = new Map();
+    const statsByCage = new Map();
+    const expectedByBr = new Map();
+    let normal = 0;
+    let originalBulky = 0;
+    let reallocatedBulky = 0;
+
+    packages.forEach((pkg, index) => {
+      const stats = statsByCage.get(pkg.rotaAtual) || { normal: 0, original: 0, reallocated: 0, total: 0 };
+      if (pkg.tipo === 'NORMAL') { stats.normal += 1; normal += 1; }
+      if (pkg.tipo === 'VOLUMOSO_ORIGINAL') { stats.original += 1; stats.total += 1; originalBulky += 1; }
+      if (pkg.tipo === 'VOLUMOSO_REALOCADO') { stats.reallocated += 1; stats.total += 1; reallocatedBulky += 1; }
+      statsByCage.set(pkg.rotaAtual, stats);
+      addIndex(byCurrentCage, pkg.rotaAtual, index);
+      addIndex(byOriginalCage, pkg.cageOriginal, index);
+      addIndex(byRouteName, pkg.rotaNome, index);
+      expectedByBr.set(packageBr(pkg), pkg);
+    });
+
+    const routePackageIndexes = new Map();
+    routes.forEach((route) => {
+      const seen = new Set();
+      const indexes = [];
+      const add = (list) => (list || []).forEach((index) => {
+        if (!seen.has(index)) { seen.add(index); indexes.push(index); }
+      });
+      add(byOriginalCage.get(route.cage));
+      add(byRouteName.get(route.rota));
+      routePackageIndexes.set(route, indexes);
+    });
+
+    const liveByBr = new Map();
+    live.filter((row) => row?.br).forEach((row) => liveByBr.set(String(row.br).toUpperCase(), row));
+
+    /* Keep the first matching audit detail, exactly like Array.find(), while
+     * retaining source order when AT and corridor maps both match. */
+    const firstDetailByAt = new Map();
+    const firstDetailByCorridor = new Map();
+    details.forEach((row, order) => {
+      const at = String(row.atTo || '').toUpperCase();
+      const corridor = String(row.corridor || '').toUpperCase();
+      if (!firstDetailByAt.has(at)) firstDetailByAt.set(at, { row, order });
+      if (!firstDetailByCorridor.has(corridor)) firstDetailByCorridor.set(corridor, { row, order });
+    });
+
+    state.index = {
+      key,
+      packages,
+      routes,
+      byCurrentCage,
+      statsByCage,
+      routePackageIndexes,
+      expectedByBr,
+      live,
+      liveByBr,
+      details,
+      firstDetailByAt,
+      firstDetailByCorridor,
+      totalNormal: normal,
+      totalOriginalBulky: originalBulky,
+      totalReallocatedBulky: reallocatedBulky
+    };
+    state.indexKey = key;
+    state.saveDerivedKey = '';
+    return state.index;
+  }
+
+  function routeStats(index, cage) {
+    return index.statsByCage.get(cage) || { normal: 0, original: 0, reallocated: 0, total: 0 };
+  }
+
+  function fastRenderDashboard() {
+    const index = ensureFastIndexes();
+    const routes = index.routes;
+    const totalRoutes = routes.length;
+    const passeioCount = routes.filter((route) => route.vehicleType === 'PASSEIO').length;
+    const utilCount = totalRoutes - passeioCount;
+    const validated = routes.reduce((count, route) => count + (route.auditStatus === 'VALIDATED' ? 1 : 0), 0);
+
+    document.getElementById('kpi-rotas').textContent = totalRoutes;
+    document.getElementById('kpi-rotas-sub').textContent = `${passeioCount} Passeio | ${utilCount} Utilitário`;
+    document.getElementById('kpi-azuis').textContent = index.totalNormal;
+    document.getElementById('kpi-amarelos').textContent = index.totalOriginalBulky;
+    document.getElementById('kpi-vermelhos').textContent = index.totalReallocatedBulky;
+    document.getElementById('kpi-validadas').textContent = validated;
+
+    const alerts = [];
+    routes.forEach((route) => {
+      const counts = routeStats(index, route.cage);
+      const limit = getLimiteVolumosos(route.vehicleType);
+      if (route.vehicleType === 'PASSEIO' && counts.total > limit) {
+        alerts.push(`<li><strong>${route.cage}</strong> (${route.rota}) — Carro de Passeio com <strong>${counts.total}</strong> volumosos (limite recomendado: ${limit}).</li>`);
+      }
+    });
+    const alertBox = document.getElementById('dashboard-alerts');
+    if (alerts.length) {
+      alertBox.innerHTML = `<ul style="padding-left:18px; line-height:1.8; color:#fca5a5;">${alerts.join('')}</ul>`;
+    } else if (totalRoutes > 0) {
+      alertBox.innerHTML = `<span style="color:#34d399;">✓ Nenhum carro de passeio acima do limite de volumosos no momento.</span>`;
+    }
+
+    const summary = document.getElementById('dashboard-location-summary');
+    if (summary) {
+      const groups = new Map();
+      routes.forEach((route) => {
+        const key = route.locationGroup || 'CAMPO_GRANDE';
+        const label = route.locationLabel || (key === 'MOBILE_HUB_INTERIOR' ? 'Mobile Hub / Interior' : 'Campo Grande');
+        if (!groups.has(key)) groups.set(key, { label, routes: [] });
+        groups.get(key).routes.push(route);
+      });
+      summary.innerHTML = groups.size ? [...groups.values()].map((group) => `<div class="location-card"><h4>${auditEsc(group.label)}</h4><div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">${fmtNum(group.routes.length)} rota(s) · ${fmtNum(group.routes.reduce((n, route) => n + Number(route.packageCount || 0), 0))} BR</div>${group.routes.slice(0,80).map((route) => `<div class="location-route"><span><strong>${auditEsc(route.rota || route.cage)}</strong><br><small>${auditEsc(route.cidade || 'Cidade não informada')} · ${auditEsc(route.cage || '-')} · ${auditEsc(route.lhTrip || 'LH -')}</small></span><span style="text-align:right;">${badgeVeiculo(route.vehicleType)}<br><small>${auditEsc(route.ciclo || 'Turno -')}</small></span></div>`).join('')}</div>`).join('') : `<div style="color:var(--text-muted);font-size:13px;">Importe o romaneio para iniciar.</div>`;
+    }
+  }
+
+  function fastRenderRotas() {
+    const index = ensureFastIndexes();
+    const grid = document.getElementById('routes-grid');
+    const q = (document.getElementById('filter-rota-input')?.value || '').trim().toLowerCase();
+    const status = document.getElementById('filter-status-aud')?.value || 'ALL';
+    const filtered = index.routes.filter((route) => {
+      const matchText = !q || route.cage.toLowerCase().includes(q) || route.rota.toLowerCase().includes(q) || route.at.toLowerCase().includes(q);
+      return matchText && (status === 'ALL' || route.auditStatus === status);
+    });
+
+    if (!filtered.length) {
+      grid.innerHTML = `<div style="color:var(--text-muted); font-size:13.5px;">Nenhuma rota encontrada. Importe o romaneio ou carregue o exemplo em <strong>Romaneio & Dados</strong>.</div>`;
+      return;
+    }
+
+    grid.innerHTML = filtered.map((route) => {
+      const counts = routeStats(index, route.cage);
+      const limit = getLimiteVolumosos(route.vehicleType);
+      const locked = route.auditStatus === 'VALIDATED';
+      const excess = route.vehicleType === 'PASSEIO' && counts.total > limit;
+      return `
+      <div class="route-card ${locked ? 'locked' : ''}" style="${excess ? 'border-color:#ef4444;' : ''}">
+        <div class="route-top">
+          <div>
+            <div class="cage-code">${route.cage}</div>
+            <div class="rota-sub">${route.rota} · ${route.at}</div>
+          </div>
+          <div style="text-align:right;">
+            ${badgeVeiculo(route.vehicleType)}<br/>
+            <div style="margin-top:4px;">${badgeAuditoria(route.auditStatus)}</div>
+          </div>
+        </div>
+        <div class="pkg-counters">
+          <div><span>Normal</span><strong class="c-blue">${counts.normal}</strong></div>
+          <div><span>Vol. Orig.</span><strong class="c-yellow">${counts.original}</strong></div>
+          <div><span>Realocado</span><strong class="c-red">${counts.reallocated}</strong></div>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
+          Capacidade ref.: ${counts.total}/${limit} vol. ${excess ? '<span style="color:#f87171; font-weight:700;">(EXCESSO)</span>' : ''}
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <button class="btn btn-secondary btn-sm" onclick="abrirRotaNoMapa('${route.cage}')">Ver no Mapa</button>
+          <select class="form-control" style="width:auto; padding:5px 8px; font-size:11.5px;" onchange="alterarVeiculoRota('${route.cage}', this.value)">
+            <option value="PASSEIO" ${route.vehicleType === 'PASSEIO' ? 'selected' : ''}>Passeio</option>
+            <option value="UTILITARIO" ${route.vehicleType === 'UTILITARIO' ? 'selected' : ''}>Utilitário</option>
+          </select>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function firstRouteAuditDetail(index, route) {
+    const at = index.firstDetailByAt.get(String(route.at || '').toUpperCase());
+    const corridor = index.firstDetailByCorridor.get(String(route.cage || '').toUpperCase());
+    if (!at) return corridor?.row || null;
+    if (!corridor) return at.row;
+    return at.order <= corridor.order ? at.row : corridor.row;
+  }
+
+  function saveDerived(index) {
+    if (state.saveDerived && state.saveDerivedKey === index.key) return state.saveDerived;
+    const expected = index.packages;
+    const live = index.live;
+    const liveByBr = index.liveByBr;
+    const expectedByBr = index.expectedByBr;
+    let correct = 0;
+    let wrong = 0;
+    let missing = 0;
+    let waiting = 0;
+    let hasAnomaly = false;
+    const anomalies = [];
+    const addAnomaly = (value) => {
+      hasAnomaly = true;
+      if (anomalies.length < 300) anomalies.push(value);
+    };
+
+    expected.forEach((pkg) => {
+      const br = packageBr(pkg);
+      const scan = liveByBr.get(br);
+      if (!scan) { waiting += 1; return; }
+      const expectedAt = String(pkg.at || '').toUpperCase();
+      const currentAt = String(scan.atTo || scan.currentAtTo || '').toUpperCase();
+      if (currentAt && expectedAt && currentAt !== expectedAt) {
+        wrong += 1;
+        addAnomaly({ pkg, scan, status: 'Classificado incorrectamente', detail: `Esperado ${pkg.rotaNome || pkg.cageOriginal || expectedAt} · lido em ${scan.atTo || currentAt}` });
+      } else if (/missing|faltante|não encontrado|nao encontrado/i.test(`${scan.status || ''} ${scan.state || ''}`)) {
+        missing += 1;
+        addAnomaly({ pkg, scan, status: 'Faltante', detail: scan.status || scan.state });
+      } else correct += 1;
+    });
+
+    live.forEach((scan) => {
+      const br = String(scan.br || '').toUpperCase();
+      if (br && !expectedByBr.has(br)) {
+        wrong += 1;
+        addAnomaly({ pkg: {}, scan, status: 'BR fora do romaneio', detail: `Lido em ${scan.atTo || '-'} · mesa ${scan.mesa || '-'}` });
+      }
+    });
+
+    state.saveDerived = { expected, live, liveByBr, correct, wrong, missing, waiting, anomalies, hasAnomaly };
+    state.saveDerivedKey = index.key;
+    return state.saveDerived;
+  }
+
+  function fastRenderSalvamentoPacotes() {
+    const index = ensureFastIndexes();
+    const derived = saveDerived(index);
+    const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = fmtNum(value); };
+    set('saveTotalPackages', derived.expected.length);
+    set('saveReadPackages', derived.liveByBr.size);
+    set('saveWrongPackages', derived.wrong);
+    set('saveMissingPackages', derived.missing);
+    set('saveWaitingPackages', derived.waiting);
+    const last = document.getElementById('saveLastRead');
+    if (last) last.textContent = db.auditPackages?.lastSeenAt ? `Última leitura: ${new Date(db.auditPackages.lastSeenAt).toLocaleTimeString((window.GIA_I18N?.getLocale?.() || 'pt-BR'))}` : 'Sem leitura do SPX';
+
+    const donut = document.getElementById('saveDonutCards');
+    if (donut) {
+      const pct = derived.expected.length ? Math.round(derived.correct / derived.expected.length * 100) : 0;
+      donut.innerHTML = `<div class="reconcile-route-card" style="text-align:center;"><div class="reconcile-donut" style="background:conic-gradient(var(--green-ok) 0 ${pct}%, #eab308 ${pct}% 100%);"><span>${pct}%</span></div><strong>Cruzamento confirmado</strong><div class="route-line"><span>Correctos</span><b>${fmtNum(derived.correct)}</b></div><div class="route-line"><span>Aguardando</span><b>${fmtNum(derived.waiting)}</b></div></div><div class="reconcile-route-card"><strong>Regra de segurança</strong><p style="color:var(--text-muted);font-size:13px;line-height:1.5;margin-top:10px;">Enquanto a rota estiver em processo, BR não lido fica como <b>Não confirmado</b>. Só aparece como faltante quando o próprio SPX informar essa condição.</p></div>`;
+    }
+
+    const filter = String(document.getElementById('saveRouteFilter')?.value || '').toLowerCase();
+    const routeCards = document.getElementById('saveRouteCards');
+    if (routeCards) {
+      const cards = index.routes.filter((route) => `${route.rota || ''} ${route.cage || ''}`.toLowerCase().includes(filter)).map((route) => {
+        const packageIndexes = index.routePackageIndexes.get(route) || [];
+        let reads = 0;
+        packageIndexes.forEach((packageIndex) => { if (derived.liveByBr.has(packageBr(index.packages[packageIndex]))) reads += 1; });
+        const liveRoute = firstRouteAuditDetail(index, route);
+        const status = liveRoute ? (/VALIDATED|VALIDADO/i.test(`${liveRoute.statusKey} ${liveRoute.status}`) ? 'Finalizada' : 'Em conferência') : 'Aguardando conferência';
+        return `<div class="reconcile-route-card"><strong>${auditEsc(route.rota || route.cage || '-')}</strong><div style="font-size:12px;color:var(--text-muted);margin-top:5px;">AT/TO: ${auditEsc(route.at || '-')} · ${auditEsc(route.lhTrip || 'LH não informada')}</div><div class="route-line"><span>Pacotes lidos</span><b>${fmtNum(reads)} / ${fmtNum(packageIndexes.length)}</b></div><div class="route-line"><span>Estado</span><span class="badge ${status === 'Finalizada' ? 'badge-not-val' : status === 'Em conferência' ? 'badge-progress' : 'badge-bad'}">${status}</span></div></div>`;
+      });
+      routeCards.innerHTML = cards.length ? cards.join('') : `<div style="color:var(--text-muted);">Nenhuma rota encontrada.</div>`;
+    }
+
+    const box = document.getElementById('saveAnomalies');
+    if (box) box.innerHTML = derived.hasAnomaly ? `<table><thead><tr><th>BR</th><th>Rota esperada</th><th>Leitura SPX</th><th>Estado</th><th>Mesa / OPS</th></tr></thead><tbody>${derived.anomalies.map((anomaly) => `<tr><td><strong>${auditEsc(anomaly.scan.br || anomaly.pkg.spxTn || '-')}</strong></td><td>${auditEsc(anomaly.pkg.rotaNome || anomaly.pkg.cageOriginal || '-')}</td><td>${auditEsc(anomaly.scan.atTo || '-')}<br><small>${auditEsc(anomaly.detail || '')}</small></td><td><span class="badge badge-bad">${auditEsc(anomaly.status)}</span></td><td>${auditEsc(anomaly.scan.mesa || '-')} / ${auditEsc(anomaly.scan.operator || anomaly.scan.ops || '-')}</td></tr>`).join('')}</tbody></table>` : `<div style="color:var(--text-muted);">Nenhuma divergência confirmada. BR ainda não lido permanece como Não confirmado.</div>`;
+  }
+
+  const originalCurrentDayModel = giaCurrentDayModel;
+  function fastCurrentDayModel(force) {
+    const key = dayInputSignature();
+    if (!force && state.dayModel && state.dayModelKey === key) return state.dayModel;
+    state.dayModel = originalCurrentDayModel();
+    state.dayModelKey = key;
+    return state.dayModel;
+  }
+  giaCurrentDayModel = fastCurrentDayModel;
+  globalThis.giaFastInvalidate = touchFastCaches;
+  globalThis.giaFastRebuildDayModel = function () { return fastCurrentDayModel(true); };
+
+  function fastRenderShiftOverview() {
+    if (!isActive('view-dashboard') || typeof giaBuildDayModel !== 'function') return;
+    const model = giaCurrentDayModel();
+    const d = model.daily;
+    const signature = JSON.stringify({ day: model.day, revision: state.mutationRevision, input: dayInputSignature(), role: currentUser?.role, selected: giaSelectedWave });
+    if (signature === giaOverviewLastKey) {
+      giaDayUpdateFreshness();
+      return;
+    }
+    giaOverviewLastKey = signature;
+    const loaded = model.waves.filter((wave) => wave.loaded);
+    giaDaySet('day-date', new Date(`${model.day}T12:00:00-04:00`).toLocaleDateString((window.GIA_I18N?.getLocale?.() || 'pt-BR'), { timeZone: 'America/Campo_Grande', day: '2-digit', month: 'long', year: 'numeric' }));
+    giaDaySet('dayExpectedPackages', fmtNum(d.expected));
+    giaDaySet('day-loaded-hint', loaded.length ? `${loaded.map((wave) => wave.id).join(' + ')} · ${loaded.length}/3 romaneios` : 'Nenhum romaneio carregado');
+    const hasReceive = d.receivedSource !== 'legacy' || d.receivedObserved > 0;
+    const observed = hasReceive ? d.receivedObserved : null;
+    giaDaySet('dayReceivedPackages', giaDayNum(observed));
+    giaDaySet('day-receive-source', observed === null ? 'Aguardando leitura de recebimento' : d.summaryTasks ? `${fmtNum(d.summaryTasks)} tarefas RT monitorizadas · sem duplicar PCs` : 'Total observado no recebimento G.ia');
+    giaDaySet('dayReleasedPackages', d.routesExpected ? giaDayRelease(d) : '—');
+    giaDaySet('day-release-source', d.releaseUnknownRoutes ? `${fmtNum(d.releaseUnknownRoutes)} rotas validadas sem quantidade final apurada` : 'Quantidade final das rotas validadas no SPX');
+    giaDaySet('dayExpectedRoutes', fmtNum(d.routesExpected));
+    giaDaySet('dayFinishedRoutes', fmtNum(d.routesValidated));
+    giaDaySet('day-routes-hint', `${fmtNum(Math.max(0, d.routesExpected - d.routesValidated))} rotas sem validação observada`);
+    giaDaySet('dayVolumosos', fmtNum(d.volumosos));
+    giaDaySet('day-volumoso-hint', 'Categoria Bulky do romaneio + registos G.ia · BRs únicos');
+    const lhs = new Set(model.waves.flatMap((wave) => wave.lhs.map((lh) => String(lh.id).toUpperCase().replace(/\s/g, ''))));
+    giaDaySet('dayLhs', fmtNum(lhs.size));
+    giaDaySet('day-lh-hint', loaded.length && !lhs.size ? 'LH não informada nos romaneios' : 'LHs únicas dos romaneios carregados');
+    giaDayRing('day-receive-ring', 'day-receive-pct', observed, d.expected, 'var(--primary)', 'Recebimento versus previsto');
+    giaDayRing('day-routes-ring', 'day-routes-pct', d.routesExpected ? d.routesValidated : null, d.routesExpected, 'var(--green-ok)', 'Rotas finalizadas');
+    giaDaySet('day-receive-legend', giaDayNum(observed));
+    const balance = observed !== null && d.expected ? Math.max(0, d.expected - observed) : null;
+    giaDaySet('dayMissingPackages', giaDayNum(balance));
+    giaDaySet('day-routes-done', fmtNum(d.routesValidated));
+    giaDaySet('dayMissingRoutes', fmtNum(Math.max(0, d.routesExpected - d.routesValidated)));
+    giaDaySet('day-receive-chart-note', observed > d.expected && d.expected ? `${fmtNum(observed - d.expected)} bipes acima do previsto carregado. Pode haver ondas ainda sem romaneio ou BRs repetidos.` : 'Comparação numérica das tarefas monitorizadas. Não identifica sozinho quais BRs faltam nem garante leitura de todas as páginas.');
+    document.getElementById('shift-cards').innerHTML = model.waves.map((wave) => {
+      if (!wave.loaded) return `<article class="day-wave day-wave-placeholder" data-turno="${wave.id}"><div class="day-wave-head"><h3>${wave.id}</h3><span class="day-tag">SEM ROMANEIO</span></div><div class="day-wave-empty">Aguardando o romaneio desta onda.<br>A previsão e as LHs aparecem quando o arquivo for carregado.</div><button class="btn btn-secondary btn-sm" onclick="giaSelectImportWave('${wave.id}')">Carregar ${wave.id}</button></article>`;
+      const physicalKnown = wave.physicalReceived !== null && wave.physicalReceived > 0;
+      const pct = wave.expected && physicalKnown ? Math.min(100, wave.physicalReceived / wave.expected * 100) : null;
+      const remaining = wave.plannedReceived ? fmtNum(Math.max(0, wave.expected - wave.plannedReceived)) : 'Não apurado';
+      const close = currentUser?.role === 'ADMIN' ? (wave.finalized ? `<button class="btn btn-secondary btn-sm" onclick="giaReopenWave('${wave.id}')">Reabrir recebimento</button>` : `<button class="btn btn-success btn-sm" onclick="finalizeShift('${wave.id}')">Finalizar recebimento</button>`) : '';
+      return `<article class="day-wave ${giaSelectedWave === wave.id ? 'selected' : ''}" data-turno="${wave.id}"><div class="day-wave-head"><h3>${wave.id}</h3><span class="badge ${wave.finalized ? 'badge-validated' : 'badge-progress'}">${wave.finalized ? 'Recebimento encerrado' : 'Acompanhamento'}</span></div><div class="day-wave-stats"><div><small>Produção prevista</small><strong>${fmtNum(wave.expected)}</strong></div><div><small>Recebidos no fluxo · BRs</small><strong class="${physicalKnown ? 'day-blue' : 'not-known'}">${physicalKnown ? fmtNum(wave.physicalReceived) : 'Não apurado'}</strong></div><div><small>Pacotes em rotas validadas</small><strong class="${wave.releaseUnknownRoutes && !wave.releaseKnown ? 'not-known' : 'day-green'}">${giaDayRelease(wave)}</strong></div><div><small>Rotas finalizadas / totais</small><strong>${fmtNum(wave.routesValidated)} / ${fmtNum(wave.routesExpected)}</strong></div></div><div class="day-wave-rule"><div class="day-wave-mini"><span>Volumosos identificados</span><b>${fmtNum(wave.volumosos)}</b></div><div class="day-wave-mini"><span>LHs previstas</span><b>${fmtNum(wave.lhs.length)}</b></div><div class="day-wave-mini"><span>BRs do romaneio recebidos</span><b>${wave.plannedReceived ? fmtNum(wave.plannedReceived) : 'Não apurado'}</b></div><div class="day-wave-mini"><span>Do romaneio, sem confirmação</span><b>${remaining}</b></div><div class="day-wave-progress"><i style="width:${pct === null ? 0 : pct}%"></i></div><div class="day-wave-mini"><span>Progresso dos BRs identificados</span><b>${pct === null ? 'Não apurado' : `${pct.toLocaleString((window.GIA_I18N?.getLocale?.() || 'pt-BR'), { maximumFractionDigits: 1 })}%`}</b></div></div><div class="day-wave-cross">${wave.otherWaveArrivals || wave.receivedElsewhere ? `${fmtNum(wave.otherWaveArrivals)} recebidos de outra onda · ${fmtNum(wave.receivedElsewhere)} previstos aqui e recebidos em outra` : 'Onda real só é atribuída com identificação operacional.'}</div><div class="day-wave-footer"><button class="btn btn-secondary btn-sm" onclick="showShiftDetail('${wave.id}')">Ver LHs e diferenças</button>${close}</div>${wave.finalizedAt ? `<div class="day-footnote">Encerrado ${new Date(wave.finalizedAt).toLocaleTimeString((window.GIA_I18N?.getLocale?.() || 'pt-BR'), { timeZone: 'America/Campo_Grande' })} · contagens preservadas</div>` : ''}</article>`;
+    }).join('');
+    const pendingIdentified = model.waves.reduce((n, wave) => n + Math.max(0, wave.expected - wave.plannedReceived), 0);
+    document.getElementById('day-differences').innerHTML = `<article class="day-difference"><h3>Recebimento · comparação numérica</h3><strong class="day-yellow">${giaDayNum(balance)}</strong><p>Previsto menos bipes observados. É um saldo provisório, não uma lista de BRs fisicamente em falta.</p></article><article class="day-difference"><h3>Recebidos · expedição a confirmar</h3><strong>${d.receivedAwaitingDispatch === null ? 'Não apurado' : fmtNum(d.receivedAwaitingDispatch)}</strong><p>${d.receivedAwaitingDispatch === null ? 'É necessário cruzar BR recebido com BR de rota validada.' : `${fmtNum(d.confirmedDispatchedBRs)} BRs com expedição identificada; os restantes recebidos aguardam confirmação individual.`} A falta de confirmação não prova stock físico no piso.</p></article><article class="day-difference"><h3>Identificação dos recebimentos</h3><strong class="day-blue">${fmtNum(d.confirmedReceived)} BR</strong><p>${fmtNum(d.unassignedReceived)} sem onda real identificada. ${d.confirmedReceived ? `${fmtNum(pendingIdentified)} BRs do previsto ainda sem confirmação individual.` : 'A tabela geral traz totais RT, não os BRs. A divisão por LH fica Não apurado.'}${d.manifestConflicts ? ` ${fmtNum(d.manifestConflicts)} BRs constam de mais de um romaneio; sem atribuição automática.` : ''}</p></article>`;
+    giaDaySet('day-deviation-count', `${fmtNum(model.deviations.length)} BR`);
+    document.getElementById('day-deviations-list').innerHTML = model.deviations.length ? `<div class="day-table-scroll"><table><thead><tr><th>BR</th><th>Onda prevista</th><th>Onda recebida</th><th>LH prevista</th><th>LH recebida</th></tr></thead><tbody>${model.deviations.slice(0, 250).map((row) => `<tr><td><strong>${auditEsc(row.br)}</strong></td><td>${auditEsc(row.expectedWave || 'Não apurado')}</td><td class="day-yellow">${auditEsc(row.actualWave || 'Não apurado')}</td><td>${auditEsc(row.expectedLh || 'Não apurado')}</td><td>${auditEsc(row.actualLh || 'Não apurado')}</td></tr>`).join('')}</tbody></table></div>${model.deviations.length > 250 ? '<p class="day-footnote">Primeiros 250 desvios; a contagem inclui todos os BRs únicos.</p>' : ''}` : 'Nenhum desvio confirmado. A ausência de BR/LH real não é usada para declarar que as LHs estão correctas.';
+    if (giaSelectedWave) showShiftDetail(giaSelectedWave, true);
+    giaDayUpdateFreshness();
+  }
+  renderShiftOverview = fastRenderShiftOverview;
+
+  const originalRenderAuditLiveViews = renderAuditLiveViews;
+  renderAuditLiveViews = function giaFastRenderAuditLiveViews() {
+    const view = activeViewId();
+    if (view !== 'view-auditoria-live' && view !== 'view-auditoria-operadores' && view !== 'view-auditoria-alertas') return;
+    return originalRenderAuditLiveViews.apply(this, arguments);
+  };
+
+  const originalRenderFirebaseAlerts = renderFirebaseAlerts;
+  renderFirebaseAlerts = function giaFastRenderFirebaseAlerts() {
+    if (activeViewId() !== 'view-auditoria-alertas') return;
+    return originalRenderFirebaseAlerts.apply(this, arguments);
+  };
+
+  const originalOpenView = openView;
+  openView = function giaFastOpenView(viewId, breadcrumb, el) {
+    originalOpenView.apply(this, arguments);
+    if (viewId === 'view-dashboard') {
+      fastRenderDashboard();
+      fastRenderShiftOverview();
+    } else if (viewId === 'view-rotas') {
+      fastRenderRotas();
+    } else if (viewId === 'view-coleta') {
+      renderTabelaVolumosos();
+    } else if (viewId === 'view-auditoria') {
+      renderAuditoria();
+    } else if (viewId === 'view-auditoria-live' || viewId === 'view-auditoria-operadores' || viewId === 'view-auditoria-alertas') {
+      renderAuditLiveViews();
+      if (viewId === 'view-auditoria-alertas') renderFirebaseAlerts();
+    } else if (viewId === 'view-salvamento-pacotes') {
+      fastRenderSalvamentoPacotes();
+    }
+  };
+
+  renderDashboard = fastRenderDashboard;
+  renderRotas = fastRenderRotas;
+  renderSalvamentoPacotes = fastRenderSalvamentoPacotes;
+
+  renderAll = function giaFastRenderAll() {
+    const view = activeViewId();
+    if (!isMesaMode && view !== 'view-dashboard') fastRenderDashboard();
+    if (view === 'view-dashboard') {
+      fastRenderDashboard();
+      fastRenderShiftOverview();
+    } else if (view === 'view-rotas') {
+      fastRenderRotas();
+    } else if (view === 'view-recebimento') {
+      /* Intencionalmente a função existente, byte/markup inalterados. */
+      renderRecebimento();
+    } else if (view === 'view-coleta') {
+      renderTabelaVolumosos();
+    } else if (view === 'view-auditoria') {
+      renderAuditoria();
+    } else if (view === 'view-auditoria-live' || view === 'view-auditoria-operadores' || view === 'view-auditoria-alertas') {
+      renderAuditLiveViews();
+      if (view === 'view-auditoria-alertas') renderFirebaseAlerts();
+    } else if (view === 'view-salvamento-pacotes') {
+      fastRenderSalvamentoPacotes();
+    } else if (view === 'view-logs') {
+      renderLogs();
+    } else if (view === 'view-usuarios') {
+      renderUsuarios();
+    } else if (view === 'view-mesa-terminal' && isMesaMode) {
+      renderMesaTerminal();
+    }
+  };
+})();
+
+/* G.ia fast import preparation supplement. No DB mutation, API calls, Firebase, or DOM import side effects. */
+(function installGiaFastImport(global) {
+  'use strict';
+
+  var WORKER_SOURCE = "/* G.ia fast import worker — no network except the existing SheetJS CDN. */\n(function () {\n  'use strict';\n\n  var XLSX_CDN = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';\n  var TRACKING_HEADERS = ['spxtn', 'trackingnumber', 'tracking', 'trackingid', 'shipmentid', 'shipment', 'awb'];\n  var ROMANEIO_REQUIRED = ['spxtn', 'plannedat', 'corridorcage', 'rota'];\n  var POOL_REQUIRED = ['shipmentid', 'lhtrip'];\n\n  function text(value) { return value === null || value === undefined ? '' : String(value); }\n  function trimText(value) { return text(value).replace(/^\\uFEFF/, '').trim(); }\n  var giaHeaderCache = new Map();\n  function normalizeHeader(value) {\n    var raw = trimText(value); var cached = giaHeaderCache.get(raw); if (cached !== undefined) return cached;\n    var normalized = raw.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');\n    if (giaHeaderCache.size < 2048) giaHeaderCache.set(raw, normalized); return normalized;\n  }\n  function normalizeToken(value) { return trimText(value).replace(/\\s+/g, '').toUpperCase(); }\n  function normalizedSet(values) {\n    return new Set((values || []).map(normalizeHeader).filter(Boolean));\n  }\n  function hasAllHeaders(headers, required) {\n    var set = headers instanceof Set ? headers : normalizedSet(headers);\n    return required.every(function (header) { return set.has(header); });\n  }\n  function valueByAliases(row, aliases) {\n    if (!row || typeof row !== 'object') return '';\n    var wanted = new Set((aliases || []).map(normalizeHeader));\n    var keys = Object.keys(row);\n    for (var i = 0; i < keys.length; i += 1) {\n      if (wanted.has(normalizeHeader(keys[i]))) return row[keys[i]];\n    }\n    return '';\n  }\n  function rowHasValue(row) {\n    if (Array.isArray(row)) return row.some(function (cell) { return trimText(cell) !== ''; });\n    return Object.keys(row || {}).some(function (key) { return trimText(row[key]) !== ''; });\n  }\n  function headersFromMatrix(matrix, headerRow) {\n    var source = Array.isArray(matrix[headerRow]) ? matrix[headerRow] : [];\n    var seen = Object.create(null);\n    return source.map(function (value, index) {\n      var base = trimText(value) || ('__column_' + (index + 1));\n      var count = seen[base] || 0;\n      seen[base] = count + 1;\n      return count ? base + '_' + (count + 1) : base;\n    });\n  }\n  function findHeaderRow(matrix, requiredHeaders, maxRows) {\n    var rows = Array.isArray(matrix) ? matrix : [];\n    var limit = Math.min(rows.length, Number(maxRows) || 80);\n    for (var i = 0; i < limit; i += 1) {\n      var row = Array.isArray(rows[i]) ? rows[i] : [];\n      if (hasAllHeaders(row, requiredHeaders)) return i;\n    }\n    return -1;\n  }\n  function sheetNameKey(value) { return normalizeHeader(value); }\n\n  function postProgress(stage, done, total, detail, extra) {\n    var payload = { type: 'progress', stage: stage, done: Number(done || 0), total: Number(total || 0), detail: detail || '' };\n    if (extra) Object.keys(extra).forEach(function (key) { payload[key] = extra[key]; });\n    self.postMessage(payload);\n  }\n\n  function parseDelimited(source) {\n    var input = text(source).replace(/^\\uFEFF/, '');\n    var delimiter = detectDelimiter(input);\n    if (!delimiter) throw new Error('Não foi possível detectar o delimitador CSV/TSV.');\n    var rows = [];\n    var row = [];\n    var field = '';\n    var quoted = false;\n    var atFieldStart = true;\n    for (var i = 0; i < input.length; i += 1) {\n      var ch = input[i];\n      if (quoted) {\n        if (ch === '\"') {\n          if (input[i + 1] === '\"') { field += '\"'; i += 1; }\n          else quoted = false;\n        } else field += ch;\n        continue;\n      }\n      if (ch === '\"' && (atFieldStart || field.trim() === '')) { field = ''; quoted = true; continue; }\n      if (ch === delimiter) { row.push(field); field = ''; atFieldStart = true; continue; }\n      if (ch === '\\n' || ch === '\\r') {\n        if (ch === '\\r' && input[i + 1] === '\\n') i += 1;\n        row.push(field); field = '';\n        if (rowHasValue(row)) rows.push(row);\n        row = []; atFieldStart = true; continue;\n      }\n      field += ch; atFieldStart = false;\n    }\n    if (quoted) throw new Error('CSV/TSV inválido: aspas não fechadas.');\n    if (field !== '' || row.length) { row.push(field); if (rowHasValue(row)) rows.push(row); }\n    if (!rows.length) return { delimiter: delimiter, headers: [], rows: [] };\n    var headers = rows[0].map(function (value, index) { return trimText(value) || ('__column_' + (index + 1)); });\n    var objects = [];\n    for (var r = 1; r < rows.length; r += 1) {\n      var object = {};\n      for (var c = 0; c < headers.length; c += 1) object[headers[c]] = rows[r][c] === undefined ? '' : rows[r][c];\n      if (rowHasValue(object)) objects.push(object);\n      if (r % 5000 === 0) postProgress('csv', r, rows.length, 'CSV/TSV lido');\n    }\n    return { delimiter: delimiter, headers: headers, rows: objects };\n  }\n  function detectDelimiter(source) {\n    var candidates = ['\\t', ',', ';'];\n    var counts = { '\\t': 0, ',': 0, ';': 0 };\n    var quoted = false;\n    var firstRecordEnded = false;\n    for (var i = 0; i < source.length && !firstRecordEnded; i += 1) {\n      var ch = source[i];\n      if (ch === '\"') {\n        if (quoted && source[i + 1] === '\"') i += 1;\n        else quoted = !quoted;\n      } else if (!quoted && candidates.indexOf(ch) >= 0) counts[ch] += 1;\n      else if (!quoted && (ch === '\\n' || ch === '\\r')) firstRecordEnded = true;\n    }\n    return candidates.reduce(function (best, candidate) { return counts[candidate] > counts[best] ? candidate : best; }, '\\t') || ',';\n  }\n\n  function canonicalize(row) {\n    var output = {};\n    var keys = Object.keys(row || {});\n    keys.forEach(function (key) {\n      var normalized = normalizeHeader(key);\n      /* Keep only the source fields consumed by the G.ia package builder plus vehicle hints. */\n      if (/vehicle|veiculo|transport/.test(normalized) || normalized === 'tipo' || normalized === 'status') output[key] = row[key];\n    });\n    function copy(aliases, canonical) {\n      var value = valueByAliases(row, aliases);\n      if (trimText(value) !== '' || !Object.prototype.hasOwnProperty.call(output, canonical)) output[canonical] = value;\n    }\n    copy(TRACKING_HEADERS, 'SPX TN');\n    copy(['sequence', 'seq'], 'Sequence');\n    copy(['stop', 'stopnumber'], 'Stop');\n    copy(['zipcode', 'postalcode', 'cep'], 'Zipcode');\n    copy(['destinationaddress', 'address', 'endereco'], 'Destination Address');\n    copy(['city', 'cidade'], 'City');\n    copy(['neighborhood', 'bairro'], 'Neighborhood');\n    copy(['latitude', 'lat'], 'Latitude');\n    copy(['longitude', 'lng', 'lon'], 'Longitude');\n    copy(['plannedat', 'at'], 'Planned AT');\n    copy(['corridorcage', 'corridorcageoriginal', 'corridorcagefinal', 'cage', 'corridor'], 'Corridor Cage');\n    copy(['destinationstation', 'hub', 'destinationhub'], 'Destination Station');\n    copy(['rota', 'route'], 'Rota');\n    copy(['lhtrip', 'lh', 'lhcode', 'lhroute'], 'LH Trip');\n    copy(['ciclo', 'turno'], 'Ciclo');\n    copy(['parcelcategory', 'packagecategory', 'categoriapacote'], 'Parcel Category');\n    return output;\n  }\n\n  function matrixObjects(matrix, headerRow, progressStage) {\n    var headers = headersFromMatrix(matrix, headerRow);\n    var rows = [];\n    var total = Math.max(0, matrix.length - headerRow - 1);\n    for (var i = headerRow + 1; i < matrix.length; i += 1) {\n      var cells = Array.isArray(matrix[i]) ? matrix[i] : [];\n      var object = {};\n      for (var j = 0; j < headers.length; j += 1) object[headers[j]] = cells[j] === undefined ? '' : cells[j];\n      if (rowHasValue(object)) rows.push(object);\n      if ((i - headerRow) % 5000 === 0) postProgress(progressStage, i - headerRow, total, 'Linhas processadas');\n    }\n    return { headers: headers, rows: rows };\n  }\n\n  function buildPoolInfo(rows) {\n    var mapping = new Map();\n    var categoryMap = new Map();\n    var sourceRows = 0;\n    (rows || []).forEach(function (row) {\n      var shipment = normalizeToken(valueByAliases(row, ['shipmentid', 'shipment', 'spxtn', 'trackingnumber']));\n      var lh = normalizeToken(valueByAliases(row, ['lhtrip', 'lh', 'lhcode', 'lhroute']));\n      if (!shipment) return;\n      sourceRows += 1;\n      if (!mapping.has(shipment)) mapping.set(shipment, new Set());\n      if (lh) mapping.get(shipment).add(lh);\n      var category = trimText(valueByAliases(row, ['parcelcategory', 'packagecategory', 'categoriapacote', 'category']));\n      if (category) { if (!categoryMap.has(shipment)) categoryMap.set(shipment, new Set()); categoryMap.get(shipment).add(category); }\n    });\n    var mappingPlain = new Map();\n    mapping.forEach(function (set, key) { mappingPlain.set(key, set); });\n    return { mapping: mappingPlain, categoryMap: categoryMap, sourceRows: sourceRows };\n  }\n\n  function prepare(rows, poolInfo) {\n    var prepared = [];\n    var seenBR = new Set();\n    var poolMap = poolInfo && poolInfo.mapping ? poolInfo.mapping : new Map();\n    var stats = {\n      sourceRows: (rows || []).length,\n      nonEmptyRows: 0,\n      importedRows: 0,\n      uniqueBR: 0,\n      duplicateBRCount: 0,\n      duplicatesRemoved: 0,\n      missingTrackingRows: 0,\n      explicitLHPreserved: 0,\n      lhResolvedFromPool: 0,\n      lhMissing: 0,\n      lhConflictCount: 0,\n      lhConflictExamples: [],\n      poolRowsWithShipmentId: poolInfo && Number(poolInfo.sourceRows) || 0,\n      poolMappings: poolMap.size\n    };\n    (rows || []).forEach(function (rawRow, index) {\n      if (!rowHasValue(rawRow)) return;\n      stats.nonEmptyRows += 1;\n      var row = canonicalize(rawRow);\n      var brRaw = trimText(valueByAliases(row, TRACKING_HEADERS));\n      var brKey = normalizeToken(brRaw);\n      if (!brKey) { stats.missingTrackingRows += 1; return; }\n      if (seenBR.has(brKey)) { stats.duplicateBRCount += 1; stats.duplicatesRemoved += 1; return; }\n      seenBR.add(brKey);\n      row['SPX TN'] = brRaw;\n      var explicitLH = trimText(valueByAliases(row, ['lhtrip', 'lh', 'lhcode', 'lhroute']));\n      var explicitLHKey = normalizeToken(explicitLH);\n      var poolLHs = poolMap.get(brKey) || new Set();\n      if (poolLHs.size > 1) {\n        stats.lhConflictCount += 1;\n        if (stats.lhConflictExamples.length < 10) stats.lhConflictExamples.push({ br: brKey, lh: Array.from(poolLHs) });\n      }\n      if (explicitLH) { stats.explicitLHPreserved += 1; row['LH Trip'] = explicitLH; }\n      else if (poolLHs.size === 1) { row['LH Trip'] = Array.from(poolLHs)[0]; stats.lhResolvedFromPool += 1; }\n      else { row['LH Trip'] = ''; stats.lhMissing += 1; }\n      var categories = poolInfo && poolInfo.categoryMap ? poolInfo.categoryMap.get(brKey) : null;\n      if (!trimText(row['Parcel Category']) && categories && categories.size === 1) row['Parcel Category'] = Array.from(categories)[0];\n      prepared.push(row);\n      if ((index + 1) % 5000 === 0) postProgress('prepare', index + 1, rows.length, 'BRs deduplicados e associados');\n    });\n    stats.importedRows = prepared.length;\n    stats.uniqueBR = seenBR.size;\n    return { rows: prepared, stats: stats };\n  }\n\n  function loadWorkbook(arrayBuffer) {\n    if (typeof XLSX === 'undefined' || typeof XLSX.read !== 'function') importScripts(XLSX_CDN);\n    if (typeof XLSX === 'undefined' || typeof XLSX.read !== 'function') throw new Error('Biblioteca XLSX não está disponível no worker.');\n    var started = Date.now();\n    var bytes = new Uint8Array(arrayBuffer);\n    var metaBook = XLSX.read(bytes, { type: 'array', bookSheets: true, bookProps: true, cellDates: false });\n    var names = Array.isArray(metaBook.SheetNames) ? metaBook.SheetNames.slice() : [];\n    var nameKeys = new Map(names.map(function (name, index) { return [sheetNameKey(name), index]; }));\n    var romaneioIndex = nameKeys.has('romaneio') ? nameKeys.get('romaneio') : -1;\n    var poolIndex = nameKeys.has('collectionpool') ? nameKeys.get('collectionpool') : -1;\n    var previewScanned = false;\n\n    function inspectHeaders(indexes, resetInvalidNamed) {\n      previewScanned = true;\n      if (!names.length) return;\n      var preview = XLSX.read(bytes, { type: 'array', cellDates: false, sheetRows: 80, sheets: indexes });\n      var romaneioFound = false;\n      var poolFound = false;\n      indexes.forEach(function (index) {\n        var name = names[index];\n        var sheet = preview.Sheets && preview.Sheets[name];\n        if (!sheet) return;\n        var matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: true, blankrows: false });\n        if (findHeaderRow(matrix, ROMANEIO_REQUIRED, 80) >= 0) {\n          romaneioFound = true;\n          if (romaneioIndex < 0) romaneioIndex = index;\n        }\n        if (findHeaderRow(matrix, POOL_REQUIRED, 80) >= 0) {\n          poolFound = true;\n          if (poolIndex < 0) poolIndex = index;\n        }\n      });\n      if (resetInvalidNamed && romaneioIndex >= 0 && indexes.indexOf(romaneioIndex) >= 0 && !romaneioFound) romaneioIndex = -1;\n      if (resetInvalidNamed && poolIndex >= 0 && indexes.indexOf(poolIndex) >= 0 && !poolFound) poolIndex = -1;\n    }\n    var namedIndexes = [];\n    if (romaneioIndex >= 0) namedIndexes.push(romaneioIndex);\n    if (poolIndex >= 0 && poolIndex !== romaneioIndex) namedIndexes.push(poolIndex);\n    /* A folha nomeada é validada na leitura integral, sem uma segunda descompressão de prévia. */\n    if (romaneioIndex < 0 || poolIndex < 0) inspectHeaders(names.map(function (_, index) { return index; }), false);\n    if (romaneioIndex < 0) throw new Error('Nenhuma folha com nome/cabeçalhos reais de Romaneio (SPX TN, Planned AT, Corridor Cage, Rota) foi encontrada.');\n    var selectedIndexes = [romaneioIndex];\n    if (poolIndex >= 0 && poolIndex !== romaneioIndex) selectedIndexes.push(poolIndex);\n    postProgress('sheets', 0, 1, 'Folhas selecionadas', {\n      sheetNames: names,\n      romaneioSheet: names[romaneioIndex] || '',\n      collectionPoolSheet: poolIndex >= 0 ? names[poolIndex] || '' : '',\n      previewScanned: previewScanned\n    });\n    var selectedBook = XLSX.read(bytes, { type: 'array', cellDates: false, sheets: selectedIndexes });\n    var romaneioName = names[romaneioIndex];\n    var poolName = poolIndex >= 0 ? names[poolIndex] : '';\n    var romaneioSheet = selectedBook.Sheets && selectedBook.Sheets[romaneioName];\n    if (!romaneioSheet) throw new Error('A folha Romaneio selecionada não pôde ser lida.');\n    var romaneioMatrix = XLSX.utils.sheet_to_json(romaneioSheet, { header: 1, defval: '', raw: true, blankrows: false });\n    var headerRow = findHeaderRow(romaneioMatrix, ROMANEIO_REQUIRED, 80);\n    if (headerRow < 0) throw new Error('A folha Romaneio não contém todos os cabeçalhos obrigatórios.');\n    var romaneioData = matrixObjects(romaneioMatrix, headerRow, 'romaneio');\n    romaneioMatrix = null;\n    var poolData = { headers: [], rows: [] };\n    if (poolName && selectedBook.Sheets && selectedBook.Sheets[poolName]) {\n      var poolMatrix = XLSX.utils.sheet_to_json(selectedBook.Sheets[poolName], { header: 1, defval: '', raw: true, blankrows: false });\n      var poolHeaderRow = findHeaderRow(poolMatrix, POOL_REQUIRED, 80);\n      if (poolHeaderRow >= 0) poolData = matrixObjects(poolMatrix, poolHeaderRow, 'collectionPool');\n      poolMatrix = null;\n    }\n    var poolInfo = buildPoolInfo(poolData.rows);\n    var prepared = prepare(romaneioData.rows, poolInfo);\n    prepared.stats.sheetMetadataCount = names.length;\n    prepared.stats.selectedSheetCount = selectedIndexes.length;\n    prepared.stats.headerScanUsed = previewScanned;\n    prepared.stats.sheetReadStrategy = 'bookSheets metadata + selected sheets only';\n    return {\n      rows: prepared.rows,\n      stats: prepared.stats,\n      sheets: { romaneio: romaneioName || '', collectionPool: poolName || '' },\n      format: 'XLSX',\n      metrics: { metadataMs: Date.now() - started, sheetCount: names.length, selectedSheetCount: selectedIndexes.length, previewScanned: previewScanned }\n    };\n  }\n\n/* G.ia native XLSX supplement. Inject inside the existing worker IIFE before self.onmessage. */\nfunction giaNativeFallback(reason) {\n  var error = new Error('Native XLSX fallback: ' + reason);\n  error.giaNativeFallback = true;\n  error.fallbackReason = reason;\n  return error;\n}\n\nfunction giaNativeAttrs(source) {\n  var out = Object.create(null);\n  var re = /([A-Za-z_][\\w:.-]*)\\s*=\\s*\"([^\"]*)\"/g;\n  var match;\n  while ((match = re.exec(source || ''))) out[match[1]] = giaNativeXmlDecode(match[2]);\n  return out;\n}\n\nfunction giaNativeXmlDecode(value) {\n  return String(value == null ? '' : value).replace(/&(#x[0-9a-fA-F]+|#\\d+|amp|lt|gt|quot|apos);/g, function (_, token) {\n    if (token === 'amp') return '&';\n    if (token === 'lt') return '<';\n    if (token === 'gt') return '>';\n    if (token === 'quot') return '\"';\n    if (token === 'apos') return \"'\";\n    var code = token.charAt(1).toLowerCase() === 'x' ? parseInt(token.slice(2), 16) : parseInt(token.slice(1), 10);\n    return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : _;\n  });\n}\n\nfunction giaNativeTagAttrs(xml, tag) {\n  var re = new RegExp('<' + tag + '\\\\b([^>]*)>', 'g');\n  var out = [];\n  var match;\n  while ((match = re.exec(xml || ''))) out.push(giaNativeAttrs(match[1]));\n  return out;\n}\n\nfunction giaNativePartPath(base, target) {\n  var raw = giaNativeXmlDecode(target || '').replace(/\\\\/g, '/');\n  if (raw.charAt(0) === '/') return raw.slice(1);\n  var parts = base.split('/');\n  parts.pop();\n  raw.split('/').forEach(function (part) {\n    if (!part || part === '.') return;\n    if (part === '..') parts.pop(); else parts.push(part);\n  });\n  return parts.join('/');\n}\n\nfunction giaNativeZip(bytes) {\n  var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);\n  var start = Math.max(0, bytes.byteLength - 0x10016), eocd = -1;\n  for (var p = bytes.byteLength - 22; p >= start; p -= 1) {\n    if (view.getUint32(p, true) === 0x06054b50) { eocd = p; break; }\n  }\n  if (eocd < 0) throw giaNativeFallback('ZIP end-of-central-directory record not found.');\n  for (var q = start; q + 4 <= bytes.byteLength; q += 1) {\n    if (view.getUint32(q, true) === 0x07064b50 || view.getUint32(q, true) === 0x06064b50) throw giaNativeFallback('ZIP64 archives are not supported by the native reader.');\n  }\n  var disk = view.getUint16(eocd + 4, true), cdDisk = view.getUint16(eocd + 6, true);\n  var countDisk = view.getUint16(eocd + 8, true), count = view.getUint16(eocd + 10, true);\n  var cdSize = view.getUint32(eocd + 12, true), cdOffset = view.getUint32(eocd + 16, true);\n  if (disk || cdDisk || countDisk !== count || count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) throw giaNativeFallback('Multi-disk or ZIP64 central directory is unsupported.');\n  if (cdOffset + cdSize > bytes.byteLength) throw giaNativeFallback('ZIP central directory is outside the file.');\n  var entries = new Map(), cursor = cdOffset, decoder = new TextDecoder('utf-8', { fatal: false });\n  for (var i = 0; i < count; i += 1) {\n    if (cursor + 46 > bytes.byteLength || view.getUint32(cursor, true) !== 0x02014b50) throw giaNativeFallback('Unsupported or malformed ZIP central directory entry.');\n    var flags = view.getUint16(cursor + 8, true), method = view.getUint16(cursor + 10, true);\n    var compressed = view.getUint32(cursor + 20, true), uncompressed = view.getUint32(cursor + 24, true);\n    var nameLength = view.getUint16(cursor + 28, true), extraLength = view.getUint16(cursor + 30, true), commentLength = view.getUint16(cursor + 32, true);\n    var localOffset = view.getUint32(cursor + 42, true);\n    if (flags & 1) throw giaNativeFallback('Encrypted ZIP entries are unsupported.');\n    if (compressed === 0xffffffff || uncompressed === 0xffffffff || localOffset === 0xffffffff) throw giaNativeFallback('ZIP64 entry fields are unsupported.');\n    var nameStart = cursor + 46, name = decoder.decode(bytes.slice(nameStart, nameStart + nameLength));\n    entries.set(name, { name: name, method: method, compressed: compressed, uncompressed: uncompressed, localOffset: localOffset });\n    cursor = nameStart + nameLength + extraLength + commentLength;\n  }\n  return {\n    bytes: bytes,\n    get: function (name) { return entries.get(name) || null; },\n    text: async function (entry) {\n      if (!entry) throw giaNativeFallback('Required ZIP part is missing.');\n      if (entry.method !== 0 && entry.method !== 8) throw giaNativeFallback('ZIP compression method ' + entry.method + ' is unsupported.');\n      var local = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);\n      if (entry.localOffset + 30 > bytes.byteLength || local.getUint32(entry.localOffset, true) !== 0x04034b50) throw giaNativeFallback('ZIP local header is malformed for ' + entry.name + '.');\n      var nameLen = local.getUint16(entry.localOffset + 26, true), extraLen = local.getUint16(entry.localOffset + 28, true);\n      var dataStart = entry.localOffset + 30 + nameLen + extraLen, dataEnd = dataStart + entry.compressed;\n      if (dataEnd > bytes.byteLength) throw giaNativeFallback('ZIP data is truncated for ' + entry.name + '.');\n      var compressedData = bytes.slice(dataStart, dataEnd);\n      if (entry.method === 0) return new TextDecoder('utf-8', { fatal: false }).decode(compressedData);\n      if (typeof DecompressionStream !== 'function') throw giaNativeFallback('This browser has no DecompressionStream support.');\n      var stream = new Blob([compressedData]).stream().pipeThrough(new DecompressionStream('deflate-raw'));\n      var reader = stream.getReader(), chunks = [], total = 0, part;\n      while (!(part = await reader.read()).done) { chunks.push(part.value); total += part.value.byteLength; }\n      var raw = new Uint8Array(total), offset = 0;\n      chunks.forEach(function (chunk) { raw.set(chunk, offset); offset += chunk.byteLength; });\n      return new TextDecoder('utf-8', { fatal: false }).decode(raw);\n    },\n    stream: async function (entry, onChunk) {\n      if (!entry) throw giaNativeFallback('Required worksheet ZIP part is missing.');\n      if (entry.method !== 0 && entry.method !== 8) throw giaNativeFallback('ZIP compression method ' + entry.method + ' is unsupported for ' + entry.name + '.');\n      var local = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), off = entry.localOffset;\n      if (off + 30 > bytes.byteLength || local.getUint32(off, true) !== 0x04034b50) throw giaNativeFallback('ZIP local header is malformed for ' + entry.name + '.');\n      var nameLen = local.getUint16(off + 26, true), extraLen = local.getUint16(off + 28, true), dataStart = off + 30 + nameLen + extraLen, dataEnd = dataStart + entry.compressed;\n      if (dataEnd > bytes.byteLength) throw giaNativeFallback('ZIP data is truncated for ' + entry.name + '.');\n      var body = new Blob([bytes.slice(dataStart, dataEnd)]).stream();\n      if (entry.method === 8) {\n        if (typeof DecompressionStream !== 'function') throw giaNativeFallback('This browser has no DecompressionStream support.');\n        body = body.pipeThrough(new DecompressionStream('deflate-raw'));\n      }\n      var reader = body.getReader(), decoder = new TextDecoder('utf-8', { fatal: false }), part;\n      while (!(part = await reader.read()).done) await onChunk(decoder.decode(part.value, { stream: true }));\n      var tail = decoder.decode();\n      if (tail) await onChunk(tail);\n    }\n  };\n}\n\nfunction giaNativeSharedStrings(xml) {\n  var strings = [], si = /<si\\b[^>]*>([\\s\\S]*?)<\\/si>/g, item;\n  while ((item = si.exec(xml || ''))) {\n    var value = '', t = /<t\\b[^>]*>([\\s\\S]*?)<\\/t>/g, text;\n    while ((text = t.exec(item[1]))) value += giaNativeXmlDecode(text[1]);\n    strings.push(value);\n    if (strings.length % 20000 === 0) postProgress('sharedStrings', strings.length, 0, 'Shared strings decodificadas');\n  }\n  return strings;\n}\n\nfunction giaNativeCellValue(attrs, inner, shared) {\n  var vMatch = /<v\\b[^>]*>([\\s\\S]*?)<\\/v>/.exec(inner || ''), raw = vMatch ? giaNativeXmlDecode(vMatch[1]) : null;\n  if (attrs.t === 'inlineStr') {\n    var inline = '', t = /<t\\b[^>]*>([\\s\\S]*?)<\\/t>/g, part;\n    while ((part = t.exec(inner || ''))) inline += giaNativeXmlDecode(part[1]);\n    return { has: inline !== '', value: inline };\n  }\n  if (raw === null) return { has: false, value: '' };\n  if (attrs.t === 's') {\n    var index = Number(raw);\n    return { has: true, value: Number.isInteger(index) && shared[index] !== undefined ? shared[index] : '' };\n  }\n  if (attrs.t === 'b') return { has: true, value: raw === '1' || raw.toLowerCase() === 'true' };\n  if (attrs.t === 'str' || attrs.t === 'e' || attrs.t === 'd') return { has: true, value: raw };\n  if (raw === '') return { has: false, value: '' };\n  var number = Number(raw);\n  return { has: true, value: Number.isNaN(number) ? raw : number };\n}\n\nfunction giaNativeRow(xml, shared) {\n  var row = [], cursor = 0, start;\n  while ((start = xml.indexOf('<c', cursor)) >= 0) {\n    var after = xml.charAt(start + 2);\n    if (after && !/[\\s/>]/.test(after)) { cursor = start + 2; continue; }\n    var openEnd = xml.indexOf('>', start + 2);\n    if (openEnd < 0) break;\n    var attrs = giaNativeAttrs(xml.slice(start + 2, openEnd)), selfClose = xml.charAt(openEnd - 1) === '/';\n    if (!selfClose) {\n      var close = xml.indexOf('</c>', openEnd + 1);\n      if (close < 0) break;\n      var ref = /^([A-Za-z]+)/.exec(attrs.r || ''), col = 0;\n      if (ref) for (var i = 0; i < ref[1].length; i += 1) col = col * 26 + ref[1].charCodeAt(i) - 64;\n      col -= 1;\n      if (col >= 0) {\n        var cell = giaNativeCellValue(attrs, xml.slice(openEnd + 1, close), shared);\n        if (cell.has) row[col] = cell.value;\n      }\n      cursor = close + 4;\n    } else cursor = openEnd + 1;\n  }\n  return row;\n}\n\nfunction giaNativeFindRowStart(text, from) {\n  var pos = text.indexOf('<row', from);\n  while (pos >= 0) {\n    var next = text.charAt(pos + 4);\n    if (!next || /[\\s/>]/.test(next)) return pos;\n    pos = text.indexOf('<row', pos + 4);\n  }\n  return -1;\n}\n\nasync function giaNativeSheet(zip, entry, shared, required, stage) {\n  var previewRows = [], dataRows = [], headers = [], headerIndex = -1, logicalRows = 0, valueCells = 0, carry = '';\n  async function consume(text) {\n    carry += text;\n    for (;;) {\n      var start = giaNativeFindRowStart(carry, 0);\n      if (start < 0) { carry = carry.length > 64 ? carry.slice(-64) : carry; return; }\n      var end = carry.indexOf('</row>', start);\n      if (end < 0) { carry = carry.slice(start); return; }\n      var parsed = giaNativeRow(carry.slice(start, end + 6), shared);\n      carry = carry.slice(end + 6);\n      if (!rowHasValue(parsed)) continue;\n      logicalRows += 1;\n      for (var ci = 0; ci < parsed.length; ci += 1) if (parsed[ci] !== undefined && trimText(parsed[ci]) !== '') valueCells += 1;\n      if (logicalRows <= 80 && headerIndex < 0) {\n        previewRows.push(parsed);\n        var preview = previewRows;\n        var found = findHeaderRow(preview, required, 80);\n        if (found >= 0) { headerIndex = found; headers = headersFromMatrix([preview[found]], 0); }\n        if (headerIndex < 0) continue;\n      }\n      if (headerIndex >= 0 && logicalRows - 1 > headerIndex) {\n        var object = {};\n        for (var j = 0; j < headers.length; j += 1) object[headers[j]] = parsed[j] === undefined ? '' : parsed[j];\n        if (rowHasValue(object)) dataRows.push(object);\n      }\n      if (logicalRows % 5000 === 0) postProgress(stage, logicalRows, 0, 'Linhas XML transmitidas', { valueCells: valueCells });\n    }\n  }\n  await zip.stream(entry, consume);\n  if (headerIndex < 0) return { rows: [], headers: [], headerRow: -1, logicalRows: logicalRows, valueCells: valueCells };\n  return { rows: dataRows, headers: headers, headerRow: headerIndex, logicalRows: logicalRows, valueCells: valueCells };\n}\n\nasync function giaNativeXlsxPrepareInternal(arrayBuffer) {\n  var started = Date.now(), bytes = new Uint8Array(arrayBuffer), phase = {}, phaseStart = Date.now();\n  if (typeof DecompressionStream !== 'function') throw giaNativeFallback('This browser has no DecompressionStream support.');\n  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw giaNativeFallback('Input is not an OOXML XLSX ZIP; legacy .xls or unsupported format must use SheetJS fallback.');\n  var zip = giaNativeZip(bytes); phase.zipIndexMs = Date.now() - phaseStart; phaseStart = Date.now();\n  var workbookPath = 'xl/workbook.xml', relsPath = 'xl/_rels/workbook.xml.rels';\n  var workbookXml = await zip.text(zip.get(workbookPath));\n  var relsXml = await zip.text(zip.get(relsPath));\n  phase.metadataXmlMs = Date.now() - phaseStart;\n  var rels = {}, relTags = giaNativeTagAttrs(relsXml, 'Relationship');\n  relTags.forEach(function (rel) { rels[rel.Id] = { type: rel.Type || '', target: giaNativePartPath(workbookPath, rel.Target || '') }; });\n  var sheets = giaNativeTagAttrs(workbookXml, 'sheet').map(function (sheet) {\n    var rel = rels[sheet['r:id']];\n    return { name: sheet.name || '', key: sheetNameKey(sheet.name || ''), path: rel && /\\/worksheet$/.test(rel.type) ? rel.target : '' };\n  });\n  if (!sheets.length) throw giaNativeFallback('Workbook contains no sheets.');\n  var byKey = new Map(); sheets.forEach(function (sheet) { if (!byKey.has(sheet.key)) byKey.set(sheet.key, sheet); });\n  var romaneio = byKey.get('romaneio'), pool = byKey.get('collectionpool');\n  if (!romaneio || !romaneio.path) throw giaNativeFallback('Named Romaneio sheet or worksheet relationship is unavailable.');\n  var sharedEntry = zip.get('xl/sharedStrings.xml'), shared = [];\n  if (sharedEntry) { phaseStart = Date.now(); shared = giaNativeSharedStrings(await zip.text(sharedEntry)); phase.sharedStringsMs = Date.now() - phaseStart; }\n  postProgress('sheets', 0, 1, 'Folhas selecionadas', { sheetNames: sheets.map(function (sheet) { return sheet.name; }), romaneioSheet: romaneio.name, collectionPoolSheet: pool && pool.path ? pool.name : '', previewScanned: true });\n  phaseStart = Date.now();\n  var romaneioData = await giaNativeSheet(zip, zip.get(romaneio.path), shared, ROMANEIO_REQUIRED, 'romaneio-native');\n  if (romaneioData.headerRow < 0) throw giaNativeFallback('Romaneio sheet lacks the required headers in its first 80 non-empty rows.');\n  var poolData = { rows: [], headers: [], headerRow: -1, logicalRows: 0, valueCells: 0 };\n  if (pool && pool.path) poolData = await giaNativeSheet(zip, zip.get(pool.path), shared, POOL_REQUIRED, 'collectionPool-native');\n  var sheetXmlMs = Date.now() - phaseStart, prepareStart = Date.now(), poolInfo = buildPoolInfo(poolData.rows), prepared = prepare(romaneioData.rows, poolInfo), prepareMs = Date.now() - prepareStart;\n  prepared.stats.sheetMetadataCount = sheets.length;\n  prepared.stats.selectedSheetCount = pool && pool.path ? 2 : 1;\n  prepared.stats.headerScanUsed = true;\n  prepared.stats.sheetReadStrategy = 'native ZIP central directory + streamed XML rows';\n  prepared.stats.nativeLogicalRows = romaneioData.logicalRows + poolData.logicalRows;\n  prepared.stats.nativeValueCells = romaneioData.valueCells + poolData.valueCells;\n  prepared.stats.nativeSharedStringCount = shared.length;\n  return {\n    rows: prepared.rows,\n    stats: prepared.stats,\n    sheets: { romaneio: romaneio.name, collectionPool: pool && pool.path ? pool.name : '' },\n    format: 'XLSX',\n    metrics: Object.assign({ native: true, nativeVersion: 1, sheetCount: sheets.length, selectedSheetCount: pool && pool.path ? 2 : 1, sharedStringCount: shared.length, romaneioLogicalRows: romaneioData.logicalRows, collectionPoolLogicalRows: poolData.logicalRows, romaneioValueCells: romaneioData.valueCells, collectionPoolValueCells: poolData.valueCells, sheetXmlMs: sheetXmlMs, prepareMs: prepareMs, totalNativeMs: Date.now() - started }, phase)\n  };\n}\n\nasync function giaNativeXlsxPrepare(arrayBuffer) {\n  try { return await giaNativeXlsxPrepareInternal(arrayBuffer); }\n  catch (error) {\n    if (error && error.giaNativeFallback) throw error;\n    throw giaNativeFallback(error && error.message ? error.message : String(error));\n  }\n}\n\n  self.onmessage = async function (event) {\n    var message = event.data || {};\n    if (message.type !== 'prepare') return;\n    var started = Date.now();\n    try {\n      postProgress('start', 0, 1, 'Worker iniciado');\n      var result;\n      if (message.format === 'CSV' || message.format === 'TSV') {\n        var decoded = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(message.buffer));\n        var parsed = parseDelimited(decoded);\n        if (!parsed.headers.length || !hasAllHeaders(parsed.headers, ['spxtn']) && !TRACKING_HEADERS.some(function (header) { return normalizedSet(parsed.headers).has(header); })) throw new Error('Cabeçalho de tracking ausente: inclua SPX TN ou Tracking Number.');\n        var preparedText = prepare(parsed.rows, { mapping: new Map(), categoryMap: new Map(), sourceRows: 0 });\n        result = { rows: preparedText.rows, stats: preparedText.stats, sheets: {}, format: parsed.delimiter === '\\t' ? 'TSV' : 'CSV', metrics: { decodeMs: 0, delimiter: parsed.delimiter } };\n      } else {\n        try { result = await giaNativeXlsxPrepare(message.buffer); } catch(nativeError) { if (!nativeError.giaNativeFallback) throw nativeError; postProgress('sheets',0,1,'A usar o leitor Excel de compatibilidade…'); result = loadWorkbook(message.buffer); result.metrics.nativeFallbackReason = nativeError.message || String(nativeError); }\n      }\n      result.metrics = Object.assign({}, result.metrics || {}, { workerMs: Date.now() - started, rowChunkSize: 1000 });\n      var rows = Array.isArray(result.rows) ? result.rows : [];\n      var totalRows = rows.length;\n      var chunkSize = 1000;\n      for (var offset = 0; offset < totalRows; offset += chunkSize) {\n        var chunk = rows.slice(offset, Math.min(offset + chunkSize, totalRows));\n        self.postMessage({ type: 'rows', index: Math.floor(offset / chunkSize), done: Math.min(offset + chunk.length, totalRows), total: totalRows, rows: chunk });\n      }\n      result.rows = null;\n      postProgress('done', totalRows, totalRows || 1, 'Preparação concluída', { stats: result.stats, metrics: result.metrics });\n      self.postMessage({ type: 'finalprepared', result: {\n        stats: result.stats,\n        sheets: result.sheets,\n        format: result.format,\n        metrics: result.metrics,\n        rowCount: totalRows\n      } });\n    } catch (error) {\n      self.postMessage({ type: 'error', error: { message: error && error.message ? error.message : String(error), stack: error && error.stack ? error.stack : '' } });\n    }\n  };\n})();\n";
+  var XLSX_CDN = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  var VALID_SHIFTS = ['AM1', 'AM2', 'PM'];
+  var currentWorkerUrl = null;
+  var lastMetrics = null;
+
+  function text(value) { return value === null || value === undefined ? '' : String(value); }
+  function trimText(value) { return text(value).replace(/^\uFEFF/, '').trim(); }
+  function normalizeHeader(value) {
+    return trimText(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  }
+  function normalizeToken(value) { return trimText(value).replace(/\s+/g, '').toUpperCase(); }
+  function getSelectedShift() {
+    var el = global.document && global.document.getElementById ? global.document.getElementById('romaneio-turno') : null;
+    var selected = trimText(el && el.value).toUpperCase();
+    return VALID_SHIFTS.indexOf(selected) >= 0 ? selected : 'AM1';
+  }
+  function operationDayCampoGrandeMS() {
+    var parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Campo_Grande', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    function part(name) { var found = parts.find(function (item) { return item.type === name; }); return found ? found.value : ''; }
+    return part('year') + '-' + part('month') + '-' + part('day');
+  }
+  function fileFormat(file) {
+    return /\.(xlsx|xls)$/i.test(text(file && file.name)) ? 'XLSX' : (/\.tsv$/i.test(text(file && file.name)) ? 'TSV' : 'CSV');
+  }
+  function formatStats(stats, fileName, format, shift, sheets, operationDay) {
+    stats = stats || {};
+    return {
+      fileName: fileName || '',
+      format: format || '',
+      shift: shift,
+      romaneioSheet: sheets && sheets.romaneio || '',
+      collectionPoolSheet: sheets && sheets.collectionPool || '',
+      importedAt: new Date().toISOString(),
+      operationDay: operationDay || '',
+      sourceRows: Number(stats.sourceRows || 0),
+      nonEmptyRows: Number(stats.nonEmptyRows || 0),
+      importedRows: Number(stats.importedRows || 0),
+      uniqueBR: Number(stats.uniqueBR || 0),
+      duplicateBRCount: Number(stats.duplicateBRCount || 0),
+      duplicatesRemoved: Number(stats.duplicatesRemoved || 0),
+      missingTrackingRows: Number(stats.missingTrackingRows || 0),
+      explicitLHPreserved: Number(stats.explicitLHPreserved || 0),
+      lhResolvedFromPool: Number(stats.lhResolvedFromPool || 0),
+      lhMissing: Number(stats.lhMissing || 0),
+      lhConflictCount: Number(stats.lhConflictCount || 0),
+      lhConflictExamples: stats.lhConflictExamples || [],
+      poolRowsWithShipmentId: Number(stats.poolRowsWithShipmentId || 0),
+      poolMappings: Number(stats.poolMappings || 0)
+    };
+  }
+  function progressEvent(detail) {
+    try { global.dispatchEvent(new CustomEvent('gia-fast-import-progress', { detail: detail })); } catch (_) {}
+  }
+  function updateStatus(metrics, message, error) {
+    metrics.lastStatus = message || '';
+    var el = global.document && global.document.getElementById ? global.document.getElementById('gia-import-status') : null;
+    if (el) {
+      el.textContent = message || '';
+      el.dataset.stage = metrics.stage || '';
+      el.dataset.shift = metrics.shift || '';
+      el.dataset.percent = metrics.percent === null || metrics.percent === undefined ? '' : String(metrics.percent);
+      el.dataset.error = error ? 'true' : 'false';
+      el.setAttribute('aria-busy', error ? 'false' : 'true');
+    }
+    progressEvent({ stage: metrics.stage || '', message: message || '', percent: metrics.percent, metrics: metrics });
+  }
+  function setStage(metrics, stage, message, done, total) {
+    metrics.stage = stage;
+    metrics.done = Number(done || 0);
+    metrics.total = Number(total || 0);
+    metrics.percent = metrics.total > 0 ? Math.max(0, Math.min(100, Math.round(metrics.done / metrics.total * 100))) : null;
+    updateStatus(metrics, message, false);
+  }
+  function readArrayBuffer(file) {
+    if (file && typeof file.arrayBuffer === 'function') return file.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      if (!global.FileReader) return reject(new Error('O navegador não oferece leitura de arquivos.'));
+      var reader = new global.FileReader();
+      reader.onload = function (event) { resolve(event.target.result); };
+      reader.onerror = function () { reject(new Error('Não foi possível ler o arquivo.')); };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+  function workerUrl() {
+    if (currentWorkerUrl) return currentWorkerUrl;
+    if (!global.Blob || !global.URL || typeof global.URL.createObjectURL !== 'function') throw new Error('Web Worker/Blob não disponível neste navegador.');
+    currentWorkerUrl = global.URL.createObjectURL(new global.Blob([WORKER_SOURCE], { type: 'text/javascript' }));
+    return currentWorkerUrl;
+  }
+  function runWorker(payload, buffer, metrics) {
+    if (typeof global.Worker !== 'function') throw new Error('Web Worker não disponível; a importação grande foi interrompida para não travar a interface.');
+    return new Promise(function (resolve, reject) {
+      var worker;
+      var settled = false;
+      var started = Date.now();
+      var rowChunks = [];
+      var receivedRows = 0;
+      try { worker = new global.Worker(workerUrl()); }
+      catch (error) { reject(error); return; }
+      function finish(fn, value) {
+        if (settled) return;
+        settled = true;
+        try { worker.terminate(); } catch (_) {}
+        fn(value);
+      }
+      worker.onmessage = function (event) {
+        var message = event.data || {};
+        if (message.type === 'progress') {
+          var now = Date.now();
+          var stage = message.stage || 'worker';
+          metrics.steps[stage] = {
+            done: Number(message.done || 0), total: Number(message.total || 0), detail: message.detail || '', at: new Date().toISOString()
+          };
+          metrics.workerLastMessageAt = new Date().toISOString();
+          if (message.stats) metrics.workerStats = message.stats;
+          if (message.metrics) metrics.workerStepMetrics = message.metrics;
+          if (message.sheetNames) metrics.sheetNames = message.sheetNames.slice();
+          if (message.romaneioSheet !== undefined) metrics.romaneioSheet = message.romaneioSheet;
+          if (message.collectionPoolSheet !== undefined) metrics.collectionPoolSheet = message.collectionPoolSheet;
+          if (message.total) metrics.percent = Math.max(0, Math.min(100, Math.round(Number(message.done || 0) / Number(message.total) * 100)));
+          metrics.stage = stage;
+          updateStatus(metrics, message.detail || 'Processando arquivo no Web Worker…', false);
+          progressEvent({ stage: stage, done: message.done, total: message.total, detail: message.detail || '' });
+          return;
+        }
+        if (message.type === 'rows') {
+          var chunkIndex = Number(message.index || 0);
+          rowChunks[chunkIndex] = Array.isArray(message.rows) ? message.rows : [];
+          receivedRows += rowChunks[chunkIndex].length;
+          metrics.stage = 'rows';
+          metrics.done = Number(message.done || receivedRows);
+          metrics.total = Number(message.total || 0);
+          metrics.percent = metrics.total > 0 ? Math.max(0, Math.min(100, Math.round(metrics.done / metrics.total * 100))) : null;
+          metrics.steps.rows = { done: metrics.done, total: metrics.total, chunks: rowChunks.length, at: new Date().toISOString() };
+          updateStatus(metrics, 'Linhas limpas recebidas: ' + metrics.done + (metrics.total ? ' / ' + metrics.total : ''), false);
+          return;
+        }
+        if (message.type === 'finalprepared' || message.type === 'result') {
+          metrics.workerMs = Date.now() - started;
+          var finalResult = message.result || {};
+          if (message.type === 'finalprepared') {
+            var rows = [];
+            rowChunks.forEach(function (chunk) { if (Array.isArray(chunk)) chunk.forEach(function (row) { rows.push(row); }); });
+            finalResult.rows = rows;
+            metrics.rowChunks = rowChunks.length;
+            metrics.receivedRows = rows.length;
+            if (finalResult.rowCount !== undefined && Number(finalResult.rowCount) !== rows.length) {
+              finish(reject, new Error('O worker perdeu lotes de linhas durante a preparação.'));
+              return;
+            }
+          }
+          finish(resolve, finalResult);
+          return;
+        }
+        if (message.type === 'error') {
+          var workerError = new Error(message.error && message.error.message ? message.error.message : 'Falha no Web Worker.');
+          if (message.error && message.error.stack) workerError.stack = message.error.stack;
+          finish(reject, workerError);
+        }
+      };
+      worker.onerror = function (event) {
+        var error = new Error(event && event.message ? event.message : 'Falha no Web Worker.');
+        finish(reject, error);
+      };
+      try {
+        payload.buffer = buffer;
+        worker.postMessage(payload, [buffer]);
+      } catch (error) {
+        finish(reject, error);
+      }
+    });
+  }
+  function validateResult(result) {
+    if (!result || !Array.isArray(result.rows) || !result.stats) throw new Error('O worker não devolveu um resultado de importação válido.');
+    return result;
+  }
+  function prepare(file, shift) {
+    var capturedShift = VALID_SHIFTS.indexOf(trimText(shift).toUpperCase()) >= 0 ? trimText(shift).toUpperCase() : getSelectedShift();
+    var capturedOperationDay = operationDayCampoGrandeMS();
+    var format = fileFormat(file);
+    var metrics = {
+      startedAt: new Date().toISOString(), startedMs: Date.now(), fileName: text(file && file.name), format: format,
+      shift: capturedShift, operationDay: capturedOperationDay, stage: 'read', done: 0, total: 0, percent: 0,
+      steps: {}, workerCdn: XLSX_CDN, privacy: 'local-browser-only'
+    };
+    lastMetrics = metrics;
+    global.GIA_FAST_IMPORT.lastMetrics = metrics;
+    if (!file) {
+      metrics.stage = 'error'; updateStatus(metrics, 'Selecione um arquivo CSV, TXT ou XLSX primeiro.', true);
+      return Promise.reject(new Error('Selecione um arquivo CSV, TXT ou XLSX primeiro.'));
+    }
+    setStage(metrics, 'read', 'Lendo o arquivo local…', 0, 1);
+    return readArrayBuffer(file).then(function (buffer) {
+      metrics.readMs = Date.now() - metrics.startedMs;
+      setStage(metrics, 'worker', 'Preparando no Web Worker…', 0, 1);
+      return runWorker({ type: 'prepare', format: format, fileName: text(file.name), shift: capturedShift, operationDay: capturedOperationDay, bufferBytes: buffer.byteLength }, buffer, metrics);
+    }).then(function (result) {
+      validateResult(result);
+      var output = {
+        rows: result.rows,
+        stats: Object.assign({}, result.stats, { fileName: text(file.name), format: result.format || format, shift: capturedShift, operationDay: capturedOperationDay }),
+        format: result.format || format,
+        sheets: result.sheets || {},
+        shift: capturedShift,
+        operationDay: capturedOperationDay,
+        importStats: formatStats(result.stats, text(file.name), result.format || format, capturedShift, result.sheets || {}, capturedOperationDay),
+        metrics: Object.assign({}, metrics, result.metrics || {})
+      };
+      output.metrics.stage = 'prepared';
+      output.metrics.percent = 100;
+      output.metrics.finishedAt = new Date().toISOString();
+      output.metrics.totalMs = Date.now() - output.metrics.startedMs;
+      lastMetrics = output.metrics;
+      global.GIA_FAST_IMPORT.lastMetrics = output.metrics;
+      updateStatus(output.metrics, output.stats.importedRows + ' BRs preparados; aguardando gravação local…', false);
+      return output;
+    }).catch(function (error) {
+      metrics.stage = 'error'; metrics.finishedAt = new Date().toISOString(); metrics.totalMs = Date.now() - metrics.startedMs;
+      metrics.error = error && error.message ? error.message : String(error);
+      lastMetrics = metrics;
+      global.GIA_FAST_IMPORT.lastMetrics = metrics;
+      updateStatus(metrics, 'Importação interrompida: ' + metrics.error, true);
+      throw error;
+    });
+  }
+
+  var api = global.GIA_FAST_IMPORT || {};
+  api.prepare = prepare;
+  api.getLastMetrics = function () { return lastMetrics; };
+  api.normalizeImportHeader = normalizeHeader;
+  api.normalizeImportToken = normalizeToken;
+  api.formatStats = formatStats;
+  api.formatImportStats = formatStats;
+  api.validShifts = VALID_SHIFTS.slice();
+  api.workerCdn = XLSX_CDN;
+  api.workerStrategy = 'inline Blob Worker; metadata scan + selected Romaneio/Collection Pool sheets';
+  global.GIA_FAST_IMPORT = api;
+  global.giaFastImportPrepare = prepare;
+  global.giaFormatImportStats = formatStats;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* Indicador de progresso local: só textos de interface, nunca dados operacionais. */
+window.GIA_IMPORT_STATE = { busy: false, stage: 'idle', percent: 0 };
+const giaImportLabels = {
+  'pt-BR': ['A ler o arquivo local…', 'A ler as folhas necessárias do Excel…', 'A cruzar BRs, LHs e volumosos…', 'A preparar pacotes e rotas…', 'A guardar os dados neste navegador…', 'A actualizar o painel…', 'Importação concluída e guardada.', 'Importação interrompida.', 'A página continua disponível durante a leitura.'],
+  en: ['Reading the local file…', 'Reading the required Excel worksheets…', 'Matching BRs, LHs and bulky packages…', 'Preparing packages and routes…', 'Saving data in this browser…', 'Updating the dashboard…', 'Import completed and saved.', 'Import interrupted.', 'The page remains available while the file is being read.'],
+  es: ['Leyendo el archivo local…', 'Leyendo las hojas necesarias de Excel…', 'Relacionando BR, LH y paquetes voluminosos…', 'Preparando paquetes y rutas…', 'Guardando los datos en este navegador…', 'Actualizando el panel…', 'Importación completada y guardada.', 'Importación interrumpida.', 'La página sigue disponible durante la lectura.'],
+  'zh-CN': ['正在读取本地文件…', '正在读取所需的 Excel 工作表…', '正在匹配 BR、LH 和大件包裹…', '正在准备包裹和路线…', '正在将数据保存到此浏览器…', '正在更新面板…', '导入已完成并保存。', '导入已中断。', '读取文件期间仍可使用此页面。']
+};
+function giaSetImportProgress(detail = {}) {
+  const state = window.GIA_IMPORT_STATE;
+  const stage = detail.stage || state.stage;
+  const lang = window.GIA_I18N?.getLanguage?.() || 'pt-BR';
+  const labels = giaImportLabels[lang] || giaImportLabels['pt-BR'];
+  const indices = {read:0,worker:1,start:1,sheets:1,romaneio:1,collectionPool:1,csv:1,prepare:2,rows:2,prepared:2,done:2,build:3,save:4,render:5,complete:6,error:7};
+  const labelIndex = indices[stage] ?? (stage.startsWith('native') ? 1 : 1);
+  const base = [2,10,65,76,92,98,100,0][labelIndex];
+  const value = detail.percent === undefined ? base : (stage==='build'||stage==='save'||stage==='render'||stage==='complete' ? Number(detail.percent) : base);
+  state.stage=stage; state.percent=stage==='error' ? state.percent : Math.max(state.percent, Math.min(100,value));
+  const box=document.getElementById('gia-import-progress');
+  if(box) box.hidden=false;
+  const status=document.getElementById('gia-import-status');
+  if(status) { status.textContent=labels[labelIndex]; status.dataset.stage=stage; status.dataset.percent=String(state.percent); status.dataset.error=stage==='error'?'true':'false'; status.setAttribute('aria-busy',state.busy?'true':'false'); }
+  const bar=document.getElementById('gia-import-bar'); if(bar) {bar.value=state.percent;bar.setAttribute('aria-valuenow',String(state.percent));}
+  const note=document.getElementById('gia-import-note'); if(note) {note.textContent=detail.message || (stage==='complete' ? `${fmtNum(state.result?.packages || 0)} BR · ${fmtNum(state.result?.routes || 0)} ${{'pt-BR':'rotas',en:'routes',es:'rutas','zh-CN':'条路线'}[lang] || 'rotas'} · ${(state.elapsedMs/1000).toLocaleString(window.GIA_I18N?.getLocale?.() || 'pt-BR',{maximumFractionDigits:1})} s` : labels[8]);}
+  if (state.busy) state.progressEvents=(state.progressEvents || 0)+1;
+}
+window.addEventListener('gia-fast-import-progress',event=>{if(window.GIA_IMPORT_STATE.busy)giaSetImportProgress(event.detail || {});});
+window.GIA_I18N?.hook?.(event=>{if(event.reason==='language' && window.GIA_IMPORT_STATE.stage!=='idle')giaSetImportProgress({stage:window.GIA_IMPORT_STATE.stage});});
+window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
+  if (window.GIA_IMPORT_STATE.busy) return null;
+  const shift=document.getElementById('romaneio-turno')?.value || 'AM1';
+  const file=document.getElementById('file-romaneio')?.files?.[0];
+  if(!file) { alert('Selecione um arquivo CSV, TXT ou XLSX primeiro.'); return null; }
+  const started=performance.now();
+  const controls=[...document.querySelectorAll('#view-romaneio button,#romaneio-turno,#file-romaneio')].map(el=>[el,el.disabled]);
+  window.GIA_IMPORT_STATE={busy:true,stage:'read',percent:0,startedAt:new Date().toISOString(),shift,progressEvents:0};
+  controls.forEach(([el])=>{el.disabled=true;el.setAttribute('aria-busy','true');});
+  giaSetImportProgress({stage:'read'});
+  let prepared;
+  try {
+    prepared=await window.GIA_FAST_IMPORT.prepare(file,shift);
+    if(!prepared.rows?.length)throw new Error('Arquivo sem linhas válidas: nenhum BR com tracking foi importado.');
+    const result=await parseRowsToDB(prepared.rows,prepared.shift,{day:prepared.operationDay,importStats:prepared.importStats,silent:true,onProgress:giaSetImportProgress});
+    Object.assign(window.GIA_IMPORT_STATE,{busy:false,result,elapsedMs:performance.now()-started,metrics:prepared.metrics,stats:prepared.importStats});
+    giaSetImportProgress({stage:'complete',percent:100});
+    const warnings=[];
+    if(prepared.stats.duplicatesRemoved)warnings.push(`${prepared.stats.duplicatesRemoved} BR duplicado(s) no próprio arquivo foram descartados.`);
+    if(prepared.stats.missingTrackingRows)warnings.push(`${prepared.stats.missingTrackingRows} linha(s) sem tracking foram ignoradas; nenhum BR fictício foi criado.`);
+    if(prepared.stats.lhConflictCount)warnings.push(`${prepared.stats.lhConflictCount} conflito(s) de LH no Collection Pool: nenhum LH conflitante foi escolhido automaticamente.`);
+    alert(`Romaneio ${shift} importado e guardado: ${result.routes} rotas e ${result.packages} BRs únicos.` + (warnings.length?'\n\n'+warnings.join('\n'):''));
+    return result;
+  } catch(error) {
+    Object.assign(window.GIA_IMPORT_STATE,{busy:false,error:error.message || String(error),elapsedMs:performance.now()-started});
+    giaSetImportProgress({stage:'error',message:window.GIA_IMPORT_STATE.error});
+    alert('Importação rejeitada: '+window.GIA_IMPORT_STATE.error);
+    return null;
+  } finally { controls.forEach(([el,disabled])=>{el.disabled=disabled;el.setAttribute('aria-busy','false');}); }
+};
 
 </script>
 </body>
