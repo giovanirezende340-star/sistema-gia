@@ -1365,6 +1365,7 @@ let mesaBlinkFlip = false;
 let selectedAuditOperator = '';
 let firebaseCentralAlerts = {};
 let firebaseLiveStarted = false;
+let firebaseRestTimer = null;
 
 const GIA_FIREBASE_CONFIG = {
   apiKey: 'AIzaSyB6uHhw1Y1hpQTlUizLo0JgGU8txtXClr24',
@@ -1428,8 +1429,33 @@ async function initFirebaseLive() {
       firebaseStatus('Firebase ligado', '#10b981');
       renderFirebaseAlerts();
     }, () => {
-      firebaseStatus('Erro de leitura Firebase', '#ef4444');
+      startFirebaseRestFallback();
     });
+  } catch (_) {
+    startFirebaseRestFallback();
+  }
+}
+
+async function startFirebaseRestFallback() {
+  if (firebaseRestTimer) return;
+  const authUrl = `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(GIA_FIREBASE_CONFIG.apiKey)}`;
+  try {
+    const authResponse = await fetch(authUrl, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ returnSecureToken: true })
+    });
+    if (!authResponse.ok) throw new Error(`auth ${authResponse.status}`);
+    const authBody = await authResponse.json();
+    const token = authBody.idToken;
+    const read = async () => {
+      const response = await fetch(`${GIA_FIREBASE_CONFIG.databaseURL}/giaLive/alerts.json?auth=${encodeURIComponent(token)}`);
+      if (!response.ok) throw new Error(`database ${response.status}`);
+      firebaseCentralAlerts = (await response.json()) || {};
+      firebaseStatus('Firebase ligado', '#10b981');
+      renderFirebaseAlerts();
+    };
+    await read();
+    firebaseRestTimer = setInterval(() => read().catch(() => firebaseStatus('Erro de leitura Firebase', '#ef4444')), 3000);
   } catch (_) {
     firebaseStatus('Firebase indisponível', '#ef4444');
   }
