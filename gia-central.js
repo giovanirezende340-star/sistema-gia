@@ -1,0 +1,820 @@
+/*
+ * G.ia — complemento central v2 (carregar DEPOIS do script principal do index.html).
+ *  • Visão Geral do Dia  → ondas separadas: "ao vivo" no topo, cartões por onda, resultado do dia.
+ *  • Recebimento (Meta e Ritmo) → meta/ritmo por onda; ranking único, do maior para o menor; produção por hora.
+ *  • Mapas → OpenStreetMap (a Carto passou a exigir chave) mantendo o visual escuro.
+ *  • Romaneio e Ao Vivo compartilhados com todos os admins; Histórico por data.
+ *  • Todos os textos novos seguem o idioma escolhido em Configurações → Idioma.
+ */
+(function giaCentral(global) {
+  'use strict';
+  if (global.__GIA_CENTRAL__) return;
+  global.__GIA_CENTRAL__ = true;
+  document.documentElement.dataset.giaCentralReceive = '1';
+
+  const SHIFTS = ['AM1', 'AM2', 'PM'];
+  const central = { hourly: {}, hourlyLocal: null, liveActive: {}, liveAll: {}, metas: {}, historyDays: [], histModel: null };
+  const bound = { key: '', refs: [] };
+  const applying = {};
+  const autoPublished = {};
+  const ui = { open: {} };
+  let localAuditAt = 0;
+  let renderTimer = null;
+
+  /* ================= IDIOMAS ================= */
+  const CAT = {
+    'Ao vivo agora': { en: 'Live now', es: 'En vivo ahora', zh: '当前实时' },
+    'Cada onda mostra só os seus próprios dados. A onda concluída desce para os cartões e a próxima assume o topo.': { en: 'Each wave shows only its own data. A completed wave moves down to the cards and the next one takes the top.', es: 'Cada ola muestra solo sus propios datos. La ola finalizada baja a las tarjetas y la siguiente pasa arriba.', zh: '每个波次只显示自己的数据。已完成的波次移到下方卡片，下一波次接管顶部。' },
+    'AO VIVO': { en: 'LIVE', es: 'EN VIVO', zh: '实时' },
+    'CONCLUÍDA': { en: 'COMPLETED', es: 'FINALIZADA', zh: '已完成' },
+    'Onda __GIA0__': { en: 'Wave __GIA0__', es: 'Ola __GIA0__', zh: '波次 __GIA0__' },
+    'Recebidos na onda': { en: 'Received in wave', es: 'Recibidos en la ola', zh: '本波次已收货' },
+    'Resultado por onda': { en: 'Result by wave', es: 'Resultado por ola', zh: '各波次结果' },
+    'Cada cartão guarda o resultado da sua onda. Dados nunca se misturam entre ondas.': { en: 'Each card keeps its own wave result. Data is never mixed between waves.', es: 'Cada tarjeta conserva el resultado de su ola. Los datos nunca se mezclan entre olas.', zh: '每张卡片保存各自波次的结果，数据绝不在波次之间混合。' },
+    'Resultado do dia — todas as ondas': { en: 'Day result — all waves', es: 'Resultado del día — todas las olas', zh: '当日结果 — 所有波次' },
+    'PARCIAL': { en: 'PARTIAL', es: 'PARCIAL', zh: '进行中' },
+    'FINAL': { en: 'FINAL', es: 'FINAL', zh: '最终' },
+    'Recebido no dia (tarefas RT)': { en: 'Received today (RT tasks)', es: 'Recibido hoy (tareas RT)', zh: '今日已收货（RT 任务）' },
+    'Ao vivo — sem romaneio': { en: 'Live — no manifest', es: 'En vivo — sin manifiesto', zh: '实时 — 无清单' },
+    'Há recebimento em andamento, mas nenhum romaneio foi carregado. Carregue o romaneio da onda para ver previsto, rotas e LHs.': { en: 'Receiving is under way but no manifest is loaded. Load the wave manifest to see forecast, routes and LHs.', es: 'Hay recepción en curso, pero no se cargó ningún manifiesto. Cargue el manifiesto de la ola para ver previsión, rutas y LHs.', zh: '正在收货，但尚未加载任何清单。请加载波次清单以查看预计量、路线和 LH。' },
+    'Aguardando recebimento e romaneio': { en: 'Awaiting receiving and manifest', es: 'Esperando recepción y manifiesto', zh: '等待收货和清单' },
+    'Próxima onda': { en: 'Next wave', es: 'Próxima ola', zh: '下一波次' },
+    'Todas as ondas carregadas estão concluídas.': { en: 'All loaded waves are completed.', es: 'Todas las olas cargadas están finalizadas.', zh: '所有已加载的波次均已完成。' },
+    'Única onda carregada: todo o recebimento do dia': { en: 'Only wave loaded: all of the day’s receiving', es: 'Única ola cargada: toda la recepción del día', zh: '仅加载了一个波次：当日全部收货' },
+    'Tarefas RT classificadas pelos BRs do romaneio': { en: 'RT tasks classified by their manifest BRs', es: 'Tareas RT clasificadas por sus BR del manifiesto', zh: '按清单 BR 分类的 RT 任务' },
+    'Tarefas RT ligadas à onda pela LH': { en: 'RT tasks linked to the wave by LH', es: 'Tareas RT vinculadas a la ola por LH', zh: '按 LH 关联到该波次的 RT 任务' },
+    'BRs do romaneio já identificados': { en: 'Manifest BRs already identified', es: 'BR del manifiesto ya identificados', zh: '已识别的清单 BR' },
+    'Abra cada RT (“Visualizar”) uma vez para cruzar os BRs com o romaneio': { en: 'Open each RT (“View”) once so its BRs can be crossed with the manifest', es: 'Abra cada RT (“Ver”) una vez para cruzar sus BR con el manifiesto', zh: '请打开每个 RT（“查看”）一次，以便将其 BR 与清单交叉核对' },
+    '__GIA0__ sem onda identificada': { en: '__GIA0__ without an identified wave', es: '__GIA0__ sin ola identificada', zh: '__GIA0__ 未识别波次' },
+    'Recebimento por onda': { en: 'Receiving by wave', es: 'Recepción por ola', zh: '按波次收货' },
+    'Meta da onda = previsto do romaneio. O ranking abaixo reúne todas as ondas.': { en: 'Wave target = manifest forecast. The ranking below combines all waves.', es: 'Meta de la ola = previsión del manifiesto. El ranking de abajo reúne todas las olas.', zh: '波次目标 = 清单预计量。下方排名合并所有波次。' },
+    'Meta (previsto)': { en: 'Target (forecast)', es: 'Meta (previsión)', zh: '目标（预计）' },
+    'Recebido': { en: 'Received', es: 'Recibido', zh: '已收货' },
+    'Ritmo da onda': { en: 'Wave pace', es: 'Ritmo de la ola', zh: '波次速度' },
+    'Aguardando romaneio desta onda': { en: 'Waiting for this wave’s manifest', es: 'Esperando el manifiesto de esta ola', zh: '等待此波次的清单' },
+    'Ranking e produção por hora — operador': { en: 'Ranking and hourly output — operator', es: 'Ranking y producción por hora — operador', zh: '排名与每小时产量 — 操作员' },
+    'Produção do time por hora': { en: 'Team output per hour', es: 'Producción del equipo por hora', zh: '团队每小时产量' },
+    'Exportar Excel': { en: 'Export Excel', es: 'Exportar Excel', zh: '导出 Excel' },
+    'Hora': { en: 'Hour', es: 'Hora', zh: '小时' },
+    'Produzido': { en: 'Output', es: 'Producido', zh: '产量' },
+    'Operadores': { en: 'Operators', es: 'Operadores', zh: '操作员' },
+    'Acumulado': { en: 'Cumulative', es: 'Acumulado', zh: '累计' },
+    'Time': { en: 'Team', es: 'Equipo', zh: '团队' },
+    'Total': { en: 'Total', es: 'Total', zh: '合计' },
+    'Sem onda': { en: 'No wave', es: 'Sin ola', zh: '无波次' },
+    'Antes do monitor': { en: 'Before the monitor', es: 'Antes del monitor', zh: '监控启动前' },
+    'Sem leituras ainda.': { en: 'No readings yet.', es: 'Aún no hay lecturas.', zh: '尚无读数。' },
+    '__GIA0__ tarefas RT · monitor ligado desde __GIA1__ · cada RT conta uma vez': { en: '__GIA0__ RT tasks · monitor on since __GIA1__ · each RT counts once', es: '__GIA0__ tareas RT · monitor activo desde __GIA1__ · cada RT cuenta una vez', zh: '__GIA0__ 个 RT 任务 · 监控自 __GIA1__ 启动 · 每个 RT 只计一次' },
+    '__GIA0__ tarefas RT · cada RT conta uma vez': { en: '__GIA0__ RT tasks · each RT counts once', es: '__GIA0__ tareas RT · cada RT cuenta una vez', zh: '__GIA0__ 个 RT 任务 · 每个 RT 只计一次' },
+    'Bipando': { en: 'Scanning', es: 'Escaneando', zh: '扫描中' },
+    'Parado': { en: 'Idle', es: 'Detenido', zh: '空闲' },
+    'Histórico por data': { en: 'History by date', es: 'Historial por fecha', zh: '按日期查看历史' },
+    'Histórico de produção por data': { en: 'Production history by date', es: 'Historial de producción por fecha', zh: '按日期查看产量历史' },
+    'Dados / Histórico por data': { en: 'Data / History by date', es: 'Datos / Historial por fecha', zh: '数据 / 按日期查看历史' },
+    'Hoje': { en: 'Today', es: 'Hoy', zh: '今天' },
+    'Hoje (ao vivo).': { en: 'Today (live).', es: 'Hoy (en vivo).', zh: '今天（实时）。' },
+    'Hoje: ainda sem leituras.': { en: 'Today: no readings yet.', es: 'Hoy: aún sin lecturas.', zh: '今天：尚无读数。' },
+    'A carregar…': { en: 'Loading…', es: 'Cargando…', zh: '加载中…' },
+    'Não há registo guardado para esta data.': { en: 'No record saved for this date.', es: 'No hay registro guardado para esta fecha.', zh: '该日期没有保存的记录。' },
+    'Dia fechado em __GIA0__.': { en: 'Day closed on __GIA0__.', es: 'Día cerrado el __GIA0__.', zh: '该日已于 __GIA0__ 关闭。' },
+    'Erro ao carregar: __GIA0__': { en: 'Error loading: __GIA0__', es: 'Error al cargar: __GIA0__', zh: '加载出错：__GIA0__' },
+    'Total recebido': { en: 'Total received', es: 'Total recibido', zh: '总收货量' },
+    '__GIA0__ tarefas RT': { en: '__GIA0__ RT tasks', es: '__GIA0__ tareas RT', zh: '__GIA0__ 个 RT 任务' },
+    'Pico de produção': { en: 'Peak output', es: 'Pico de producción', zh: '产量峰值' },
+    '1º __GIA0__ (__GIA1__)': { en: '1st __GIA0__ (__GIA1__)', es: '1.º __GIA0__ (__GIA1__)', zh: '第 1 名 __GIA0__（__GIA1__）' },
+    'Média por hora': { en: 'Average per hour', es: 'Promedio por hora', zh: '每小时平均' },
+    '__GIA0__ h com produção': { en: '__GIA0__ h with output', es: '__GIA0__ h con producción', zh: '__GIA0__ 小时有产量' },
+    '__GIA0__ LH · __GIA1__ rotas': { en: '__GIA0__ LH · __GIA1__ routes', es: '__GIA0__ LH · __GIA1__ rutas', zh: '__GIA0__ 个 LH · __GIA1__ 条路线' },
+    'Resumo': { en: 'Summary', es: 'Resumen', zh: '摘要' },
+    'Data': { en: 'Date', es: 'Fecha', zh: '日期' },
+    'Posição': { en: 'Rank', es: 'Posición', zh: '排名' },
+    'Nome': { en: 'Name', es: 'Nombre', zh: '姓名' },
+    'Biblioteca de Excel não carregada.': { en: 'Excel library not loaded.', es: 'Biblioteca de Excel no cargada.', zh: 'Excel 库未加载。' },
+    'Enviar romaneio para todos': { en: 'Send manifest to everyone', es: 'Enviar manifiesto a todos', zh: '向所有人发送清单' },
+    'A enviar o romaneio __GIA0__ para todos…': { en: 'Sending manifest __GIA0__ to everyone…', es: 'Enviando el manifiesto __GIA0__ a todos…', zh: '正在向所有人发送清单 __GIA0__…' },
+    'A enviar o romaneio __GIA0__… __GIA1__/__GIA2__': { en: 'Sending manifest __GIA0__… __GIA1__/__GIA2__', es: 'Enviando el manifiesto __GIA0__… __GIA1__/__GIA2__', zh: '正在发送清单 __GIA0__… __GIA1__/__GIA2__' },
+    'Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos os admins.': { en: 'Manifest __GIA0__ sent: __GIA1__ BRs available to all admins.', es: 'Manifiesto __GIA0__ enviado: __GIA1__ BR disponibles para todos los administradores.', zh: '清单 __GIA0__ 已发送：__GIA1__ 个 BR 对所有管理员可用。' },
+    'Falha ao enviar o romaneio __GIA0__: __GIA1__': { en: 'Failed to send manifest __GIA0__: __GIA1__', es: 'Error al enviar el manifiesto __GIA0__: __GIA1__', zh: '发送清单 __GIA0__ 失败：__GIA1__' },
+    'A receber o romaneio __GIA0__… __GIA1__/__GIA2__': { en: 'Receiving manifest __GIA0__… __GIA1__/__GIA2__', es: 'Recibiendo el manifiesto __GIA0__… __GIA1__/__GIA2__', zh: '正在接收清单 __GIA0__… __GIA1__/__GIA2__' },
+    'Romaneio __GIA0__ recebido da nuvem: __GIA1__ BRs, __GIA2__ rotas.': { en: 'Manifest __GIA0__ received from the cloud: __GIA1__ BRs, __GIA2__ routes.', es: 'Manifiesto __GIA0__ recibido de la nube: __GIA1__ BR, __GIA2__ rutas.', zh: '已从云端收到清单 __GIA0__：__GIA1__ 个 BR，__GIA2__ 条路线。' },
+    'Falha ao receber o romaneio __GIA0__: __GIA1__': { en: 'Failed to receive manifest __GIA0__: __GIA1__', es: 'Error al recibir el manifiesto __GIA0__: __GIA1__', zh: '接收清单 __GIA0__ 失败：__GIA1__' }
+  };
+
+  function mergeCatalog() {
+    const base = global.GIA_I18N_CATALOG || {};
+    const merged = { ...base };
+    Object.entries(CAT).forEach(([source, value]) => { merged[source] = { pt: source, ...value }; });
+    global.GIA_I18N_CATALOG = merged;           // nova referência → o runtime reconstrói o índice
+  }
+  mergeCatalog();
+  const fill = (s, a) => {
+    const order = [];
+    s.replace(/__GIA(\d+)__/g, (m, i) => { if (!order.includes(i)) order.push(i); return m; });
+    return s.replace(/__GIA(\d+)__/g, (m, i) => { const v = a[order.indexOf(i)]; return v !== undefined ? v : m; });
+  };
+  const T = (source, ...args) => { try { if (global.GIA_I18N && typeof global.GIA_I18N.translate === 'function') return global.GIA_I18N.translate(source, ...args); } catch (_) {} return fill(source, args); };
+  const locale = () => (global.GIA_I18N?.getLocale?.() || 'pt-BR');
+  const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const num = (v) => Math.round(Number(v || 0)).toLocaleString(locale());
+  const hh = (h) => `${String(h).padStart(2, '0')}h`;
+  const compact = (v) => String(v ?? '').toUpperCase().replace(/\s+/g, '');
+  const ref = (path) => firebase.database().ref(`giaLive/${path}`);
+  const hasSession = () => { try { return Boolean(global.firebase && firebase.apps?.length && firebase.auth().currentUser); } catch (_) { return false; } };
+  const isAdmin = () => Boolean(currentUser && currentUser.role === 'ADMIN' && !isMesaMode);
+  const activeView = () => document.querySelector('.view-section.active')?.id || '';
+  const cgNow = () => {
+    const f = (opt) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', ...opt, hourCycle: 'h23' }).format(new Date()).slice(0, 2));
+    return { hour: f({ hour: '2-digit' }), minute: f({ minute: '2-digit' }) };
+  };
+
+  /* ================= ESTILO ================= */
+  const style = document.createElement('style');
+  style.id = 'gia-central-style';
+  style.textContent = `
+    .gia-dark-tiles{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75);}
+    .gia-live-grid{display:grid;gap:14px;margin-bottom:22px;grid-template-columns:minmax(0,1fr);}
+    .gia-live-grid.multi{grid-template-columns:repeat(2,minmax(0,1fr));}
+    @media(max-width:1180px){.gia-live-grid.multi{grid-template-columns:minmax(0,1fr);}}
+    .gia-live-block{border-color:var(--primary);background:linear-gradient(160deg,rgba(56,189,248,.07),var(--bg-card));}
+    .gia-live-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;}
+    .gia-live-title h2{font-size:22px;font-weight:800;color:var(--primary);}
+    .gia-kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;}
+    .gia-kpis .day-kpi{padding:12px 14px;}
+    .gia-kpis .day-kpi>strong{font-size:23px;margin:6px 0 4px;}
+    .gia-rings{display:flex;gap:26px;flex-wrap:wrap;align-items:center;margin-bottom:6px;}
+    .gia-ring-item{display:flex;align-items:center;gap:12px;}
+    .gia-ring-item .day-ring{width:96px;height:96px;}
+    .gia-ring-item .day-ring>div{width:76px;height:76px;}
+    .gia-ring-item .day-ring strong{font-size:18px;}
+    .gia-ring-cap{font-size:11.5px;color:var(--text-muted);max-width:150px;line-height:1.5;}
+    .gia-ring-cap b{display:block;color:var(--text-main);font-size:12.5px;margin-bottom:2px;}
+    .gia-note{color:var(--text-muted);font-size:11.5px;line-height:1.6;}
+    .gia-warn{color:var(--yellow-vol);}
+    .day-wave.state-live{border-color:var(--primary);}
+    .gia-wave-rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;}
+    .gia-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+    .gia-total-order-first{order:-1;}
+    #gia-ov-root{display:flex;flex-direction:column;}
+  `;
+  document.head.appendChild(style);
+
+  /* ================= MAPAS ================= */
+  (function fixMaps() {
+    if (!global.L || !global.L.tileLayer || global.L.__giaTilesFixed) return;
+    const original = global.L.tileLayer;
+    const wrapper = function giaTileLayer(url, options) {
+      if (/cartocdn\.com/.test(String(url))) {
+        return original.call(this, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ...(options || {}), attribution: '&copy; OpenStreetMap contributors', className: 'gia-dark-tiles', maxZoom: 19 });
+      }
+      return original.apply(this, arguments);
+    };
+    Object.assign(wrapper, original);
+    global.L.tileLayer = wrapper;
+    global.L.__giaTilesFixed = true;
+  })();
+
+  /* ================= ROMANEIO NA NUVEM ================= */
+  function setNote(text, error) {
+    let el = document.getElementById('gia-central-note');
+    if (!el) {
+      const host = document.getElementById('gia-import-progress')?.parentElement;
+      if (!host) return;
+      el = document.createElement('div');
+      el.id = 'gia-central-note';
+      el.style.cssText = 'margin-top:12px;font-size:12.5px;';
+      el.setAttribute('data-gia-no-translate', '');
+      host.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.color = error ? 'var(--red-realoc)' : 'var(--text-muted)';
+  }
+  function encodeChunk(pacotes) {
+    const dict = [], idx = new Map();
+    const D = (v) => { v = String(v ?? ''); let i = idx.get(v); if (i === undefined) { i = dict.length; dict.push(v); idx.set(v, i); } return i; };
+    const p = pacotes.map((x) => [x.spxTn, D(x.at), D(x.cageOriginal), D(x.rotaAtual), D(x.rotaNome), D(x.lhTrip), D(x.ciclo), D(x.cidade), D(x.parcelCategory),
+      x.plannedVolumoso ? 1 : 0, D(x.tipo), D(x.locationGroup), D(x.locationLabel), x.lat, x.lng, D(x.zipcode), x.address || '', D(x.city), D(x.neighborhood), x.seq, x.stop]);
+    return JSON.stringify({ d: dict, p });
+  }
+  function decodeChunk(json, shift) {
+    const { d, p } = JSON.parse(json);
+    return p.map((r) => ({ spxTn: r[0], at: d[r[1]], cageOriginal: d[r[2]], rotaAtual: d[r[3]], rotaNome: d[r[4]], lhTrip: d[r[5]], ciclo: d[r[6]], cidade: d[r[7]],
+      parcelCategory: d[r[8]], plannedVolumoso: r[9] === 1, tipo: d[r[10]] || 'NORMAL', locationGroup: d[r[11]], locationLabel: d[r[12]], lat: r[13], lng: r[14],
+      zipcode: d[r[15]], address: r[16], city: d[r[17]], neighborhood: d[r[18]], seq: r[19], stop: r[20], turno: shift }));
+  }
+  async function publishRomaneio(shift) {
+    if (!isAdmin() || !hasSession()) return;
+    const turn = db.turnos?.[shift];
+    if (!turn?.pacotes?.length) return;
+    const day = turn.operationDay || giaDayKey();
+    const base = `romaneio/${day}/${shift}`;
+    const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    try {
+      setNote(T('A enviar o romaneio __GIA0__ para todos…', shift));
+      await ref(base).remove();
+      const size = 1500, chunks = Math.ceil(turn.pacotes.length / size);
+      for (let i = 0; i < chunks; i += 1) {
+        await ref(`${base}/chunks/${i}`).set(encodeChunk(turn.pacotes.slice(i * size, (i + 1) * size)));
+        setNote(T('A enviar o romaneio __GIA0__… __GIA1__/__GIA2__', shift, i + 1, chunks));
+      }
+      await ref(`${base}/meta`).set({ version, day, shift, uploadedAt: new Date().toISOString(), uploadedBy: currentUser?.id || '', packages: turn.pacotes.length,
+        routes: turn.rotas.length, chunks, routesJson: JSON.stringify(turn.rotas), importStats: JSON.stringify(turn.importStats || {}).slice(0, 3000) });
+      turn.syncVersion = version;
+      saveDB(false);
+      setNote(T('Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos os admins.', shift, num(turn.pacotes.length)));
+    } catch (error) { setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
+  }
+  async function applyRomaneio(shift, meta) {
+    if (!isAdmin() || applying[shift]) return;
+    if (db.turnos?.[shift]?.syncVersion === meta.version) return;
+    applying[shift] = true;
+    try {
+      const day = meta.day, pacotes = [];
+      for (let i = 0; i < Number(meta.chunks || 0); i += 1) {
+        setNote(T('A receber o romaneio __GIA0__… __GIA1__/__GIA2__', shift, i + 1, meta.chunks));
+        const snap = await ref(`romaneio/${day}/${shift}/chunks/${i}`).once('value');
+        if (!snap.exists()) throw new Error(`#${i + 1}`);
+        decodeChunk(snap.val(), shift).forEach((p) => pacotes.push(p));
+      }
+      if (pacotes.length !== Number(meta.packages)) throw new Error('BR');
+      const rotas = JSON.parse(meta.routesJson || '[]').map((r) => ({ ...r, turno: shift }));
+      let importStats = {}; try { importStats = JSON.parse(meta.importStats || '{}'); } catch (_) {}
+      const old = db.turnos?.[shift] || {};
+      db.turnos[shift] = { ...old, operationDay: day, rotas, pacotes, received: Number(old.received || 0), finalized: Boolean(old.finalized), finalizedAt: old.finalizedAt || '', importStats, syncVersion: meta.version };
+      rebuildConsolidatedRomaneio();
+      saveDB(false);
+      global.giaFastInvalidate?.();
+      renderAll();
+      setNote(T('Romaneio __GIA0__ recebido da nuvem: __GIA1__ BRs, __GIA2__ rotas.', shift, num(pacotes.length), num(rotas.length)));
+    } catch (error) { setNote(T('Falha ao receber o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
+    finally { applying[shift] = false; }
+  }
+  function onMeta(shift, snap) {
+    const meta = snap.val();
+    central.metas[shift] = meta || null;
+    if (meta) { applyRomaneio(shift, meta); return; }
+    const turn = db.turnos?.[shift];
+    const today = giaDayKey();
+    if (turn?.pacotes?.length && (turn.operationDay || today) === today && !autoPublished[shift + today]) {
+      autoPublished[shift + today] = true;
+      publishRomaneio(shift);
+    }
+  }
+
+  /* ================= AO VIVO CENTRAL ================= */
+  const decodeLive = (r) => ({ atTo: r.a, corridor: r.c, statusKey: r.k, status: r.s, initialTotal: r.i, finalTotal: r.f ?? null, scanned: r.n, missing: r.m,
+    misclassified: r.x, startedAt: r.b, finishedAt: r.e, auditOperator: r.o, bucket: 'ALL' });
+  const newest = (map, day) => Object.values(map || {}).filter((x) => x && x.day === day).sort((a, b) => String(b.capturedAt).localeCompare(String(a.capturedAt)))[0];
+  function applyLive() {
+    if (Date.now() - localAuditAt < 60000) return;
+    const day = giaDayKey();
+    const act = newest(central.liveActive, day), all = newest(central.liveAll, day);
+    if (!act && !all) return;
+    const merged = new Map();
+    const actIds = new Set((act?.rows || []).map((r) => r.a));
+    const allIsOlder = act && all && String(act.capturedAt) >= String(all.capturedAt);
+    (all?.rows || []).forEach((r) => {
+      const stillActive = /IN_PROGRESS|EM ANDAMENTO|DOING/i.test(`${r.k} ${r.s}`);
+      if (allIsOlder && stillActive && !actIds.has(r.a)) return;
+      merged.set(r.a, decodeLive(r));
+    });
+    (act?.rows || []).forEach((r) => merged.set(r.a, { ...merged.get(r.a), ...decodeLive(r) }));
+    const stamp = [act?.capturedAt, all?.capturedAt].filter(Boolean).sort().pop();
+    const taskId = act?.taskId || all?.taskId || '';
+    db.auditLive = { taskId, details: [...merged.values()], lastSeenAt: stamp, audit: { taskId } };
+    if (['view-auditoria-live', 'view-auditoria-operadores', 'view-auditoria-alertas'].includes(activeView())) renderAuditLiveViews();
+    if (activeView() === 'view-dashboard') ovRender();
+  }
+
+  /* ================= PRODUÇÃO POR HORA + ONDAS ================= */
+  function hourlyModel() {
+    const day = giaDayKey();
+    const sources = Object.values(central.hourly).filter((s) => s && s.day === day);
+    if (central.hourlyLocal?.day === day) sources.push(central.hourlyLocal);
+    if (!sources.length) return null;
+    const best = new Map();
+    const score = (rec) => rec.t * 1e7 + Object.entries(rec.h || {}).reduce((s, [k, v]) => s + (k === 'pre' ? 0 : v), 0);
+    sources.forEach((src) => Object.entries(src.rt || {}).forEach(([id, rec]) => { const cur = best.get(id); if (!cur || score(rec) > score(cur)) best.set(id, rec); }));
+    const ops = new Map(), team = Array(24).fill(0);
+    let pre = 0, total = 0;
+    best.forEach((rec) => {
+      const op = ops.get(rec.o) || { ops: rec.o, name: rec.n, total: 0, h: Array(24).fill(0), pre: 0 };
+      Object.entries(rec.h || {}).forEach(([k, v]) => { total += v; op.total += v; if (k === 'pre') { op.pre += v; pre += v; } else { op.h[Number(k)] += v; team[Number(k)] += v; } });
+      op.name = rec.n || op.name;
+      ops.set(rec.o, op);
+    });
+    const started = sources.map((s) => s.startedAt).filter(Boolean).sort()[0] || '';
+    return { day, total, pre, rtCount: best.size, team, operators: [...ops.values()].sort((a, b) => b.total - a.total), startedAt: started,
+      rts: [...best.entries()].map(([id, rec]) => ({ id, ...rec })) };
+  }
+  const archiveToModel = (a) => ({ day: a.day, total: a.totalReceived, pre: a.preMonitor || 0, rtCount: a.rtCount, startedAt: a.monitorStartedAt, closedAt: a.closedAt,
+    team: a.teamByHour || Array(24).fill(0), operators: (a.operators || []).map((o) => ({ ops: o.ops, name: o.name, total: o.total, pre: 0, h: Array.from({ length: 24 }, (_, i) => Number(o.h?.[i] || 0)) })) });
+
+  function waveState(w) {
+    if (!w.loaded) return 'waiting';
+    if (w.finalized || (w.routesExpected > 0 && w.routesValidated >= w.routesExpected)) return 'done';
+    return 'live';
+  }
+  /* BR -> onda, pelo romaneio de cada onda (cada onda tem o seu arquivo). BR em dois arquivos fica fora (ambíguo). */
+  let brMapCache = { key: '', map: null }, sampleCache = { key: '', map: null };
+  function brWaveMap() {
+    const turns = db.turnos || {};
+    const key = SHIFTS.map((s) => `${s}:${turns[s]?.pacotes?.length || 0}:${turns[s]?.syncVersion || ''}:${turns[s]?.importStats?.importedAt || ''}`).join('|');
+    if (brMapCache.key === key) return brMapCache.map;
+    const map = new Map();
+    SHIFTS.forEach((s) => (turns[s]?.pacotes || []).forEach((p) => { const br = compact(p.spxTn); if (br) map.set(br, map.has(br) && map.get(br) !== s ? 'MIX' : s); }));
+    brMapCache = { key, map };
+    return map;
+  }
+  /* Amostra de BRs lidos por RT (tela "Visualizar" do SPX): quantos de cada onda. */
+  function rtSamples() {
+    const day = giaDayKey();
+    const key = `${day}|${db.overviewReceiptRevision || 0}|${brMapCache.key}|${Object.keys(db.overviewReceipts || {}).length}`;
+    const map = brWaveMap();
+    if (sampleCache.key === `${key}|${brMapCache.key}` && sampleCache.map) return sampleCache.map;
+    const out = new Map();
+    Object.values(db.overviewReceipts || {}).forEach((r) => {
+      if (!r || r.day !== day || r.confirmed !== true || !r.receiptId) return;
+      const rt = compact(r.receiptId), wave = map.get(compact(r.br));
+      let e = out.get(rt);
+      if (!e) { e = { AM1: 0, AM2: 0, PM: 0, other: 0, total: 0 }; out.set(rt, e); }
+      e.total += 1;
+      if (wave && wave !== 'MIX') e[wave] += 1; else e.other += 1;
+    });
+    sampleCache = { key: `${key}|${brMapCache.key}`, map: out };
+    return out;
+  }
+  const emptyBucket = () => ({ total: 0, h: Array(24).fill(0), rts: 0 });
+
+  /* Liga cada tarefa RT à sua onda: 1) pela LH que o SPX mostra na linha do RT, 2) se só há uma onda carregada, a ela.
+   * O que não der para ligar fica em "Sem onda" — nunca é repartido ao acaso. */
+  function attribute(hm, waves) {
+    const out = { by: { AM1: emptyBucket(), AM2: emptyBucket(), PM: emptyBucket() }, none: emptyBucket(), mode: 'none' };
+    if (!hm) return out;
+    const lhToWave = new Map();
+    waves.forEach((w) => (w.lhs || []).forEach((l) => { const k = compact(l.id); if (k.length >= 6) { if (!lhToWave.has(k)) lhToWave.set(k, new Set()); lhToWave.get(k).add(w.id); } }));
+    const loaded = waves.filter((w) => w.loaded);
+    const solo = loaded.length === 1 ? loaded[0].id : null;
+    const samples = rtSamples();
+    hm.rts.forEach((rec) => {
+      let wave = null, how = '';
+      // 1) pelos BRs lidos dentro do RT, cruzados com o romaneio (≥ 5 BRs da amostra)
+      const smp = samples.get(compact(rec.id));
+      const known = smp ? smp.AM1 + smp.AM2 + smp.PM : 0;
+      if (smp && known >= 5) {
+        const top = SHIFTS.reduce((a, b) => (smp[b] > smp[a] ? b : a), 'AM1');
+        if (smp[top] / known >= 0.9) { wave = top; how = 'brrt'; }
+        else {                                   // RT misto: reparte pela proporção dos BRs da amostra (estimado)
+          SHIFTS.forEach((id) => {
+            if (!smp[id]) return;
+            const share = smp[id] / known, b = out.by[id];
+            b.rts += share;
+            Object.entries(rec.h || {}).forEach(([k, v]) => { b.total += v * share; if (k !== 'pre') b.h[Number(k)] += v * share; });
+          });
+          out.mode = out.mode === 'lh' ? 'lh' : 'brrt';
+          out.mixed = (out.mixed || 0) + 1;
+          return;
+        }
+      }
+      if (!wave) for (const raw of rec.x || []) {
+        const tok = compact(raw);
+        if (tok.length < 6) continue;
+        for (const [lh, set] of lhToWave) { if (set.size === 1 && (tok === lh || tok.includes(lh) || lh.includes(tok))) { wave = [...set][0]; how = 'lh'; break; } }
+        if (wave) break;
+      }
+      if (!wave && solo) { wave = solo; how = 'solo'; }
+      const bucket = wave ? out.by[wave] : out.none;
+      bucket.rts += 1;
+      Object.entries(rec.h || {}).forEach(([k, v]) => { bucket.total += v; if (k !== 'pre') bucket.h[Number(k)] += v; });
+      if (wave && out.mode !== 'lh') out.mode = how;
+      if (wave && how === 'lh') out.mode = 'lh';
+      if (wave && how === 'brrt' && out.mode === 'none') out.mode = 'brrt';
+    });
+    return out;
+  }
+  const rateOf = (h) => { const { hour, minute } = cgNow(); return minute >= 10 ? Math.round((h[hour] || 0) * 60 / minute) : (h[(hour + 23) % 24] || 0); };
+
+  function overviewModel() {
+    const base = typeof giaCurrentDayModel === 'function' ? giaCurrentDayModel() : { waves: [], daily: {} };
+    const hm = hourlyModel();
+    const waves = base.waves.map((w) => ({ ...w, state: waveState(w) }));
+    const attr = attribute(hm, waves);
+    const recv = {}, rate = {};
+    waves.forEach((w) => {
+      const b = attr.by[w.id];
+      if (b.rts > 0) { recv[w.id] = { value: b.total, source: attr.mode === 'solo' ? 'solo' : attr.mode === 'lh' ? 'lh' : 'brrt' }; rate[w.id] = rateOf(b.h); }
+      else if ((w.plannedReceived || 0) > 0) recv[w.id] = { value: w.plannedReceived, source: 'br' };
+      else recv[w.id] = null;
+    });
+    return { base, hm, waves, attr, recv, rate };
+  }
+
+  function recvHint(w, m) {
+    const rv = m.recv[w.id];
+    if (!rv) return T('Abra cada RT (“Visualizar”) uma vez para cruzar os BRs com o romaneio');
+    if (rv.source === 'solo') return T('Única onda carregada: todo o recebimento do dia');
+    if (rv.source === 'brrt') return m.attr.none.total > 0 ? T('__GIA0__ sem onda identificada', num(m.attr.none.total)) : T('Tarefas RT classificadas pelos BRs do romaneio');
+    if (rv.source === 'lh') return m.attr.none.total > 0 ? T('__GIA0__ sem onda identificada', num(m.attr.none.total)) : T('Tarefas RT ligadas à onda pela LH');
+    return T('BRs do romaneio já identificados');
+  }
+  const releaseText = (w) => (!w.routesExpected ? '—' : w.releaseUnknownRoutes ? (w.releaseKnown ? `≥ ${num(w.releaseKnown)}` : T('Não apurado')) : num(w.releaseKnown));
+  const pctText = (p) => (p === null ? '—' : `${p.toLocaleString(locale(), { maximumFractionDigits: 1 })}%`);
+  const ringHtml = (pct, color, caption, sub) => `<div class="gia-ring-item"><div class="day-ring" style="--ring-pct:${pct === null ? 0 : Math.max(0, Math.min(100, pct))}%;--ring-color:${color};"><div><strong>${pctText(pct)}</strong></div></div><div class="gia-ring-cap"><b>${esc(caption)}</b>${esc(sub)}</div></div>`;
+  const kpi = (label, value, hint, cls) => `<article class="day-kpi"><span class="day-label">${esc(label)}</span><strong class="${cls || ''}">${value}</strong><small>${esc(hint || '')}</small></article>`;
+
+  function liveBlock(w, m) {
+    const rv = m.recv[w.id];
+    const recvPct = rv && w.expected ? rv.value / w.expected * 100 : null;
+    const routesPct = w.routesExpected ? w.routesValidated / w.routesExpected * 100 : null;
+    const admin = isAdmin() ? `<button class="btn btn-success btn-sm" data-act="finish" data-wave="${w.id}">${esc(T('Finalizar recebimento'))}</button>` : '';
+    return `<article class="day-panel gia-live-block"><div class="gia-live-title"><h2>${esc(T('Onda __GIA0__', w.id))}</h2><span class="badge badge-progress">${esc(T('AO VIVO'))}</span></div>
+      <div class="gia-kpis">
+        ${kpi(T('Produção prevista'), num(w.expected), T('__GIA0__ LH · __GIA1__ rotas', num(w.lhs.length), num(w.routesExpected)))}
+        ${kpi(T('Recebidos na onda'), rv ? num(rv.value) : T('Não apurado'), recvHint(w, m), rv ? 'day-blue' : '')}
+        ${kpi(T('Pacotes em rotas validadas'), releaseText(w), T('Quantidade final das rotas validadas no SPX'), 'day-green')}
+        ${kpi(T('Rotas finalizadas / previstas'), `${num(w.routesValidated)} <em>/</em> ${num(w.routesExpected)}`, T('__GIA0__ rotas sem validação observada', num(Math.max(0, w.routesExpected - w.routesValidated))))}
+        ${kpi(T('Volumosos identificados'), num(w.volumosos), '', 'day-yellow')}
+        ${kpi(T('LHs previstas no dia'), num(w.lhs.length), '')}
+      </div>
+      <div class="gia-rings">${ringHtml(recvPct, 'var(--primary)', T('Recebimento × previsto'), rv ? `${num(rv.value)} / ${num(w.expected)}` : T('Não apurado'))}${ringHtml(routesPct, 'var(--green-ok)', T('Progresso da expedição'), `${num(w.routesValidated)} / ${num(w.routesExpected)}`)}</div>
+      <div class="gia-actions"><button class="btn btn-secondary btn-sm" data-act="lhs" data-wave="${w.id}">${esc(T('Ver LHs e diferenças'))}</button>${admin}</div>
+      ${ui.open[w.id] ? lhTable(w) : ''}</article>`;
+  }
+
+  function lhTable(w) {
+    const hasBR = w.plannedReceived > 0;
+    const rows = w.lhs.map((lh) => `<tr><td><strong>${esc(lh.id)}</strong></td><td>${num(lh.expected)}</td><td class="day-blue">${hasBR ? num(lh.confirmedReceived) : T('Não apurado')}</td><td>${hasBR ? num(Math.max(0, lh.expected - lh.confirmedReceived)) : T('Não apurado')}</td><td class="day-yellow">${hasBR ? num(lh.wrongLhArrivals) : T('Não apurado')}</td></tr>`).join('');
+    return `<div class="day-table-scroll" style="margin-top:12px;"><table><thead><tr><th>${esc(T('LH prevista'))}</th><th>${esc(T('Previstos'))}</th><th>${esc(T('BRs recebidos'))}</th><th>${esc(T('Sem confirmação'))}</th><th>${esc(T('Em outra LH'))}</th></tr></thead><tbody>${rows || `<tr><td colspan="5">${esc(T('Este romaneio não tem LH identificada. Nenhum recebido foi distribuído proporcionalmente.'))}</td></tr>`}</tbody></table></div>`;
+  }
+
+  function waveCard(w, m) {
+    const badge = { live: ['badge-progress', T('AO VIVO')], done: ['badge-validated', T('CONCLUÍDA')], waiting: ['', T('SEM ROMANEIO')] }[w.state];
+    if (w.state === 'waiting') {
+      return `<article class="day-wave day-wave-placeholder state-waiting"><div class="day-wave-head"><h3>${w.id}</h3><span class="day-tag">${esc(badge[1])}</span></div><div class="day-wave-empty">${esc(T('Aguardando o romaneio desta onda.'))}<br>${esc(T('A previsão e as LHs aparecem quando o arquivo for carregado.'))}</div><button class="btn btn-secondary btn-sm" data-act="load" data-wave="${w.id}">${esc(T('Carregar __GIA3__', w.id))}</button></article>`;
+    }
+    const rv = m.recv[w.id];
+    const recvPct = rv && w.expected ? Math.min(100, rv.value / w.expected * 100) : null;
+    const close = isAdmin() ? (w.finalized ? `<button class="btn btn-secondary btn-sm" data-act="reopen" data-wave="${w.id}">${esc(T('Reabrir recebimento'))}</button>` : `<button class="btn btn-success btn-sm" data-act="finish" data-wave="${w.id}">${esc(T('Finalizar recebimento'))}</button>`) : '';
+    return `<article class="day-wave state-${w.state}"><div class="day-wave-head"><h3>${w.id}</h3><span class="badge ${badge[0]}">${esc(badge[1])}</span></div>
+      <div class="day-wave-stats"><div><small>${esc(T('Produção prevista'))}</small><strong>${num(w.expected)}</strong></div><div><small>${esc(T('Recebidos na onda'))}</small><strong class="${rv ? 'day-blue' : 'not-known'}">${rv ? num(rv.value) : esc(T('Não apurado'))}</strong></div>
+      <div><small>${esc(T('Pacotes em rotas validadas'))}</small><strong class="day-green">${releaseText(w)}</strong></div><div><small>${esc(T('Rotas finalizadas / totais'))}</small><strong>${num(w.routesValidated)} / ${num(w.routesExpected)}</strong></div></div>
+      <div class="day-wave-rule"><div class="day-wave-mini"><span>${esc(T('Volumosos identificados'))}</span><b>${num(w.volumosos)}</b></div><div class="day-wave-mini"><span>${esc(T('LHs previstas'))}</span><b>${num(w.lhs.length)}</b></div>
+      <div class="day-wave-progress"><i style="width:${recvPct === null ? 0 : recvPct}%"></i></div><div class="day-wave-mini"><span>${esc(T('Recebimento × previsto'))}</span><b>${pctText(recvPct)}</b></div></div>
+      <div class="day-wave-footer"><button class="btn btn-secondary btn-sm" data-act="lhs" data-wave="${w.id}">${esc(T('Ver LHs e diferenças'))}</button>${close}</div>
+      ${w.finalizedAt ? `<div class="day-footnote">${esc(T('Encerrado __GIA0__ · contagens preservadas', new Date(w.finalizedAt).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande' })))}</div>` : ''}${ui.open[w.id] ? lhTable(w) : ''}</article>`;
+  }
+
+  function totalPanel(m, hasLive) {
+    const d = m.base.daily, loaded = m.waves.filter((w) => w.loaded);
+    const pending = hasLive || m.waves.some((w) => !w.loaded);
+    const sum = (f) => loaded.reduce((s, w) => s + f(w), 0);
+    const unknown = loaded.reduce((s, w) => s + w.releaseUnknownRoutes, 0);
+    const release = sum((w) => w.releaseKnown);
+    const observed = d.receivedSource !== 'legacy' || d.receivedObserved > 0 ? d.receivedObserved : null;
+    return `<section class="day-panel ${hasLive ? '' : 'gia-total-order-first'}" style="margin-bottom:20px;"><div class="gia-live-title"><h2 style="color:var(--text-main);font-size:18px;">${esc(T('Resultado do dia — todas as ondas'))}</h2><span class="badge ${pending ? 'badge-progress' : 'badge-not-val'}">${esc(pending ? T('PARCIAL') : T('FINAL'))}</span></div>
+      <div class="gia-kpis">
+        ${kpi(T('Produção prevista'), num(d.expected), `${loaded.map((w) => w.id).join(' + ') || '—'}`)}
+        ${kpi(T('Recebido no dia (tarefas RT)'), observed === null ? '—' : num(observed), d.summaryTasks ? T('__GIA0__ tarefas RT', num(d.summaryTasks)) : '', 'day-blue')}
+        ${kpi(T('Pacotes em rotas validadas'), unknown ? (release ? `≥ ${num(release)}` : T('Não apurado')) : num(release), '', 'day-green')}
+        ${kpi(T('Rotas finalizadas / previstas'), `${num(d.routesValidated)} <em>/</em> ${num(d.routesExpected)}`, '')}
+        ${kpi(T('Volumosos identificados'), num(d.volumosos), '', 'day-yellow')}
+        ${kpi(T('LHs previstas no dia'), num(new Set(m.waves.flatMap((w) => w.lhs.map((l) => compact(l.id)))).size), '')}
+      </div></section>`;
+  }
+
+  function buildOverview(m) {
+    const live = m.waves.filter((w) => w.state === 'live');
+    const loaded = m.waves.filter((w) => w.loaded);
+    const doneAny = m.waves.some((w) => w.state === 'done');
+    const nextWave = m.waves.find((w) => !w.loaded);
+    let liveHtml;
+    if (live.length) liveHtml = `<div class="gia-live-grid ${live.length > 1 ? 'multi' : ''}">${live.map((w) => liveBlock(w, m)).join('')}</div>`;
+    else if (!loaded.length) {
+      const observed = m.base.daily.receivedObserved;
+      const has = (m.base.daily.receivedSource !== 'legacy' || observed > 0) && observed !== null;
+      liveHtml = `<div class="gia-live-grid"><article class="day-panel gia-live-block"><div class="gia-live-title"><h2>${esc(T('Ao vivo — sem romaneio'))}</h2>${has ? `<span class="badge badge-progress">${esc(T('AO VIVO'))}</span>` : ''}</div>${has ? `<div class="gia-kpis">${kpi(T('Recebido no dia (tarefas RT)'), num(observed), T('__GIA0__ tarefas RT', num(m.base.daily.summaryTasks || 0)), 'day-blue')}</div><p class="gia-note">${esc(T('Há recebimento em andamento, mas nenhum romaneio foi carregado. Carregue o romaneio da onda para ver previsto, rotas e LHs.'))}</p>` : `<p class="gia-note">${esc(T('Aguardando recebimento e romaneio'))}</p>`}<div class="gia-actions"><button class="btn btn-primary btn-sm" data-act="loadAny">${esc(T('Carregar romaneio'))}</button></div></article></div>`;
+    } else if (doneAny && nextWave) {
+      liveHtml = `<div class="gia-live-grid"><article class="day-panel gia-live-block"><div class="gia-live-title"><h2>${esc(T('Próxima onda'))}: ${nextWave.id}</h2></div><p class="gia-note">${esc(T('Aguardando o romaneio desta onda.'))} ${esc(T('A previsão e as LHs aparecem quando o arquivo for carregado.'))}</p><div class="gia-actions"><button class="btn btn-primary btn-sm" data-act="load" data-wave="${nextWave.id}">${esc(T('Carregar __GIA3__', nextWave.id))}</button></div></article></div>`;
+    } else liveHtml = `<p class="gia-note" style="margin-bottom:18px;">${esc(T('Todas as ondas carregadas estão concluídas.'))}</p>`;
+    return `<div class="day-section-heading"><div><h2>${esc(T('Ao vivo agora'))}</h2><p>${esc(T('Cada onda mostra só os seus próprios dados. A onda concluída desce para os cartões e a próxima assume o topo.'))}</p></div><button class="btn btn-secondary btn-sm" data-act="loadAny">${esc(T('Carregar romaneio'))}</button></div>
+      ${liveHtml}
+      ${totalPanel(m, live.length > 0)}
+      <div class="day-section-heading"><div><h2>${esc(T('Resultado por onda'))}</h2><p>${esc(T('Cada cartão guarda o resultado da sua onda. Dados nunca se misturam entre ondas.'))}</p></div></div>
+      <div class="day-wave-grid">${m.waves.map((w) => waveCard(w, m)).join('')}</div>`;
+  }
+
+  function ensureOverviewRoot() {
+    const view = document.getElementById('view-dashboard');
+    if (!view) return null;
+    let root = document.getElementById('gia-ov-root');
+    if (root) return root;
+    const kids = [...view.children];
+    kids.forEach((el) => {
+      if (el.classList.contains('day-kpis') || el.classList.contains('day-chart-grid') || el.id === 'shift-cards' || el.id === 'shift-detail') el.style.display = 'none';
+      if (el.classList.contains('day-section-heading') && el.nextElementSibling?.id === 'shift-cards') el.style.display = 'none';
+    });
+    root = document.createElement('div');
+    root.id = 'gia-ov-root';
+    root.setAttribute('data-gia-no-translate', '');
+    const heading = view.querySelector('.day-heading');
+    (heading ? heading.after.bind(heading) : view.prepend.bind(view))(root);
+    root.addEventListener('click', (event) => {
+      const b = event.target.closest('[data-act]');
+      if (!b) return;
+      const id = b.dataset.wave;
+      if (b.dataset.act === 'load') giaSelectImportWave(id);
+      else if (b.dataset.act === 'loadAny') irParaRomaneio();
+      else if (b.dataset.act === 'lhs') { ui.open[id] = !ui.open[id]; ovRender(true); }
+      else if (b.dataset.act === 'finish') finalizeShift(id);
+      else if (b.dataset.act === 'reopen') giaReopenWave(id);
+    });
+    return root;
+  }
+  function ovRender(force) {
+    if (typeof giaCurrentDayModel !== 'function') return;
+    const root = ensureOverviewRoot();
+    if (!root) return;
+    let html;
+    try { html = buildOverview(overviewModel()); } catch (error) { html = `<p class="gia-note gia-warn">${esc(error.message)}</p>`; }
+    if (force || root.__html !== html) { root.innerHTML = html; root.__html = html; }
+  }
+
+  /* ================= RECEBIMENTO (META E RITMO) ================= */
+  function hourRange(model, upToNow) {
+    const active = model.team.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
+    if (!active.length) return [];
+    const from = Math.min(...active), to = upToNow ? Math.max(Math.max(...active), cgNow().hour) : Math.max(...active);
+    return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  }
+  function matrixHtml(model, hours) {
+    if (!model.operators.length) return `<div style="color:var(--text-muted);">${esc(T('Sem leituras ainda.'))}</div>`;
+    const head = hours.map((h) => `<th style="text-align:right;">${hh(h)}</th>`).join('');
+    const rows = model.operators.map((o, i) => `<tr><td>${i + 1}</td><td><strong>${esc(o.name)}</strong><br><small style="color:var(--text-muted);">${esc(o.ops)}</small></td>${hours.map((h) => `<td style="text-align:right;${o.h[h] >= 1000 ? 'color:var(--green-ok);font-weight:700;' : o.h[h] ? '' : 'color:var(--text-muted);'}">${o.h[h] ? num(o.h[h]) : '–'}</td>`).join('')}${model.pre ? `<td style="text-align:right;color:var(--text-muted);">${o.pre ? num(o.pre) : '–'}</td>` : ''}<td style="text-align:right;"><strong>${num(o.total)}</strong></td></tr>`).join('');
+    const foot = `<tr><td></td><td><strong>${esc(T('Time'))}</strong></td>${hours.map((h) => `<td style="text-align:right;"><strong>${model.team[h] ? num(model.team[h]) : '–'}</strong></td>`).join('')}${model.pre ? `<td style="text-align:right;"><strong>${num(model.pre)}</strong></td>` : ''}<td style="text-align:right;"><strong>${num(model.total)}</strong></td></tr>`;
+    return `<div class="day-table-scroll"><table><thead><tr><th>#</th><th>${esc(T('Operador'))}</th>${head}${model.pre ? `<th style="text-align:right;">${esc(T('Antes do monitor'))}</th>` : ''}<th style="text-align:right;">${esc(T('Total'))}</th></tr></thead><tbody>${rows}${foot}</tbody></table></div>`;
+  }
+  function teamHtml(model, hours, attr) {
+    if (!hours.length) return `<div style="color:var(--text-muted);">${esc(T('Sem leituras ainda.'))}</div>`;
+    const cols = attr ? [...SHIFTS.filter((id) => attr.by[id].total > 0).map((id) => ({ id, h: attr.by[id].h, label: id })), ...(attr.none.total > 0 && SHIFTS.some((id) => attr.by[id].total > 0) ? [{ id: 'none', h: attr.none.h, label: T('Sem onda') }] : [])] : [];
+    const max = Math.max(...hours.map((h) => model.team[h]), 1);
+    let acc = 0;
+    const rows = hours.map((h) => {
+      acc += model.team[h];
+      const active = model.operators.filter((o) => o.h[h] > 0).length;
+      return `<tr><td><strong>${hh(h)} → ${hh((h + 1) % 24)}</strong></td>${cols.map((c) => `<td style="text-align:right;">${c.h[h] ? num(c.h[h]) : '–'}</td>`).join('')}<td style="text-align:right;"><strong>${num(model.team[h])}</strong></td><td style="text-align:right;">${active}</td><td style="text-align:right;color:var(--text-muted);">${num(acc + model.pre)}</td><td style="width:30%;"><div style="height:10px;border-radius:6px;background:var(--bg-input);overflow:hidden;"><div style="height:100%;width:${(model.team[h] / max * 100).toFixed(1)}%;background:linear-gradient(90deg,var(--primary),var(--green-ok));"></div></div></td></tr>`;
+    }).join('');
+    return `<div class="day-table-scroll"><table><thead><tr><th>${esc(T('Hora'))}</th>${cols.map((c) => `<th style="text-align:right;">${esc(c.label)}</th>`).join('')}<th style="text-align:right;">${esc(cols.length ? T('Total') : T('Produzido'))}</th><th style="text-align:right;">${esc(T('Operadores'))}</th><th style="text-align:right;">${esc(T('Acumulado'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
+  function recWaveCard(w, m) {
+    const title = esc(T('Onda __GIA0__', w.id));
+    if (w.state === 'waiting') return `<article class="kpi-card"><div class="label">${title}</div><div class="val" style="font-size:16px;color:var(--text-muted);">${esc(T('Aguardando romaneio desta onda'))}</div></article>`;
+    const rv = m.recv[w.id], goal = w.expected;
+    const done = rv ? rv.value : null;
+    const pct = done !== null && goal ? Math.min(100, done / goal * 100) : 0;
+    const left = done !== null ? Math.max(0, goal - done) : null;
+    const rate = m.rate[w.id];
+    const eta = left === 0 ? T('Meta concluída!') : rate ? T('Previsão: ~__GIA0__h no ritmo atual', (left / rate).toFixed(1)) : '';
+    const badge = w.state === 'live' ? `<span class="badge badge-progress">${esc(T('AO VIVO'))}</span>` : `<span class="badge badge-validated">${esc(T('CONCLUÍDA'))}</span>`;
+    return `<article class="kpi-card"><div class="panel-title" style="margin-bottom:6px;"><span class="label" style="font-size:13px;">${title}</span>${badge}</div>
+      <div class="val">${done === null ? esc(T('Não apurado')) : num(done)} <span style="font-size:15px;color:var(--text-muted);">/ ${num(goal)}</span></div>
+      <div class="progress-wrap"><div class="progress-bar" style="width:${pct.toFixed(1)}%;"></div></div>
+      <div class="hint">${esc(T('Meta (previsto)'))}: ${num(goal)} · ${left === null ? '—' : esc(T('Faltam __GIA0__ (__GIA1__%)', num(left), (goal ? 100 - pct : 0).toFixed(1)))}</div>
+      <div class="hint">${esc(T('Ritmo da onda'))}: <strong style="color:var(--green-ok);">${rate !== undefined ? num(rate) : '—'} /h</strong>${eta ? ` · ${esc(eta)}` : ''}</div>
+      <div class="hint">${esc(recvHint(w, m))}</div></article>`;
+  }
+
+  function ensureRecebimentoRoots() {
+    const view = document.getElementById('view-recebimento');
+    if (!view) return null;
+    if (!document.getElementById('gia-rec-waves')) {
+      const waves = document.createElement('div');
+      waves.id = 'gia-rec-waves';
+      waves.className = 'panel-box';
+      waves.setAttribute('data-gia-no-translate', '');
+      view.prepend(waves);
+      const root = document.createElement('div');
+      root.id = 'gia-hourly-root';
+      root.setAttribute('data-gia-no-translate', '');
+      root.innerHTML = `<div class="panel-box"><div class="panel-title"><span id="gia-team-title"></span><span id="gia-hourly-note" style="font-size:12px;color:var(--text-muted);"></span></div><div id="gia-team-hour"></div></div>
+        <div class="panel-box"><div class="panel-title"><span id="gia-op-title"></span><button class="btn btn-secondary btn-sm" id="gia-export-today"></button></div><div id="gia-op-hour"></div></div>`;
+      view.appendChild(root);
+      root.querySelector('#gia-export-today').addEventListener('click', () => { const hm = hourlyModel(); if (hm) exportModel(hm, hm.day); });
+    }
+    return view;
+  }
+
+  function recebimentoRender() {
+    if (!ensureRecebimentoRoots()) return;
+    const m = overviewModel();
+    const box = document.getElementById('gia-rec-waves');
+    box.innerHTML = `<div class="panel-title"><span>${esc(T('Recebimento por onda'))}</span><span class="gia-note">${esc(T('Meta da onda = previsto do romaneio. O ranking abaixo reúne todas as ondas.'))}</span></div><div class="gia-wave-rec-grid">${m.waves.map((w) => recWaveCard(w, m)).join('')}</div>`;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('gia-team-title', T('Produção do time por hora'));
+    set('gia-op-title', T('Ranking e produção por hora — operador'));
+    set('gia-export-today', T('Exportar Excel'));
+    const model = m.hm;
+    if (!model || !model.operators.length) return;
+    const goal = Math.max(1, Number(db.config.dailyGoal || 29000));
+    const { hour, minute } = cgNow();
+    const rate = (o) => (minute >= 10 ? Math.round((o.h[hour] || 0) * 60 / minute) : o.h[(hour + 23) % 24] || 0);
+    const done = model.total, left = Math.max(0, goal - done), pct = Math.min(100, done / goal * 100);
+    const fmtPct = (v) => v.toFixed(2).replace('.', ',');
+    const totalRate = model.operators.reduce((s, o) => s + rate(o), 0);
+    // elementos originais da tela (o texto em português é traduzido pelo runtime de idiomas, como antes)
+    set('recFraction', `${num(done)} / ${num(goal)}`);
+    const bar = document.getElementById('recProgressBar'); if (bar) bar.style.width = `${pct.toFixed(2)}%`;
+    set('recPctText', `${fmtPct(pct)}% concluído`); set('recRemainingText', `Faltam ${num(left)} (${fmtPct(100 - pct)}%)`);
+    set('kpiGoal', num(goal)); set('kpiDone', num(done)); set('kpiDonePct', `${fmtPct(pct)}% concluído`); set('kpiLeft', num(left)); set('kpiLeftPct', `${fmtPct(100 - pct)}% restante`);
+    set('kpiTotalRate', `${num(totalRate)} /h`);
+    set('kpiEta', left === 0 ? 'Meta concluída!' : totalRate ? `Previsão: ~${(left / totalRate).toFixed(1)}h no ritmo atual` : 'Aguardando ritmo...');
+    const body = document.getElementById('recOperatorsBody');
+    if (body) body.innerHTML = model.operators.map((o, i) => {
+      const r = rate(o);
+      let badge = '<span class="badge badge-bad">Abaixo (&lt; 1.000/h)</span>';
+      if (r >= 1000 && r <= 1500) badge = '<span class="badge badge-not-val">Na Meta (1.000–1.500/h)</span>';
+      else if (r > 1500) badge = '<span class="badge badge-not-val">Acima (&gt; 1.500/h)</span>';
+      else if (r >= 750) badge = '<span class="badge badge-progress">Atenção (750–999/h)</span>';
+      return `<tr><td><strong>${i + 1}º ${esc(o.ops)} - ${esc(o.name)}</strong></td><td>${(o.h[hour] || 0) > 0 ? 'Bipando' : 'Parado'}</td><td><strong>${num(o.total)}</strong></td><td><strong>${num(r)} /h</strong></td><td>${badge}</td></tr>`;
+    }).join('');
+    const hours = hourRange(model, true);
+    document.getElementById('gia-team-hour').innerHTML = teamHtml(model, hours, m.attr);
+    document.getElementById('gia-op-hour').innerHTML = matrixHtml(model, hours);
+    const started = model.startedAt ? new Date(model.startedAt).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '';
+    set('gia-hourly-note', started ? T('__GIA0__ tarefas RT · monitor ligado desde __GIA1__ · cada RT conta uma vez', num(model.rtCount), started) : T('__GIA0__ tarefas RT · cada RT conta uma vez', num(model.rtCount)));
+  }
+
+  /* ================= HISTÓRICO POR DATA ================= */
+  function ensureHistoryView() {
+    if (document.getElementById('view-historico')) return;
+    const host = document.querySelector('.content-scroll');
+    if (!host) return;
+    const sec = document.createElement('section');
+    sec.id = 'view-historico';
+    sec.className = 'view-section';
+    sec.setAttribute('data-gia-no-translate', '');
+    sec.innerHTML = `<div class="panel-box"><div class="panel-title"><span id="gia-hist-title"></span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input type="date" id="gia-hist-date" class="form-control" style="width:170px;"><button class="btn btn-secondary btn-sm" id="gia-hist-today"></button><button class="btn btn-primary btn-sm" id="gia-hist-export"></button></div></div>
+      <div id="gia-hist-days" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;"></div><div id="gia-hist-info" style="font-size:12.5px;color:var(--text-muted);"></div></div>
+      <div class="kpi-grid" id="gia-hist-kpis"></div>
+      <div class="panel-box"><div class="panel-title"><span id="gia-hist-team-title"></span></div><div id="gia-hist-team"></div></div>
+      <div class="panel-box"><div class="panel-title"><span id="gia-hist-ops-title"></span></div><div id="gia-hist-ops"></div></div>`;
+    host.appendChild(sec);
+    const date = sec.querySelector('#gia-hist-date');
+    date.value = giaDayKey();
+    date.addEventListener('change', histRender);
+    sec.querySelector('#gia-hist-today').addEventListener('click', () => { date.value = giaDayKey(); histRender(); });
+    sec.querySelector('#gia-hist-export').addEventListener('click', () => { if (central.histModel) exportModel(central.histModel, date.value); });
+  }
+  function ensureHistoryNav() {
+    if (!isAdmin()) return;
+    let btn = document.getElementById('gia-nav-hist');
+    if (!btn) {
+      const anchor = document.querySelector('.nav-item[onclick*="view-romaneio"]');
+      if (!anchor) return;
+      btn = document.createElement('button');
+      btn.className = 'nav-item'; btn.id = 'gia-nav-hist';
+      btn.setAttribute('data-gia-no-translate', '');
+      btn.addEventListener('click', () => openView('view-historico', T('Dados / Histórico por data'), btn));
+      anchor.parentElement.appendChild(btn);
+    }
+    const label = T('Histórico por data');
+    if (btn.textContent !== label) btn.textContent = label;
+  }
+  async function loadHistoryDays() {
+    if (!hasSession()) return;
+    try {
+      const token = await firebase.auth().currentUser.getIdToken();
+      const response = await fetch(`${GIA_FIREBASE_CONFIG.databaseURL}/giaLive/history.json?shallow=true&auth=${encodeURIComponent(token)}`);
+      if (response.ok) central.historyDays = Object.keys((await response.json()) || {}).sort().reverse();
+    } catch (_) {}
+  }
+  async function histRender() {
+    ensureHistoryView();
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('gia-hist-title', T('Histórico de produção por data')); set('gia-hist-today', T('Hoje')); set('gia-hist-export', T('Exportar Excel'));
+    set('gia-hist-team-title', T('Produção do time por hora')); set('gia-hist-ops-title', T('Ranking e produção por hora — operador'));
+    const date = document.getElementById('gia-hist-date')?.value || giaDayKey();
+    const today = giaDayKey();
+    const info = document.getElementById('gia-hist-info');
+    let model = null;
+    if (date === today) { model = hourlyModel(); info.textContent = model ? T('Hoje (ao vivo).') : T('Hoje: ainda sem leituras.'); }
+    else if (hasSession()) {
+      info.textContent = T('A carregar…');
+      try {
+        const snap = await ref(`history/${date}`).once('value');
+        if (snap.exists()) { model = archiveToModel(snap.val()); info.textContent = T('Dia fechado em __GIA0__.', new Date(model.closedAt).toLocaleString(locale(), { timeZone: 'America/Campo_Grande' })); }
+        else info.textContent = T('Não há registo guardado para esta data.');
+      } catch (error) { info.textContent = T('Erro ao carregar: __GIA0__', error.message); }
+    }
+    central.histModel = model;
+    const chips = document.getElementById('gia-hist-days');
+    chips.innerHTML = central.historyDays.slice(0, 30).map((d) => `<button class="btn btn-secondary btn-sm" data-d="${d}" style="${d === date ? 'border-color:var(--primary);color:var(--primary);' : ''}">${d.split('-').reverse().join('/')}</button>`).join('');
+    chips.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { document.getElementById('gia-hist-date').value = b.dataset.d; histRender(); }));
+    const kpis = document.getElementById('gia-hist-kpis');
+    if (!model) { kpis.innerHTML = ''; document.getElementById('gia-hist-team').innerHTML = ''; document.getElementById('gia-hist-ops').innerHTML = ''; return; }
+    const hours = hourRange(model, date === today);
+    const peak = hours.reduce((b, h) => (model.team[h] > (b ? model.team[b.h] : -1) ? { h } : b), null);
+    const card = (label, val, hint) => `<div class="kpi-card"><div class="label">${esc(label)}</div><div class="val">${val}</div><div class="hint">${esc(hint)}</div></div>`;
+    kpis.innerHTML = card(T('Total recebido'), num(model.total), T('__GIA0__ tarefas RT', num(model.rtCount))) + card(T('Pico de produção'), peak ? num(model.team[peak.h]) : '—', peak ? `${hh(peak.h)} → ${hh((peak.h + 1) % 24)}` : '') +
+      card(T('Operadores'), num(model.operators.length), model.operators[0] ? T('1º __GIA0__ (__GIA1__)', model.operators[0].name, num(model.operators[0].total)) : '') + card(T('Média por hora'), hours.length ? num(Math.round((model.total - model.pre) / hours.length)) : '—', T('__GIA0__ h com produção', num(hours.length)));
+    document.getElementById('gia-hist-team').innerHTML = teamHtml(model, hours, null);
+    document.getElementById('gia-hist-ops').innerHTML = matrixHtml(model, hours);
+  }
+  function exportModel(model, label) {
+    if (!global.XLSX) { alert(T('Biblioteca de Excel não carregada.')); return; }
+    const hours = Array.from({ length: 24 }, (_, i) => i).filter((h) => model.team[h] > 0);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ [T('Data')]: label, [T('Total recebido')]: model.total, 'RT': model.rtCount, [T('Antes do monitor')]: model.pre, [T('Operadores')]: model.operators.length }]), T('Resumo'));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hours.map((h) => ({ [T('Hora')]: `${hh(h)}-${hh((h + 1) % 24)}`, [T('Produzido')]: model.team[h], [T('Operadores')]: model.operators.filter((o) => o.h[h] > 0).length }))), T('Produção do time por hora').slice(0, 31));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(model.operators.map((o, i) => { const row = { [T('Posição')]: i + 1, OPS: o.ops, [T('Nome')]: o.name, [T('Total')]: o.total }; hours.forEach((h) => { row[hh(h)] = o.h[h] || 0; }); return row; })), T('Ranking e produção por hora — operador').slice(0, 31));
+    XLSX.writeFile(wb, `Gia_Producao_${label}.xlsx`);
+  }
+
+  /* ================= LIGAÇÃO AO FIREBASE ================= */
+  function scheduleRender() {
+    if (renderTimer) return;
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      const v = activeView();
+      if (v === 'view-recebimento') recebimentoRender();
+      if (v === 'view-dashboard') ovRender();
+      if (v === 'view-historico') histRender();
+    }, 350);
+  }
+  function bindDay() {
+    if (!hasSession()) return;
+    const day = giaDayKey();
+    const key = `${day}|${isAdmin()}`;
+    if (bound.key === key) return;
+    bound.refs.forEach(([r, l]) => r.off('value', l)); bound.refs = [];
+    bound.key = key;
+    const listen = (path, fn) => { const r = ref(path); const l = (snap) => fn(snap); r.on('value', l, () => {}); bound.refs.push([r, l]); };
+    listen(`hourly/${day}`, (s) => { central.hourly = s.val() || {}; scheduleRender(); });
+    listen(`liveActive/${day}`, (s) => { central.liveActive = s.val() || {}; applyLive(); });
+    listen(`liveAll/${day}`, (s) => { central.liveAll = s.val() || {}; applyLive(); });
+    if (isAdmin()) SHIFTS.forEach((shift) => listen(`romaneio/${day}/${shift}/meta`, (s) => onMeta(shift, s)));
+    loadHistoryDays();
+  }
+  global.addEventListener('message', (event) => {
+    if (event.source !== global || event.data?.source !== 'GIA_EXTENSION') return;
+    if (event.data.type === 'AUDIT_METRICS') localAuditAt = Date.now();
+    if (event.data.type === 'RECEIVE_DAY_STATE' && event.data.payload?.hourly) { central.hourlyLocal = event.data.payload.hourly; scheduleRender(); }
+  });
+
+  /* ---- ganchos nas funções existentes (o código original não é alterado) ---- */
+  const originalParse = global.parseRowsToDB;
+  if (typeof originalParse === 'function') {
+    global.parseRowsToDB = async function giaParseAndShare(rows, shift) {
+      const result = await originalParse.apply(this, arguments);
+      publishRomaneio(shift || 'AM1');
+      return result;
+    };
+  }
+  const originalReceb = global.renderRecebimento;
+  if (typeof originalReceb === 'function') {
+    global.renderRecebimento = function giaRenderRecebimento() { originalReceb.apply(this, arguments); recebimentoRender(); };
+  }
+  const originalShift = global.renderShiftOverview;
+  if (typeof originalShift === 'function') {
+    global.renderShiftOverview = function giaRenderShiftOverview() { try { originalShift.apply(this, arguments); } finally { ovRender(); } };
+  }
+  const originalAll = global.renderAll;
+  if (typeof originalAll === 'function') {
+    global.renderAll = function giaRenderAll() { originalAll.apply(this, arguments); const v = activeView(); if (v === 'view-dashboard') ovRender(); if (v === 'view-recebimento') recebimentoRender(); };
+  }
+  const originalOpen = global.openView;
+  if (typeof originalOpen === 'function') {
+    global.openView = function giaOpenView(viewId) {
+      originalOpen.apply(this, arguments);
+      if (viewId === 'view-dashboard') ovRender(true);
+      if (viewId === 'view-recebimento') recebimentoRender();
+      if (viewId === 'view-historico') { histRender(); loadHistoryDays().then(histRender); }
+    };
+  }
+  if (global.GIA_I18N?.hook) global.GIA_I18N.hook((event) => {
+    if (event.reason !== 'language') return;
+    ensureHistoryNav(); ovRender(true); recebimentoRender(); if (activeView() === 'view-historico') histRender();
+  });
+
+  function addSyncButton() {
+    const btn = document.getElementById('gia-import-button');
+    if (!btn || !isAdmin()) return;
+    let b = document.getElementById('gia-sync-romaneio');
+    if (!b) {
+      b = document.createElement('button');
+      b.id = 'gia-sync-romaneio'; b.className = 'btn btn-secondary';
+      b.setAttribute('data-gia-no-translate', '');
+      b.addEventListener('click', async () => { for (const shift of SHIFTS) if (db.turnos?.[shift]?.pacotes?.length) await publishRomaneio(shift); });
+      btn.parentElement.appendChild(b);
+    }
+    const label = T('Enviar romaneio para todos');
+    if (b.textContent !== label) b.textContent = label;
+  }
+
+  setInterval(() => {
+    bindDay(); ensureHistoryNav(); addSyncButton();
+    if (activeView() === 'view-dashboard') ovRender();          // ritmo/hora e frescor mudam com o tempo
+    if (activeView() === 'view-recebimento') recebimentoRender();
+  }, 1500);
+  global.GIA_CENTRAL = { hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender };
+})(window);
