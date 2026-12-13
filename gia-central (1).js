@@ -320,15 +320,22 @@
     const hoursOf = (h) => (Array.isArray(h) ? Object.fromEntries(h.map((v, i) => [i, v]).filter((e) => e[1])) : (h || {}));
     sources.forEach((src) => Object.entries(src.rt || {}).forEach(([id, rec]) => {
       const idm = /^RT(\d{8})/.exec(id); if (idm && idm[1] < dayCompact) return;
-      const cur = best.get(id) || { ...rec, t: 0, h: {}, b: 0 };
-      cur.t = Math.max(cur.t, Number(rec.t || 0));
+      const cur = best.get(id) || { ...rec, t: 0, h: {}, b: 0, at: '' };
+      // O valor atual do RT é o do PC que leu mais recentemente (o SPX pode diminuir um RT quando itens migram para outro).
+      const at = String(src.capturedAt || '');
+      if (at >= cur.at) { cur.t = Number(rec.t || 0); cur.at = at; }
       if (rec.o && rec.o !== 'sem-operador') { cur.o = rec.o; cur.n = rec.n || cur.n; }
       Object.entries(hoursOf(rec.h)).forEach(([k, v]) => { if (k !== 'pre') cur.h[k] = Math.max(cur.h[k] || 0, Number(v || 0)); });
       cur.b = Math.max(cur.b || 0, Number(rec.b || 0));
       best.set(id, cur);
     }));
     best.forEach((rec) => {
-      const measured = Object.values(rec.h).reduce((s, v) => s + v, 0);
+      let measured = Object.values(rec.h).reduce((s, v) => s + v, 0);
+      if (measured > rec.t) {                                  // horas medidas não podem passar do total atual do RT
+        let excess = measured - rec.t;
+        Object.keys(rec.h).sort((a, b) => Number(b) - Number(a)).forEach((k) => { if (excess <= 0) return; const cut = Math.min(rec.h[k], excess); rec.h[k] -= cut; excess -= cut; });
+        measured = rec.t;
+      }
       const pre = Math.max(0, rec.t - measured);
       if (pre > 0) rec.h.pre = pre;
     });
