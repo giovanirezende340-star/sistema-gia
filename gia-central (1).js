@@ -312,9 +312,26 @@
     const sources = Object.values(central.hourly).filter((s) => s && s.day === day);
     if (central.hourlyLocal?.day === day) sources.push(central.hourlyLocal);
     if (!sources.length) return null;
+    // Cada RT pode ter sido visto por mais de um PC. O total do RT é o MAIOR valor visto; a produção de cada hora é a MAIOR
+    // medida por qualquer PC naquela hora (um PC que começou a monitorar depois não apaga o que os outros mediram).
+    // O que sobra (total - horas) fica em "antes do monitor".
+    const dayCompact = day.replace(/-/g, '');
     const best = new Map();
-    const score = (rec) => rec.t * 1e7 + Object.entries(rec.h || {}).reduce((s, [k, v]) => s + (k === 'pre' ? 0 : v), 0);
-    sources.forEach((src) => Object.entries(src.rt || {}).forEach(([id, rec]) => { const cur = best.get(id); if (!cur || score(rec) > score(cur)) best.set(id, rec); }));
+    const hoursOf = (h) => (Array.isArray(h) ? Object.fromEntries(h.map((v, i) => [i, v]).filter((e) => e[1])) : (h || {}));
+    sources.forEach((src) => Object.entries(src.rt || {}).forEach(([id, rec]) => {
+      const idm = /^RT(\d{8})/.exec(id); if (idm && idm[1] < dayCompact) return;
+      const cur = best.get(id) || { ...rec, t: 0, h: {}, b: 0 };
+      cur.t = Math.max(cur.t, Number(rec.t || 0));
+      if (rec.o && rec.o !== 'sem-operador') { cur.o = rec.o; cur.n = rec.n || cur.n; }
+      Object.entries(hoursOf(rec.h)).forEach(([k, v]) => { if (k !== 'pre') cur.h[k] = Math.max(cur.h[k] || 0, Number(v || 0)); });
+      cur.b = Math.max(cur.b || 0, Number(rec.b || 0));
+      best.set(id, cur);
+    }));
+    best.forEach((rec) => {
+      const measured = Object.values(rec.h).reduce((s, v) => s + v, 0);
+      const pre = Math.max(0, rec.t - measured);
+      if (pre > 0) rec.h.pre = pre;
+    });
     const ops = new Map(), team = Array(24).fill(0);
     let pre = 0, total = 0, estimated = 0;
     best.forEach((rec) => {
