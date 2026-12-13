@@ -75,6 +75,7 @@
     if (box && !box.dataset.gia) { box.dataset.gia = '1'; box.innerHTML = LOGO_SVG; box.style.padding = '0'; box.style.background = 'transparent'; box.style.border = '0'; box.style.boxShadow = 'none'; box.style.overflow = 'hidden'; }
     const sub = doc.querySelector('#login-screen .login-card .sub');
     if (sub && !sub.dataset.gia) { sub.dataset.gia = '1'; sub.textContent = 'Gestão Inteligente · Last Mile & First Mile'; }
+    if (sub && /[?&]curso=/.test(global.location.search) && !doc.getElementById('gia-curso-banner')) { const b = doc.createElement('div'); b.id = 'gia-curso-banner'; b.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,184,0,.15);border:1px solid rgba(255,184,0,.5);font-size:13px'; b.innerHTML = '🏆 <b>Curso G.ia</b> — entre com seu OPS e senha. Se ainda não tem acesso, use <b>Solicitar acesso</b> e aguarde a aprovação.'; sub.parentNode.insertBefore(b, sub.nextSibling); }
   }
 
   /* ---------------- hub e perfil ---------------- */
@@ -312,6 +313,7 @@
         injectCss(); injectViews(); injectMenu(); applyScope();
         st.hub = ''; st.consolidated = false;
         bindHubState();
+        if (/[?&]curso=/.test(global.location.search) && !isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); if (global.GIA_KB && global.GIA_KB._S) global.GIA_KB._S.tab = 'quiz'; return r; }
         if (isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); return r; }
         const btn = doc.querySelector('[data-fm-view="view-fm"]');
         global.openView('view-fm', 'FM / First Mile', btn);
