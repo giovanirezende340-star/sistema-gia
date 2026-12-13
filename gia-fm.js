@@ -152,7 +152,7 @@
     if (d && d.hubs) Object.values(d.hubs).forEach((h) => { if (!hubs.some((x) => x.key === h.key)) hubs.push(h); });
     modal(`<h3>Solicitar acesso</h3>
       <label>Nome completo</label><input id="fm-rq-nome" class="form-control">
-      <label>Cargo</label><select id="fm-rq-cargo" class="form-control"><option>Analista de FM</option><option>Analista de Inventário</option><option>Líder</option><option>Gestor</option></select>
+      <label>Cargo</label><select id="fm-rq-cargo" class="form-control"><option>Analista de FM</option><option>Analista de Inventário</option><option>Líder</option><option>Gestor</option><option>Auxiliar de Logística</option></select>
       <label>Hub / Local / Unidade</label>
       <select id="fm-rq-hubsel" class="form-control"><option value="">— escolher hub existente —</option>${hubs.map((h) => `<option value="${esc(h.name)}">${esc(h.name)}</option>`).join('')}<option value="__novo">Outro (informar novo)</option></select>
       <input id="fm-rq-hubnew" class="form-control" placeholder="Nome do novo hub" style="display:none;margin-top:6px">
@@ -287,6 +287,17 @@
     if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
     if (isCourse()) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
   }
+  /* adiciona o perfil "Auxiliar de Logística (somente curso)" em qualquer seletor de perfil do cadastro de usuários */
+  function addCourseRole() {
+    try {
+      if (!user() || String(user().role || '').toUpperCase() !== 'ADMIN') return;
+      doc.querySelectorAll('select').forEach((sel) => {
+        const vals = [...sel.options].map((o) => String(o.value || o.text).toUpperCase());
+        if (vals.includes('GESTOR') && vals.includes('ADMIN') && !vals.includes('OPERADOR_CURSO')) { const o = doc.createElement('option'); o.value = 'OPERADOR_CURSO'; o.textContent = 'Auxiliar de Logística (somente curso)'; sel.appendChild(o); }
+      });
+    } catch (_) {}
+  }
+  setInterval(addCourseRole, 1500);
   function hookOpenView() {
     const prev = global.openView;
     if (typeof prev !== 'function' || prev.__fm) return;
@@ -705,7 +716,7 @@
   function approveDialog(id) {
     const r = (st.requests || {})[id]; if (!r) return;
     modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
-      <label>Perfil</label><select id="fm-ap-role" class="form-control"><option value="ANALISTA">Analista / Operacional</option><option value="GESTOR">Gestor</option><option value="ADMIN">Administrador</option><option value="OPERADOR_CURSO">Operador (somente curso)</option></select>
+      <label>Perfil</label><select id="fm-ap-role" class="form-control"><option value="ANALISTA">Analista / Operacional</option><option value="GESTOR">Gestor</option><option value="ADMIN">Administrador</option><option value="OPERADOR_CURSO" ${/Auxiliar/i.test(r.cargo || '') ? 'selected' : ''}>Auxiliar de Logística (somente curso)</option></select>
       <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
       <label>Telas liberadas</label>${viewChecks(['view-fm'])}
       <div class="fm-row"><button class="btn btn-primary" id="fm-ap-ok">Aprovar e gerar senha</button><button class="btn btn-secondary" id="fm-ap-cancel">Cancelar</button></div><div id="fm-ap-msg" class="fm-msg"></div>`,
@@ -731,7 +742,7 @@
   function permDialog(rec) {
     if (!rec) return;
     modal(`<h3>Permissões de ${esc(rec.name)}</h3>
-      <label>Perfil</label><select id="fm-pm-role" class="form-control">${['ANALISTA', 'GESTOR', 'ADMIN', 'OPERADOR_CURSO'].map((r) => `<option ${rec.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+      <label>Perfil</label><select id="fm-pm-role" class="form-control">${['ANALISTA', 'GESTOR', 'ADMIN', 'OPERADOR_CURSO'].map((r) => `<option value="${r}" ${rec.role === r ? 'selected' : ''}>${r === 'OPERADOR_CURSO' ? 'Auxiliar de Logística (somente curso)' : r}</option>`).join('')}</select>
       <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
       <label>Telas liberadas</label>${viewChecks(rec.allowedViews)}
       <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div>`,
