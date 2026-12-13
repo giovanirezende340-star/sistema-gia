@@ -312,6 +312,10 @@
     const sources = Object.values(central.hourly).filter((s) => s && s.day === day);
     if (central.hourlyLocal?.day === day) sources.push(central.hourlyLocal);
     if (!sources.length) return null;
+    // Cada reinstalação da extensão cria um "aparelho" novo no Firebase. Só valem os que gravaram há pouco (até 10 min do mais recente);
+    // os parados (instalações antigas) são ignorados para não misturar nem duplicar.
+    const newestAt = sources.map((x) => Date.parse(x.capturedAt) || 0).reduce((a, b) => Math.max(a, b), 0);
+    for (let i = sources.length - 1; i >= 0; i--) { if (newestAt - (Date.parse(sources[i].capturedAt) || 0) > 10 * 60000) sources.splice(i, 1); }
     // Cada RT pode ter sido visto por mais de um PC. O total do RT é o MAIOR valor visto; a produção de cada hora é a MAIOR
     // medida por qualquer PC naquela hora (um PC que começou a monitorar depois não apaga o que os outros mediram).
     // O que sobra (total - horas) fica em "antes do monitor".
@@ -880,3 +884,6 @@
   }, 1500);
   global.GIA_CENTRAL = { hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender, normalizeAuditTaskId };
 })(window);
+
+/* Carrega o módulo FM (separado): se o arquivo não existir, o G.ia segue normal. */
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();

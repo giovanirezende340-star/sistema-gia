@@ -1,0 +1,747 @@
+/* G.ia — Módulo FM (First Mile), acesso por Hub, extensão e Reporte Diário.
+ * SOMA ao sistema existente: não remove nem reescreve nada. Carregado pelo gia-central.js (ou por <script src="gia-fm.js">).
+ * Só leitura do SPX. Dados do FM: romaneio das ondas (LH Trip) + bipagem de BR + dados ao vivo recebidos por postMessage/API. */
+(function (global) {
+  'use strict';
+  if (global.GIA_FM) return;
+  const doc = document;
+  const CFG_KEY = 'gia_fm_cfg_v1';
+  const WAVES = ['AM1', 'AM2', 'PM'];
+  const ALL_VIEWS = [
+    ['view-fm', 'FM (First Mile)'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
+    ['view-dashboard', 'Visão Geral do Dia'], ['view-rotas', 'Rotas & Gaiolas'], ['view-recebimento', 'Recebimento (Meta & Ritmo)'],
+    ['view-coleta', 'Coleta de Volumosos'], ['view-realocar', 'Realocar (Não Coube)'], ['view-salvamento', 'Salvamento / Etiqueta PDF'],
+    ['view-mapa', 'Mapa Estilo Circuit'], ['view-auditoria', 'Monitor VT e Mesas'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo'],
+    ['view-auditoria-operadores', 'Operadores & Histórico'], ['view-auditoria-alertas', 'Alertas de Tempo & Pacotes'],
+    ['view-salvamento-pacotes', 'Salvamento de Pacotes'], ['view-logs', 'Histórico & Rastreabilidade'], ['view-historico', 'Histórico por Data'],
+    ['view-romaneio', 'Importar / Exportar Dia'], ['view-config', 'Configurações (raio, capacidade)'], ['view-idioma', 'Idioma']
+  ];
+
+  /* ---------------- utilitários ---------------- */
+  const $ = (id) => doc.getElementById(id);
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v) => Number(v || 0).toLocaleString('pt-BR');
+  const noAccent = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const normHub = (s) => noAccent(s).trim().replace(/\s+/g, ' ');                       // nome padrão (sem acento, espaços colapsados)
+  const hubKey = (s) => normHub(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'hub';
+  const idKey = (s) => noAccent(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const compact = (s) => String(s || '').toUpperCase().replace(/\s/g, '');
+  const dayKey = () => { try { return typeof giaDayKey === 'function' ? giaDayKey() : new Date().toISOString().slice(0, 10); } catch (_) { return new Date().toISOString().slice(0, 10); } };
+  const nowIso = () => new Date().toISOString();
+  const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' }) : '—');
+  const fmtDur = (ms) => { if (!(ms >= 0)) return '—'; const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const safeLog = (a, b, c) => { try { if (typeof registrarLog === 'function') registrarLog(a, b || '-', c || '', true); } catch (_) {} };
+  const user = () => { try { return typeof currentUser !== 'undefined' ? currentUser : null; } catch (_) { return null; } };
+  const dbRef = () => { try { return typeof db !== 'undefined' ? db : null; } catch (_) { return null; } };
+
+  function loadCfg() { try { return JSON.parse(localStorage.getItem(CFG_KEY) || '{}'); } catch (_) { return {}; } }
+  function saveCfg(patch) { const c = { ...loadCfg(), ...patch }; try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (_) {} return c; }
+  const cfg = () => ({ limitMin: 90, targetMin: 60, syncSec: 0, apiUrl: '', apiHeaders: '', webhook: '', reportPhone: '', extVersion: '', extLink: '', extNotes: '', extUrls: '', ...loadCfg() });
+
+  async function sha256(text) {
+    const bytes = new TextEncoder().encode(text);
+    const buf = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  const randHex = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map((b) => b.toString(16).padStart(2, '0')).join(''); };
+  function tempPassword() {
+    const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const a = new Uint8Array(8); crypto.getRandomValues(a);
+    return [...a].map((b) => chars[b % chars.length]).join('');
+  }
+
+  /* ---------------- Firebase (mesmo projeto do G.ia; login anônimo) ---------------- */
+  let fbReady = null;
+  function fb() {
+    if (fbReady) return fbReady;
+    fbReady = (async () => {
+      if (!global.firebase) throw new Error('Firebase indisponível');
+      if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
+      if (!firebase.auth().currentUser) await firebase.auth().signInAnonymously();
+      return firebase.database();
+    })().catch((e) => { fbReady = null; throw e; });
+    return fbReady;
+  }
+  async function fbGet(path) { const d = await fb(); return (await d.ref(path).once('value')).val(); }
+  async function fbSet(path, value) { const d = await fb(); await d.ref(path).set(value); }
+  async function fbUpdate(path, value) { const d = await fb(); await d.ref(path).update(value); }
+  async function fbListen(path, cb) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val())); }
+
+  /* ---------------- hub e perfil ---------------- */
+  const isManager = () => { const u = user(); return !u || ['ADMIN', 'GESTOR'].includes(String(u.role || '').toUpperCase()); };
+  const defaultHub = () => { const d = dbRef(); return (d && d.config && d.config.hubName) || 'LM Hub_MS_Campo Grande'; };
+  const myHubName = () => { const u = user(); return (u && u.hubName) || defaultHub(); };
+  const myHubKey = () => hubKey(myHubName());
+  const st = { hub: '', consolidated: false, hubs: {}, requests: {}, fmState: { loads: {}, scans: {}, notes: '' }, live: { status: 'AGUARDANDO', lastSyncAt: '', error: '' }, ext: {}, timer: null, syncTimer: null, unsub: null, summaries: {} };
+  const activeHub = () => st.hub || myHubKey();
+  function allowedViews() {
+    const u = user();
+    const a = u && u.allowedViews;
+    if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
+    return Array.isArray(a) ? a : ['view-fm'];
+  }
+  const viewAllowed = (v) => { const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm'; };
+
+  /* ---------------- CSS ---------------- */
+  function injectCss() {
+    if ($('gia-fm-css')) return;
+    const s = doc.createElement('style'); s.id = 'gia-fm-css';
+    s.textContent = `
+    .fm-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
+    .fm-kpi{background:rgba(17,25,46,.9);border:1px solid var(--border);border-radius:14px;padding:14px}
+    .fm-kpi small{display:block;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+    .fm-kpi b{display:block;font-size:26px;margin:4px 0;color:#38bdf8}.fm-kpi.ok b{color:#10b981}.fm-kpi.warn b{color:#eab308}.fm-kpi.bad b{color:#ef4444}
+    .fm-kpi span{font-size:12px;color:var(--text-muted)}
+    .fm-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.fm-row .form-control{width:auto;min-width:150px}
+    .fm-chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--border)}
+    .fm-chip.on{background:rgba(16,185,129,.16);color:#10b981;border-color:rgba(16,185,129,.4)}.fm-chip.sync{background:rgba(56,189,248,.14);color:#38bdf8}
+    .fm-chip.wait{background:rgba(234,179,8,.14);color:#eab308}.fm-chip.err{background:rgba(239,68,68,.16);color:#ef4444}
+    .fm-st-AGUARDANDO{color:#94a3b8}.fm-st-EM_DESCARGA{color:#38bdf8}.fm-st-DIVERGENCIA{color:#ef4444}.fm-st-CONCLUIDO{color:#10b981}
+    .fm-late{color:#ef4444;font-weight:800;animation:fmblink 1s infinite}@keyframes fmblink{50%{opacity:.45}}
+    .fm-scan{font-size:22px;padding:14px;letter-spacing:.05em}.fm-msg{margin:6px 0;font-weight:700}
+    .fm-msg.ok{color:#10b981}.fm-msg.bad{color:#ef4444}.fm-msg.warn{color:#eab308}
+    .fm-modal{position:fixed;inset:0;background:rgba(2,6,23,.82);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px}
+    .fm-modal .box{background:#0f172a;border:1px solid var(--border);border-radius:16px;padding:22px;max-width:480px;width:100%;max-height:92vh;overflow:auto}
+    .fm-modal h3{margin:0 0 12px}.fm-modal label{display:block;font-size:12px;color:var(--text-muted);margin:10px 0 4px}
+    .fm-link{background:none;border:0;color:#38bdf8;cursor:pointer;text-decoration:underline;font-size:13px;margin-top:10px}
+    .fm-pre{white-space:pre-wrap;background:rgba(6,11,24,.78);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13px}
+    .fm-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+    .fm-scroll{overflow:auto;max-height:420px}`;
+    doc.head.appendChild(s);
+  }
+
+  /* ---------------- modal simples ---------------- */
+  function modal(html, onMount) {
+    const m = doc.createElement('div'); m.className = 'fm-modal'; m.innerHTML = `<div class="box">${html}</div>`;
+    doc.body.appendChild(m);
+    const close = () => m.remove();
+    if (onMount) onMount(m, close);
+    return { el: m, close };
+  }
+
+  /* ================= 1) SOLICITAR ACESSO (tela de login) ================= */
+  function webhookPost(payload) {
+    const url = cfg().webhook; if (!url) return Promise.resolve(false);
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), mode: 'no-cors' }).then(() => true).catch(() => false);
+  }
+  const waLink = (phone, text) => { const p = String(phone || '').replace(/\D/g, ''); const full = p.length <= 11 ? `55${p}` : p; return `https://wa.me/${full}?text=${encodeURIComponent(text)}`; };
+
+  async function registerHub(name) {
+    const clean = normHub(name), key = hubKey(clean);
+    const d = dbRef();
+    if (d) { d.hubs = d.hubs || {}; if (!d.hubs[key]) d.hubs[key] = { key, name: clean }; }
+    try { const cur = await fbGet(`giaAccess/hubs/${key}`); if (!cur) await fbSet(`giaAccess/hubs/${key}`, { key, name: clean, createdAt: nowIso() }); else return { key, name: cur.name || clean }; } catch (_) {}
+    return { key, name: clean };
+  }
+
+  function openRequestAccess() {
+    const hubs = Object.values(st.hubs || {}), d = dbRef();
+    if (d && d.hubs) Object.values(d.hubs).forEach((h) => { if (!hubs.some((x) => x.key === h.key)) hubs.push(h); });
+    modal(`<h3>Solicitar acesso</h3>
+      <label>Nome completo</label><input id="fm-rq-nome" class="form-control">
+      <label>Cargo</label><select id="fm-rq-cargo" class="form-control"><option>Analista de FM</option><option>Analista de Inventário</option><option>Líder</option><option>Gestor</option></select>
+      <label>Hub / Local / Unidade</label>
+      <select id="fm-rq-hubsel" class="form-control"><option value="">— escolher hub existente —</option>${hubs.map((h) => `<option value="${esc(h.name)}">${esc(h.name)}</option>`).join('')}<option value="__novo">Outro (informar novo)</option></select>
+      <input id="fm-rq-hubnew" class="form-control" placeholder="Nome do novo hub" style="display:none;margin-top:6px">
+      <label>WhatsApp (com DDD)</label><input id="fm-rq-wpp" class="form-control" placeholder="67999999999">
+      <label>Matrícula / OPS</label><input id="fm-rq-ops" class="form-control" placeholder="ops12345">
+      <div id="fm-rq-msg" class="fm-msg"></div>
+      <div class="fm-row"><button class="btn btn-primary" id="fm-rq-send">Enviar solicitação</button><button class="btn btn-secondary" id="fm-rq-cancel">Cancelar</button></div>`,
+    (m, close) => {
+      m.querySelector('#fm-rq-hubsel').onchange = (e) => { m.querySelector('#fm-rq-hubnew').style.display = e.target.value === '__novo' ? 'block' : 'none'; };
+      m.querySelector('#fm-rq-cancel').onclick = close;
+      m.querySelector('#fm-rq-send').onclick = async () => {
+        const g = (id) => m.querySelector(id).value.trim();
+        const sel = g('#fm-rq-hubsel'); const hubName = sel === '__novo' ? g('#fm-rq-hubnew') : sel;
+        const msg = m.querySelector('#fm-rq-msg');
+        const wpp = g('#fm-rq-wpp').replace(/\D/g, '');
+        if (!g('#fm-rq-nome') || !hubName || wpp.length < 10 || !g('#fm-rq-ops')) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha nome, hub, WhatsApp com DDD e matrícula.'; return; }
+        msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
+        const hub = await registerHub(hubName);
+        const id = `req_${Date.now()}_${randHex(3)}`;
+        const req = { id, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), status: 'PENDENTE', createdAt: nowIso() };
+        const d2 = dbRef(); if (d2) { d2.accessRequests = d2.accessRequests || []; d2.accessRequests.unshift(req); try { saveDB(false); } catch (_) {} }
+        let saved = true; try { await fbSet(`giaAccess/requests/${id}`, req); } catch (_) { saved = false; }
+        webhookPost({ type: 'ACCESS_REQUEST', ...req });
+        safeLog('ACCESS_REQUEST', req.ops, `Solicitação de acesso: ${req.nome} (${req.hubName})`);
+        const text = `Olá! Recebemos sua solicitação de acesso ao G.ia (${req.hubName}). Ela está em processo de liberação. Você receberá o login e a senha provisória por aqui.`;
+        m.querySelector('.box').innerHTML = `<h3>Solicitação ${saved ? 'enviada' : 'salva neste aparelho'}</h3><p>Status: <b>PENDENTE</b>. ${saved ? 'O administrador do hub vai liberar seu acesso.' : 'Sem conexão com o banco; reenvie quando houver internet.'}</p>
+          <div class="fm-row"><a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(wpp, text))}">Abrir WhatsApp</a><button class="btn btn-secondary" id="fm-rq-ok">Fechar</button></div>`;
+        m.querySelector('#fm-rq-ok').onclick = close;
+      };
+    });
+  }
+
+  function addLoginLink() {
+    const card = doc.querySelector('#login-screen .login-card');
+    if (!card || $('fm-login-req')) return;
+    const b = doc.createElement('button'); b.id = 'fm-login-req'; b.className = 'fm-link'; b.type = 'button'; b.textContent = 'Solicitar acesso';
+    b.onclick = openRequestAccess; card.appendChild(b);
+    fbListen('giaAccess/hubs', (v) => { st.hubs = v || {}; }).catch(() => {});
+  }
+
+  /* ================= 2) LOGIN NA NUVEM, SENHA PROVISÓRIA ================= */
+  function startSession(u) {
+    try { currentUser = u; } catch (_) {}
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}
+    safeLog('LOGIN', '-', `Acesso ao painel G.ia (${u.role} · ${u.hubName || ''})`);
+    iniciarApp();
+  }
+  function askNewPassword(record, done) {
+    modal(`<h3>Crie sua senha definitiva</h3><p style="color:var(--text-muted);font-size:13px">Você entrou com uma senha provisória. Defina uma senha nova para continuar.</p>
+      <label>Nova senha (mín. 6 caracteres)</label><input type="password" id="fm-np1" class="form-control">
+      <label>Repetir senha</label><input type="password" id="fm-np2" class="form-control">
+      <div id="fm-np-msg" class="fm-msg bad"></div><button class="btn btn-primary" id="fm-np-ok">Salvar e entrar</button>`,
+    (m, close) => {
+      m.querySelector('#fm-np-ok').onclick = async () => {
+        const a = m.querySelector('#fm-np1').value, b = m.querySelector('#fm-np2').value, msg = m.querySelector('#fm-np-msg');
+        if (a.length < 6) { msg.textContent = 'A senha precisa ter ao menos 6 caracteres.'; return; }
+        if (a !== b) { msg.textContent = 'As senhas não conferem.'; return; }
+        const salt = randHex(8), hash = await sha256(`${salt}:${a}`);
+        try { await fbUpdate(`giaAccess/users/${idKey(record.id)}`, { passHash: hash, salt, mustChangePassword: false, passChangedAt: nowIso() }); }
+        catch (e) { msg.textContent = 'Não foi possível salvar a senha agora. Tente de novo.'; return; }
+        safeLog('SENHA_DEFINITIVA', record.id, 'Senha definitiva criada no primeiro acesso');
+        close(); done();
+      };
+    });
+  }
+  async function cloudLogin(u, p) {
+    const rec = await fbGet(`giaAccess/users/${idKey(u)}`);
+    if (!rec || rec.active === false) return null;
+    const hash = await sha256(`${rec.salt}:${p}`);
+    if (hash !== rec.passHash) return null;
+    return rec;
+  }
+  function hookLogin() {
+    const orig = global.fazerLogin;
+    if (typeof orig !== 'function' || orig.__fm) return;
+    const wrapped = function () {
+      const uEl = $('login-user'), pEl = $('login-pass');
+      const u = ((uEl && uEl.value) || '').trim(), p = ((pEl && pEl.value) || '').trim();
+      const d = dbRef();
+      const local = d && d.users && d.users.find((x) => x.id.toLowerCase() === u.toLowerCase() && x.pass === p);
+      if (local || !u || !p) return orig.apply(this, arguments);
+      const self = this, args = arguments;
+      cloudLogin(u, p).then((rec) => {
+        if (!rec) return orig.apply(self, args);
+        const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], cloud: true });
+        if (rec.mustChangePassword === true) askNewPassword(rec, go); else go();
+      }).catch(() => orig.apply(self, args));
+    };
+    wrapped.__fm = true; global.fazerLogin = wrapped;
+  }
+
+  /* ================= 3) MENU, VIEWS, ESCOPO POR PERFIL ================= */
+  function sectionHtml() {
+    return `
+    <section id="view-fm" class="view-section"><div id="fm-root"></div></section>
+    <section id="view-reporte-diario" class="view-section"><div id="fm-report-root"></div></section>
+    <section id="view-fm-extensao" class="view-section"><div id="fm-ext-root"></div></section>`;
+  }
+  function injectViews() {
+    if ($('view-fm')) return;
+    const holder = doc.querySelector('.content-scroll') || ($('view-recebimento') && $('view-recebimento').parentElement);
+    if (!holder) return;
+    holder.insertAdjacentHTML('beforeend', sectionHtml());
+  }
+  function injectMenu() {
+    if ($('fm-nav-group')) return;
+    const firstGroup = doc.querySelector('.nav-group');
+    if (!firstGroup) return;
+    const g = doc.createElement('div'); g.className = 'nav-group'; g.id = 'fm-nav-group';
+    g.innerHTML = `<button class="nav-parent active" onclick="toggleSub(this)"><span>🚚 FM (First Mile)</span><span>▾</span></button>
+      <div class="nav-sub">
+        <button class="nav-item" data-fm-view="view-fm" onclick="openView('view-fm','FM / First Mile',this)">FM (First Mile)</button>
+        <button class="nav-item" data-fm-view="view-reporte-diario" onclick="openView('view-reporte-diario','FM / Reporte Diário',this)">Reporte Diário</button>
+        <button class="nav-item" data-fm-view="view-fm-extensao" onclick="openView('view-fm-extensao','FM / Extensão & Instruções',this)">Extensão &amp; Instruções</button>
+      </div>`;
+    firstGroup.parentElement.insertBefore(g, firstGroup);
+  }
+  function applyScope() {
+    const a = allowedViews();
+    doc.querySelectorAll('.nav-item').forEach((b) => {
+      const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
+      const v = b.dataset.fmView || (m && m[1]);
+      b.style.display = (a === 'ALL' || !v || a.includes(v) || v === 'view-fm') ? '' : 'none';
+    });
+    doc.querySelectorAll('.nav-group').forEach((g) => {
+      const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
+      g.style.display = visible ? '' : 'none';
+    });
+    const usersBtn = $('menu-users-btn'); // controle de acessos só para ADMIN (regra existente do sistema)
+    if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
+  }
+  function hookOpenView() {
+    const prev = global.openView;
+    if (typeof prev !== 'function' || prev.__fm) return;
+    const wrapped = function (viewId) {
+      if (viewId && !viewAllowed(viewId)) return;
+      const r = prev.apply(this, arguments);
+      try {
+        if (viewId === 'view-fm') fmRender();
+        if (viewId === 'view-reporte-diario') reportRender();
+        if (viewId === 'view-fm-extensao') extRender();
+        if (viewId === 'view-usuarios') accessPanelRender();
+      } catch (e) { console.warn('[GIA-FM]', e); }
+      return r;
+    };
+    wrapped.__fm = true; global.openView = wrapped;
+  }
+  function hookIniciarApp() {
+    const prev = global.iniciarApp;
+    if (typeof prev !== 'function' || prev.__fm) return;
+    const wrapped = function () {
+      const r = prev.apply(this, arguments);
+      try {
+        injectCss(); injectViews(); injectMenu(); applyScope();
+        st.hub = ''; st.consolidated = false;
+        bindHubState();
+        const btn = doc.querySelector('[data-fm-view="view-fm"]');
+        global.openView('view-fm', 'FM / First Mile', btn);
+      } catch (e) { console.warn('[GIA-FM] iniciarApp', e); }
+      return r;
+    };
+    wrapped.__fm = true; global.iniciarApp = wrapped;
+  }
+
+  /* ================= 4) FM: dados, bipagem, KPIs ================= */
+  const statePath = () => `giaFm/${activeHub()}/${dayKey()}`;
+  function bindHubState() {
+    if (st.unsub) { try { st.unsub(); } catch (_) {} st.unsub = null; }
+    const path = statePath();
+    fb().then((d) => {
+      const ref = d.ref(path);
+      const h = ref.on('value', (s) => {
+        const v = s.val() || {};
+        st.fmState = { loads: v.loads || {}, scans: v.scans || {}, notes: v.notes || '', live: v.live || null };
+        if (v.live && v.live.lastSyncAt) st.live = { ...st.live, ...v.live };
+        const vf = $('view-fm'); if (vf && vf.offsetParent !== null && !st.consolidated) fmRender(true);
+      });
+      st.unsub = () => ref.off('value', h);
+    }).catch(() => setLive('ERRO', 'Sem conexão com o banco'));
+    if (isManager()) {
+      fbListen('giaAccess/hubs', (v) => { st.hubs = v || {}; }).catch(() => {});
+      fbListen('giaAccess/requests', (v) => { st.requests = v || {}; accessPanelRender(); }).catch(() => {});
+    }
+    fbListen('giaAccess/ext', (v) => { st.ext = v || {}; }).catch(() => {});
+  }
+  function saveFm(patch) {
+    return fbUpdate(statePath(), patch).catch(() => { setLive('ERRO', 'Falha ao gravar no banco'); });
+  }
+
+  /* LHs previstas = romaneio das ondas (db.pacotes agrupado por lhTrip) */
+  function plannedLoads() {
+    const d = dbRef(); const out = {};
+    ((d && d.pacotes) || []).forEach((p) => {
+      const lh = String(p.lhTrip || '').trim(); if (!lh) return;
+      const wave = p.turno || '';
+      const key = `${wave}|${lh}`;
+      const e = out[key] || (out[key] = { key, lh, wave, hub: p.destino || p.cidade || '', dock: '', expected: 0 });
+      e.expected += 1;
+    });
+    return out;
+  }
+  const lhKey = (s) => String(s).replace(/[.#$\[\]\/]/g, '_');
+  function brIndex() {
+    const d = dbRef(); const map = new Map();
+    ((d && d.pacotes) || []).forEach((p) => { const br = compact(p.spxTn); if (br) map.set(br, p); });
+    return map;
+  }
+  function buildLoads() {
+    const planned = plannedLoads(), over = st.fmState.loads || {}, scans = st.fmState.scans || {};
+    const received = {}, wrong = {};
+    Object.values(scans).forEach((s) => {
+      if (s.type === 'OK' || s.type === 'DIV_LH' || s.type === 'DIV_ONDA') { const k = lhKey(s.lhKey || ''); received[k] = (received[k] || 0) + 1; if (s.type !== 'OK') wrong[k] = (wrong[k] || 0) + 1; }
+    });
+    const loads = {};
+    Object.values(planned).forEach((p) => { loads[lhKey(p.key)] = { ...p }; });
+    Object.entries(over).forEach(([k, o]) => { loads[k] = { ...(loads[k] || { key: o.key || k, lh: o.lh || k, wave: o.wave || '', hub: o.hub || '', dock: '', expected: 0 }), ...o }; });
+    const list = Object.entries(loads).map(([k, l]) => {
+      const rec = Math.max(Number(l.received || 0), received[k] || 0);
+      const exp = Number(l.expected || 0);
+      let status = l.status || '';
+      if (!status) status = l.endedAt ? 'CONCLUIDO' : (l.startedAt || rec > 0 ? 'EM_DESCARGA' : 'AGUARDANDO');
+      if ((rec > exp && exp > 0) || wrong[k] || (l.endedAt && rec < exp)) status = 'DIVERGENCIA';
+      if (l.endedAt && rec >= exp && !wrong[k]) status = 'CONCLUIDO';
+      return { ...l, k, rec, exp, status, wrong: wrong[k] || 0 };
+    });
+    list.sort((a, b) => WAVES.indexOf(a.wave) - WAVES.indexOf(b.wave) || String(a.lh).localeCompare(String(b.lh)));
+    return list;
+  }
+  function kpis(list) {
+    const c = cfg();
+    const totalLh = list.length, doneLh = list.filter((l) => l.status === 'CONCLUIDO').length;
+    const exp = list.reduce((s, l) => s + l.exp, 0), rec = list.reduce((s, l) => s + l.rec, 0);
+    const going = list.filter((l) => l.status === 'EM_DESCARGA').length;
+    const div = list.reduce((s, l) => s + l.wrong + Math.max(0, l.rec - l.exp > 0 && l.exp ? l.rec - l.exp : 0), 0)
+      + Object.values(st.fmState.scans || {}).filter((s) => ['SEM_VINCULO', 'DUPLICADO'].includes(s.type)).length;
+    const missing = list.filter((l) => l.endedAt).reduce((s, l) => s + Math.max(0, l.exp - l.rec), 0);
+    const durs = list.filter((l) => l.startedAt && l.endedAt).map((l) => Date.parse(l.endedAt) - Date.parse(l.startedAt)).filter((x) => x > 0);
+    const avg = durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null;
+    return { totalLh, doneLh, exp, rec, going, div, missing, avg, target: c.targetMin };
+  }
+
+  function setLive(status, error) {
+    st.live = { ...st.live, status, error: error || '' };
+    if (status === 'ONLINE') st.live.lastSyncAt = nowIso();
+    const chip = $('fm-live-chip'); if (chip) paintLive();
+  }
+  function paintLive() {
+    const chip = $('fm-live-chip'); if (!chip) return;
+    const cls = { ONLINE: 'on', SINCRONIZANDO: 'sync', AGUARDANDO: 'wait', ERRO: 'err' }[st.live.status] || 'wait';
+    chip.className = `fm-chip ${cls}`;
+    chip.textContent = { ONLINE: 'Online', SINCRONIZANDO: 'Sincronizando', AGUARDANDO: 'Aguardando', ERRO: 'Erro' }[st.live.status] || st.live.status;
+    chip.title = st.live.error || '';
+    const l = $('fm-live-last'); if (l) l.textContent = st.live.lastSyncAt ? `última atualização ${hhmm(st.live.lastSyncAt)}` : 'sem atualização ainda';
+  }
+
+  /* camada de ingestão ao vivo: aceita {loads:[{lh,hub,wave,dock,expected,received,status,startedAt,endedAt}]} */
+  function fmIngestLiveData(payload) {
+    const arr = Array.isArray(payload) ? payload : (payload && (payload.loads || payload.list || payload.data)) || [];
+    if (!Array.isArray(arr) || !arr.length) { setLive('AGUARDANDO', 'Fonte sem cargas'); return 0; }
+    const patch = {};
+    arr.forEach((x) => {
+      const lh = String(x.lh || x.lhTrip || x.trip || x.id || '').trim(); if (!lh) return;
+      const wave = String(x.wave || x.onda || x.turno || '').toUpperCase();
+      const key = lhKey(`${wave}|${lh}`);
+      const o = { key: `${wave}|${lh}`, lh, wave, hub: x.hub || x.origin || '', dock: x.dock || x.doca || '' };
+      if (x.expected != null || x.previsto != null) o.expected = Number(x.expected ?? x.previsto);
+      if (x.received != null || x.recebido != null) o.received = Number(x.received ?? x.recebido);
+      ['status', 'startedAt', 'endedAt'].forEach((f) => { if (x[f]) o[f] = x[f]; });
+      patch[`loads/${key}`] = o;
+    });
+    if (!Object.keys(patch).length) return 0;
+    patch.live = { status: 'ONLINE', lastSyncAt: nowIso() };
+    saveFm(patch); setLive('ONLINE');
+    return Object.keys(patch).length - 1;
+  }
+  async function fmSyncApi() {
+    const c = cfg(); setLive('SINCRONIZANDO');
+    global.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_FM_DATA', hub: activeHub() }, '*');       // extensão/ponte
+    if (!c.apiUrl) { setTimeout(() => { if (st.live.status === 'SINCRONIZANDO') setLive('AGUARDANDO', 'Nenhuma fonte configurada ou enviando dados'); fmRender(); }, 1500); return; }
+    try {
+      const headers = {}; String(c.apiHeaders || '').split('\n').forEach((ln) => { const i = ln.indexOf(':'); if (i > 0) headers[ln.slice(0, i).trim()] = ln.slice(i + 1).trim(); });
+      const r = await fetch(c.apiUrl, { headers });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const n = fmIngestLiveData(await r.json());
+      if (!n) setLive('AGUARDANDO', 'A fonte respondeu sem cargas');
+    } catch (e) { setLive('ERRO', String(e.message || e)); }
+    fmRender();
+  }
+  function restartAutoSync() {
+    if (st.syncTimer) clearInterval(st.syncTimer); st.syncTimer = null;
+    const s = Number(cfg().syncSec || 0); if (s >= 10) st.syncTimer = setInterval(fmSyncApi, s * 1000);
+  }
+  global.addEventListener('message', (ev) => {
+    const d = ev.data; if (!d || d.source !== 'GIA_EXTENSION') return;
+    if (d.type === 'FM_DATA' && d.payload) { fmIngestLiveData(d.payload); fmRender(); }
+  });
+
+  /* bipagem BR */
+  async function fmScan(raw) {
+    const br = compact(raw); const out = $('fm-scan-msg'); if (!br) return;
+    const idx = brIndex(), scans = st.fmState.scans || {};
+    const sel = ($('fm-scan-lh') || {}).value || '';
+    const id = br.replace(/[.#$\[\]\/]/g, '_');
+    let type, msg, cls, lhKeyUsed = '', wave = '', lhName = '';
+    const p = idx.get(br);
+    if (scans[id]) { type = 'DUPLICADO'; msg = `Duplicado: ${br} já foi conferido.`; cls = 'warn'; }
+    else if (!p) { type = 'SEM_VINCULO'; msg = `BR ${br} sem vínculo com o romaneio/ondas do hub.`; cls = 'bad'; }
+    else {
+      lhName = String(p.lhTrip || ''); wave = p.turno || '';
+      lhKeyUsed = lhKey(`${wave}|${lhName}`);
+      if (sel && sel !== lhKeyUsed) { const target = buildLoads().find((l) => l.k === sel); type = target && target.wave !== wave ? 'DIV_ONDA' : 'DIV_LH'; msg = `Divergência: ${br} pertence a ${lhName || 'LH -'} (${wave}), não à carga selecionada.`; cls = 'bad'; }
+      else { type = 'OK'; msg = `OK ${br} · ${lhName || 'LH -'} · ${wave}`; cls = 'ok'; }
+    }
+    const scan = { br, type, lhKey: lhKeyUsed, lh: lhName, wave, at: nowIso(), by: (user() && user().id) || '' };
+    if (type !== 'DUPLICADO') { st.fmState.scans[id] = scan; const patch = { [`scans/${id}`]: scan }; const lk = lhKeyUsed;
+      if (lk && type === 'OK') { const l = buildLoads().find((x) => x.k === lk); if (l && !l.startedAt) patch[`loads/${lk}/startedAt`] = nowIso(); if (l) { patch[`loads/${lk}/key`] = l.key; patch[`loads/${lk}/lh`] = l.lh; patch[`loads/${lk}/wave`] = l.wave; patch[`loads/${lk}/expected`] = l.exp; } }
+      saveFm(patch); }
+    if (type !== 'OK') safeLog('FM_DIVERGENCIA', br, msg);
+    if (out) { out.className = `fm-msg ${cls}`; out.textContent = msg; }
+    fmRender(true);
+  }
+  function loadAction(k, what) {
+    const l = buildLoads().find((x) => x.k === k); if (!l) return;
+    const patch = { [`loads/${k}/key`]: l.key, [`loads/${k}/lh`]: l.lh, [`loads/${k}/wave`]: l.wave, [`loads/${k}/expected`]: l.exp };
+    if (what === 'start') patch[`loads/${k}/startedAt`] = nowIso();
+    if (what === 'end') { patch[`loads/${k}/startedAt`] = l.startedAt || nowIso(); patch[`loads/${k}/endedAt`] = nowIso(); }
+    if (what === 'reopen') patch[`loads/${k}/endedAt`] = null;
+    if (what === 'dock') { const v = prompt('Doca / setor:', l.dock || ''); if (v === null) return; patch[`loads/${k}/dock`] = v.trim(); }
+    saveFm(patch); safeLog('FM_CARGA', l.lh, `${what} · ${l.lh} (${l.wave})`);
+  }
+  global.__fmLoadAction = loadAction;
+
+  function publishSummary(list, k) {
+    const sig = JSON.stringify([k.totalLh, k.doneLh, k.exp, k.rec, k.going, k.div, k.missing, k.avg && Math.round(k.avg / 60000)]);
+    if (publishSummary.last === sig) return; publishSummary.last = sig;
+    const waves = {}; WAVES.forEach((w) => { const ls = list.filter((l) => l.wave === w); waves[w] = { lhs: ls.length, done: ls.filter((l) => l.status === 'CONCLUIDO').length, exp: ls.reduce((s, l) => s + l.exp, 0), rec: ls.reduce((s, l) => s + l.rec, 0) }; });
+    fbSet(`giaFmSummary/${dayKey()}/${myHubKey()}`, { ...k, waves, hubName: myHubName(), updatedAt: nowIso() }).catch(() => {});
+  }
+
+  function consolidated() {
+    const all = Object.entries(st.summaries || {});
+    const t = { totalLh: 0, doneLh: 0, exp: 0, rec: 0, going: 0, div: 0, missing: 0, avg: null, target: cfg().targetMin };
+    all.forEach(([, s]) => { ['totalLh', 'doneLh', 'exp', 'rec', 'going', 'div', 'missing'].forEach((f) => { t[f] += Number(s[f] || 0); }); });
+    return { t, hubs: all };
+  }
+
+  /* ---------------- render FM ---------------- */
+  let lastScanFocus = false;
+  function fmRender(keepFocus) {
+    const root = $('fm-root'); if (!root) return;
+    injectCss();
+    const c = cfg(), manager = isManager();
+    const list = buildLoads(), k = kpis(list);
+    if (!st.consolidated) publishSummary(list, k);
+    const hubsList = Object.values(st.hubs || {});
+    const cons = st.consolidated ? consolidated() : null;
+    const K = cons ? cons.t : k;
+    const avgTxt = K.avg == null ? '—' : `${Math.round(K.avg / 60000)} min`;
+    const avgCls = K.avg == null ? '' : (K.avg / 60000 > K.target ? 'bad' : 'ok');
+    let spx = '';
+    try { const hm = global.GIA_CENTRAL && GIA_CENTRAL.hourlyModel(); if (hm) spx = `<div class="fm-kpi"><small>Recebido no SPX hoje (RT)</small><b>${num(hm.total)}</b><span>${num(hm.rtCount)} tarefas · leitura da extensão</span></div>`; } catch (_) {}
+    const focus = keepFocus && doc.activeElement && doc.activeElement.id === 'fm-scan';
+    const prevScan = ($('fm-scan') || {}).value || '', prevSel = ($('fm-scan-lh') || {}).value || '';
+    root.innerHTML = `
+      <div class="panel-box"><div class="panel-title"><span>FM (First Mile) — ${esc(st.consolidated ? 'Consolidado de todos os hubs' : (hubsList.find((h) => h.key === activeHub()) || {}).name || myHubName())} · ${esc(dayKey())}</span>
+        <span><span id="fm-live-chip" class="fm-chip wait">Aguardando</span> <small id="fm-live-last" style="color:var(--text-muted)"></small></span></div>
+        <div class="fm-row">
+          ${manager ? `<select id="fm-hub" class="form-control"><option value="">Meu hub (${esc(myHubName())})</option>${hubsList.map((h) => `<option value="${esc(h.key)}" ${st.hub === h.key ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}<option value="__all" ${st.consolidated ? 'selected' : ''}>Consolidado (todos os hubs)</option></select>` : ''}
+          <button class="btn btn-secondary btn-sm" id="fm-sync">Sincronizar agora</button>
+          <select id="fm-interval" class="form-control"><option value="0">Auto: desligado</option>${[15, 30, 60, 120].map((s) => `<option value="${s}" ${Number(c.syncSec) === s ? 'selected' : ''}>Auto: a cada ${s}s</option>`).join('')}</select>
+          <button class="btn btn-secondary btn-sm" id="fm-cfg-toggle">Configurar fonte ao vivo</button>
+        </div>
+        <div id="fm-cfg-box" style="display:none">
+          <div class="fm-row"><input id="fm-api-url" class="form-control" style="min-width:300px" placeholder="URL da API (opcional)" value="${esc(c.apiUrl)}"><input id="fm-limit" class="form-control" type="number" min="10" style="width:150px" title="Limite de descarga (min)" value="${esc(c.limitMin)}"><input id="fm-target" class="form-control" type="number" min="10" style="width:150px" title="Meta de tempo (min)" value="${esc(c.targetMin)}"></div>
+          <textarea id="fm-api-headers" class="form-control" rows="2" placeholder="Cabeçalhos (um por linha: Nome: valor)">${esc(c.apiHeaders)}</textarea>
+          <div class="fm-row"><button class="btn btn-primary btn-sm" id="fm-cfg-save">Salvar</button><small style="color:var(--text-muted)">Limite de descarga e meta em minutos. A extensão também pode enviar cargas por postMessage (FM_DATA).</small></div>
+        </div>
+        <div class="fm-kpis">
+          <div class="fm-kpi"><small>Cargas / LHs recebidas</small><b>${num(K.doneLh)} / ${num(K.totalLh)}</b><span>concluídas vs previstas</span></div>
+          <div class="fm-kpi"><small>Pacotes (BR) conferidos</small><b>${num(K.rec)} / ${num(K.exp)}</b><span>${K.exp ? Math.round(K.rec * 100 / K.exp) : 0}% do previsto</span></div>
+          <div class="fm-kpi"><small>Descargas em andamento</small><b>${num(K.going)}</b><span>cargas em conferência</span></div>
+          <div class="fm-kpi ${K.div ? 'bad' : 'ok'}"><small>Divergências / faltantes</small><b>${num(K.div)} / ${num(K.missing)}</b><span>divergências · faltantes</span></div>
+          <div class="fm-kpi ${avgCls}"><small>Tempo médio de descarga</small><b>${avgTxt}</b><span>meta do hub: ${esc(K.target)} min</span></div>
+          ${cons ? '' : spx}
+        </div>
+      </div>
+      ${cons ? consolidatedHtml(cons) : `
+      <div class="panel-box"><div class="panel-title"><span>Conferência &amp; bipagem de pacotes (BR)</span></div>
+        <div class="fm-row"><select id="fm-scan-lh" class="form-control"><option value="">Qualquer carga (automático pelo romaneio)</option>${list.map((l) => `<option value="${esc(l.k)}" ${prevSel === l.k ? 'selected' : ''}>${esc(l.wave)} · ${esc(l.lh)}</option>`).join('')}</select>
+          <input id="fm-scan" class="form-control fm-scan" style="min-width:280px" placeholder="Bipe o BR e tecle Enter" autocomplete="off" value="${esc(prevScan)}"></div>
+        <div id="fm-scan-msg" class="fm-msg"></div></div>
+      <div class="panel-box"><div class="panel-title"><span>Acompanhamento de cargas / Linehaul (LH)</span></div>
+        <div class="fm-scroll"><table><thead><tr><th>LH</th><th>Hub</th><th>Onda</th><th>Doca</th><th>Prev.</th><th>Receb.</th><th>Status</th><th>Descarga</th><th>Ação</th></tr></thead><tbody>
+        ${list.length ? list.map((l) => rowHtml(l, c)).join('') : `<tr><td colspan="9" style="color:var(--text-muted)">Sem cargas ainda. Importe o romaneio da onda (LH Trip) ou aguarde dados ao vivo.</td></tr>`}
+        </tbody></table></div></div>
+      <div class="panel-box"><div class="panel-title"><span>Divergências e leituras recentes</span></div><div class="fm-scroll">${scansHtml()}</div></div>`}`;
+    paintLive(); bindFm(root);
+    if (focus || (keepFocus && lastScanFocus)) { const s = $('fm-scan'); if (s) { s.value = ''; s.focus(); } }
+  }
+  function rowHtml(l, c) {
+    const run = l.startedAt && !l.endedAt;
+    const ms = l.startedAt ? (l.endedAt ? Date.parse(l.endedAt) : Date.now()) - Date.parse(l.startedAt) : null;
+    const late = run && ms / 60000 > Number(c.limitMin);
+    return `<tr><td><strong>${esc(l.lh)}</strong></td><td>${esc(l.hub || '—')}</td><td>${esc(l.wave || '—')}</td><td>${esc(l.dock || '—')}</td><td>${num(l.exp)}</td><td>${num(l.rec)}</td>
+      <td class="fm-st-${l.status}"><b>${l.status.replace('_', ' ')}</b>${l.wrong ? ` · ${l.wrong} div.` : ''}</td>
+      <td ${run ? `data-fm-timer="${esc(l.startedAt)}"` : ''} class="${late ? 'fm-late' : ''}">${ms == null ? '—' : fmtDur(ms)}${late ? ' ⚠' : ''}</td>
+      <td style="white-space:nowrap">${!l.startedAt ? `<button class="btn btn-secondary btn-sm" onclick="__fmLoadAction('${esc(l.k)}','start')">Iniciar</button>` : ''}${l.startedAt && !l.endedAt ? `<button class="btn btn-success btn-sm" onclick="__fmLoadAction('${esc(l.k)}','end')">Concluir</button>` : ''}${l.endedAt ? `<button class="btn btn-secondary btn-sm" onclick="__fmLoadAction('${esc(l.k)}','reopen')">Reabrir</button>` : ''} <button class="btn btn-secondary btn-sm" onclick="__fmLoadAction('${esc(l.k)}','dock')">Doca</button></td></tr>`;
+  }
+  function scansHtml() {
+    const arr = Object.values(st.fmState.scans || {}).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 80);
+    if (!arr.length) return '<div style="color:var(--text-muted)">Nenhuma leitura ainda.</div>';
+    const lab = { OK: 'OK', DIV_LH: 'Divergência de LH', DIV_ONDA: 'Divergência de onda', SEM_VINCULO: 'Sem vínculo', DUPLICADO: 'Duplicado' };
+    return `<table><thead><tr><th>Hora</th><th>BR</th><th>LH</th><th>Onda</th><th>Resultado</th></tr></thead><tbody>${arr.map((s) => `<tr><td>${hhmm(s.at)}</td><td>${esc(s.br)}</td><td>${esc(s.lh || '—')}</td><td>${esc(s.wave || '—')}</td><td class="${s.type === 'OK' ? 'fm-st-CONCLUIDO' : 'fm-st-DIVERGENCIA'}">${lab[s.type] || s.type}</td></tr>`).join('')}</tbody></table>`;
+  }
+  function consolidatedHtml(cons) {
+    return `<div class="panel-box"><div class="panel-title"><span>Resumo por hub</span></div><div class="fm-scroll"><table><thead><tr><th>Hub</th><th>LHs (concl./prev.)</th><th>BR (conf./prev.)</th><th>Em descarga</th><th>Diverg.</th><th>Atualizado</th></tr></thead><tbody>
+      ${cons.hubs.length ? cons.hubs.map(([key, s]) => `<tr><td><strong>${esc(s.hubName || key)}</strong></td><td>${num(s.doneLh)} / ${num(s.totalLh)}</td><td>${num(s.rec)} / ${num(s.exp)}</td><td>${num(s.going)}</td><td>${num(s.div)}</td><td>${hhmm(s.updatedAt)}</td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--text-muted)">Nenhum hub publicou dados hoje.</td></tr>'}
+      </tbody></table></div></div>`;
+  }
+  function bindFm(root) {
+    const g = (id) => root.querySelector(id);
+    if (g('#fm-sync')) g('#fm-sync').onclick = fmSyncApi;
+    if (g('#fm-interval')) g('#fm-interval').onchange = (e) => { saveCfg({ syncSec: Number(e.target.value) }); restartAutoSync(); };
+    if (g('#fm-cfg-toggle')) g('#fm-cfg-toggle').onclick = () => { const b = g('#fm-cfg-box'); b.style.display = b.style.display === 'none' ? 'block' : 'none'; };
+    if (g('#fm-cfg-save')) g('#fm-cfg-save').onclick = () => { saveCfg({ apiUrl: g('#fm-api-url').value.trim(), apiHeaders: g('#fm-api-headers').value, limitMin: Number(g('#fm-limit').value) || 90, targetMin: Number(g('#fm-target').value) || 60 }); safeLog('FM_CONFIG', '-', 'Configuração da fonte ao vivo/limites do FM salva'); fmRender(); };
+    if (g('#fm-hub')) g('#fm-hub').onchange = (e) => {
+      const v = e.target.value; st.consolidated = v === '__all'; st.hub = (v && v !== '__all') ? v : '';
+      st.fmState = { loads: {}, scans: {}, notes: '' }; publishSummary.last = '';
+      if (st.consolidated) { fbListen(`giaFmSummary/${dayKey()}`, (all) => { st.summaries = all || {}; if (st.consolidated) fmRender(); }).catch(() => {}); }
+      else bindHubState();
+      fmRender();
+    };
+    const sc = g('#fm-scan');
+    if (sc) { sc.onfocus = () => { lastScanFocus = true; }; sc.onblur = () => { lastScanFocus = false; }; sc.onkeydown = (e) => { if (e.key === 'Enter') { const v = sc.value; sc.value = ''; fmScan(v); } }; }
+  }
+  function tickTimers() {
+    doc.querySelectorAll('[data-fm-timer]').forEach((td) => {
+      const ms = Date.now() - Date.parse(td.dataset.fmTimer); const late = ms / 60000 > Number(cfg().limitMin);
+      td.textContent = fmtDur(ms) + (late ? ' ⚠' : ''); td.classList.toggle('fm-late', late);
+    });
+  }
+
+  /* ================= 5) ADMIN: aprovar solicitações ================= */
+  function accessPanelRender() {
+    const view = $('view-usuarios'); if (!view) return;
+    let box = $('fm-access-panel');
+    if (!box) { box = doc.createElement('div'); box.id = 'fm-access-panel'; box.className = 'panel-box'; view.appendChild(box); }
+    const u = user(); if (!u || u.role !== 'ADMIN') { box.style.display = 'none'; return; } box.style.display = '';
+    const reqs = Object.values(st.requests || {}).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    box.innerHTML = `<div class="panel-title"><span>Solicitações de acesso (FM)</span><span class="fm-chip ${reqs.some((r) => r.status === 'PENDENTE') ? 'wait' : 'on'}">${reqs.filter((r) => r.status === 'PENDENTE').length} pendente(s)</span></div>
+      <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>Cargo</th><th>Hub</th><th>OPS</th><th>WhatsApp</th><th>Status</th><th>Ação</th></tr></thead><tbody>
+      ${reqs.length ? reqs.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.cargo)}</td><td>${esc(r.hubName)}</td><td>${esc(r.ops)}</td><td>${esc(r.whatsapp)}</td><td>${esc(r.status)}</td>
+        <td>${r.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-appr="${esc(r.id)}">Aprovar</button> <button class="btn btn-danger btn-sm" data-fm-rej="${esc(r.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">Nenhuma solicitação.</td></tr>'}
+      </tbody></table></div><div id="fm-access-users" style="margin-top:14px"></div>`;
+    box.querySelectorAll('[data-fm-appr]').forEach((b) => { b.onclick = () => approveDialog(b.dataset.fmAppr); });
+    box.querySelectorAll('[data-fm-rej]').forEach((b) => { b.onclick = () => rejectRequest(b.dataset.fmRej); });
+    renderCloudUsers();
+  }
+  async function renderCloudUsers() {
+    const box = $('fm-access-users'); if (!box) return;
+    let users = {}; try { users = (await fbGet('giaAccess/users')) || {}; } catch (_) {}
+    const arr = Object.values(users);
+    box.innerHTML = `<div class="panel-title"><span>Acessos liberados (nuvem)</span></div><table><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Hub</th><th>Telas</th><th>Ação</th></tr></thead><tbody>
+      ${arr.length ? arr.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td>${esc(x.role)}</td><td>${esc(x.hubName)}</td><td>${esc(x.allowedViews === 'ALL' || (x.allowedViews || []).includes('ALL') ? 'Sistema inteiro' : (x.allowedViews || []).length + ' tela(s)')}</td>
+      <td><button class="btn btn-secondary btn-sm" data-fm-edit="${esc(idKey(x.id))}">Permissões</button> <button class="btn btn-danger btn-sm" data-fm-del="${esc(idKey(x.id))}">Remover</button></td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--text-muted)">Nenhum acesso liberado ainda.</td></tr>'}</tbody></table>`;
+    box.querySelectorAll('[data-fm-edit]').forEach((b) => { b.onclick = () => permDialog(users[b.dataset.fmEdit]); });
+    box.querySelectorAll('[data-fm-del]').forEach((b) => { b.onclick = async () => { if (!confirm('Remover este acesso?')) return; await fbSet(`giaAccess/users/${b.dataset.fmDel}`, null); safeLog('USER_DELETE', b.dataset.fmDel, 'Acesso removido (nuvem)'); renderCloudUsers(); }; });
+  }
+  function viewChecks(selected) {
+    const all = selected === 'ALL' || (selected || []).includes('ALL');
+    return `<label><input type="checkbox" id="fm-all" ${all ? 'checked' : ''}> Liberar o sistema inteiro (ALL)</label>
+      <div class="fm-scroll" style="max-height:200px;margin-top:6px">${ALL_VIEWS.map(([v, n]) => `<label style="display:block;margin:2px 0"><input type="checkbox" class="fm-vw" value="${v}" ${v === 'view-fm' ? 'checked disabled' : ((selected || []).includes(v) ? 'checked' : '')}> ${esc(n)}</label>`).join('')}</div>`;
+  }
+  const readViews = (m) => (m.querySelector('#fm-all').checked ? ['ALL'] : ['view-fm', ...[...m.querySelectorAll('.fm-vw:checked:not(:disabled)')].map((x) => x.value)]);
+  function approveDialog(id) {
+    const r = (st.requests || {})[id]; if (!r) return;
+    modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
+      <label>Perfil</label><select id="fm-ap-role" class="form-control"><option value="ANALISTA">Analista / Operacional</option><option value="GESTOR">Gestor</option><option value="ADMIN">Administrador</option></select>
+      <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
+      <label>Telas liberadas</label>${viewChecks(['view-fm'])}
+      <div class="fm-row"><button class="btn btn-primary" id="fm-ap-ok">Aprovar e gerar senha</button><button class="btn btn-secondary" id="fm-ap-cancel">Cancelar</button></div><div id="fm-ap-msg" class="fm-msg"></div>`,
+    (m, close) => {
+      m.querySelector('#fm-ap-cancel').onclick = close;
+      m.querySelector('#fm-ap-ok').onclick = async () => {
+        const hub = await registerHub(m.querySelector('#fm-ap-hub').value || r.hubName);
+        const pass = tempPassword(), salt = randHex(8), hash = await sha256(`${salt}:${pass}`);
+        const rec = { id: r.ops, name: r.nome, role: m.querySelector('#fm-ap-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: readViews(m), passHash: hash, salt, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
+        try { await fbSet(`giaAccess/users/${idKey(r.ops)}`, rec); await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' }); }
+        catch (e) { m.querySelector('#fm-ap-msg').className = 'fm-msg bad'; m.querySelector('#fm-ap-msg').textContent = 'Falha ao gravar no banco. Tente de novo.'; return; }
+        safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name})`);
+        const link = `${location.origin}${location.pathname}`;
+        const text = `Olá ${r.nome}! Seu acesso ao G.ia foi liberado.\nLogin: ${r.ops}\nSenha provisória: ${pass}\nLink: ${link}\nNo primeiro acesso você vai criar uma senha definitiva.`;
+        webhookPost({ type: 'ACCESS_APPROVED', ops: r.ops, nome: r.nome, hubName: hub.name, whatsapp: r.whatsapp, message: text });
+        m.querySelector('.box').innerHTML = `<h3>Acesso liberado</h3><p>Senha provisória (mostrada só agora): <b style="font-size:20px">${esc(pass)}</b></p><div class="fm-pre">${esc(text)}</div>
+          <div class="fm-row"><a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(r.whatsapp, text))}">Enviar por WhatsApp</a><button class="btn btn-secondary" id="fm-ap-copy">Copiar mensagem</button><button class="btn btn-secondary" id="fm-ap-close">Fechar</button></div>`;
+        m.querySelector('#fm-ap-copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(text);
+        m.querySelector('#fm-ap-close').onclick = close;
+      };
+    });
+  }
+  function permDialog(rec) {
+    if (!rec) return;
+    modal(`<h3>Permissões de ${esc(rec.name)}</h3>
+      <label>Perfil</label><select id="fm-pm-role" class="form-control">${['ANALISTA', 'GESTOR', 'ADMIN'].map((r) => `<option ${rec.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+      <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
+      <label>Telas liberadas</label>${viewChecks(rec.allowedViews)}
+      <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div>`,
+    (m, close) => {
+      m.querySelector('#fm-pm-cancel').onclick = close;
+      m.querySelector('#fm-pm-ok').onclick = async () => {
+        const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
+        await fbUpdate(`giaAccess/users/${idKey(rec.id)}`, { role: m.querySelector('#fm-pm-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: readViews(m) });
+        safeLog('USER_PERMISSION', rec.id, 'Permissões atualizadas'); close(); renderCloudUsers();
+      };
+    });
+  }
+  async function rejectRequest(id) { if (!confirm('Recusar esta solicitação?')) return; await fbUpdate(`giaAccess/requests/${id}`, { status: 'RECUSADO', rejectedAt: nowIso() }); safeLog('ACCESS_REJECT', id, 'Solicitação recusada'); }
+
+  /* ================= 6) REPORTE DIÁRIO ================= */
+  function reportData() {
+    const list = buildLoads(), k = kpis(list);
+    const waves = WAVES.map((w) => { const ls = list.filter((l) => l.wave === w); return { w, lhs: ls.length, done: ls.filter((l) => l.status === 'CONCLUIDO').length, exp: ls.reduce((s, l) => s + l.exp, 0), rec: ls.reduce((s, l) => s + l.rec, 0) }; });
+    return { list, k, waves };
+  }
+  function reportText(r, notes) {
+    const { k, waves } = r;
+    const lines = [`*Reporte Diário FM — ${myHubName()}*`, `Data: ${dayKey().split('-').reverse().join('/')}`, ''];
+    waves.forEach((x) => lines.push(`${x.w}: ${x.done}/${x.lhs} LHs · ${num(x.rec)}/${num(x.exp)} BR`));
+    lines.push('', `LHs concluídas: ${k.doneLh}/${k.totalLh}`, `BR conferidos: ${num(k.rec)}/${num(k.exp)}`, `Divergências: ${num(k.div)} · Faltantes: ${num(k.missing)}`, `Tempo médio de descarga: ${k.avg == null ? '—' : Math.round(k.avg / 60000) + ' min'} (meta ${k.target} min)`);
+    if (notes && notes.trim()) lines.push('', `Obs.: ${notes.trim()}`);
+    return lines.join('\n');
+  }
+  function reportRender() {
+    const root = $('fm-report-root'); if (!root) return; injectCss();
+    const c = cfg(), r = reportData(); const prevNotes = ($('fm-rp-notes') || {}).value || (st.fmState.notes || '');
+    root.innerHTML = `<div class="panel-box"><div class="panel-title"><span>Reporte Diário — ${esc(myHubName())} · ${esc(dayKey())}</span></div>
+      <div class="fm-kpis">
+        ${r.waves.map((x) => `<div class="fm-kpi"><small>Onda ${x.w}</small><b>${x.done}/${x.lhs}</b><span>LHs · ${num(x.rec)}/${num(x.exp)} BR</span></div>`).join('')}
+        <div class="fm-kpi ${r.k.div ? 'bad' : 'ok'}"><small>Divergências</small><b>${num(r.k.div)}</b><span>${num(r.k.missing)} faltantes</span></div>
+        <div class="fm-kpi"><small>Tempo médio</small><b>${r.k.avg == null ? '—' : Math.round(r.k.avg / 60000) + ' min'}</b><span>meta ${r.k.target} min</span></div></div>
+      <label style="font-size:12px;color:var(--text-muted)">Observações (editável)</label>
+      <textarea id="fm-rp-notes" class="form-control" rows="3" placeholder="Gargalos, ocorrências, pendências…">${esc(prevNotes)}</textarea>
+      <label style="font-size:12px;color:var(--text-muted);margin-top:10px;display:block">Prévia do texto (editável)</label>
+      <textarea id="fm-rp-text" class="form-control" rows="12">${esc(reportText(r, prevNotes))}</textarea>
+      <div class="fm-row"><input id="fm-rp-phone" class="form-control" placeholder="WhatsApp do destino (DDD+número)" value="${esc(c.reportPhone)}"><input id="fm-rp-hook" class="form-control" style="min-width:280px" placeholder="Webhook (opcional)" value="${esc(c.webhook)}"></div>
+      <div class="fm-row"><button class="btn btn-secondary" id="fm-rp-refresh">Atualizar prévia</button><button class="btn btn-primary" id="fm-rp-send">Enviar Reporte</button><span id="fm-rp-msg" class="fm-msg"></span></div></div>`;
+    $('fm-rp-refresh').onclick = () => { const t = $('fm-rp-text'); t.value = reportText(reportData(), $('fm-rp-notes').value); };
+    $('fm-rp-notes').oninput = () => { st.fmState.notes = $('fm-rp-notes').value; };
+    $('fm-rp-send').onclick = async () => {
+      const text = $('fm-rp-text').value, phone = $('fm-rp-phone').value.trim(), hook = $('fm-rp-hook').value.trim();
+      saveCfg({ reportPhone: phone, webhook: hook }); saveFm({ notes: $('fm-rp-notes').value });
+      safeLog('REPORTE_DIARIO', '-', `Reporte diário enviado (${myHubName()} · ${dayKey()})`);
+      let copied = false; try { await navigator.clipboard.writeText(text); copied = true; } catch (_) {}
+      const hooked = hook ? await webhookPost({ type: 'DAILY_REPORT', hub: myHubName(), day: dayKey(), text }) : false;
+      const msg = $('fm-rp-msg'); msg.className = 'fm-msg ok'; msg.textContent = `Registrado no log${copied ? ' · texto copiado' : ''}${hooked ? ' · webhook enviado' : ''}`;
+      if (phone) global.open(waLink(phone, text), '_blank', 'noopener');
+    };
+  }
+
+  /* ================= 7) EXTENSÃO + INSTRUÇÕES ================= */
+  function extRender() {
+    const root = $('fm-ext-root'); if (!root) return; injectCss();
+    const c = cfg(), e = { ...c, ...(st.ext || {}) }, manager = isManager();
+    const analyst = `<ol><li>Baixe a extensão pelo link desta tela, extraia o ZIP e, em <code>chrome://extensions</code>, ative o modo desenvolvedor e use <b>Carregar sem compactação</b>.</li>
+      <li>Para atualizar, copie os arquivos novos por cima da mesma pasta e clique em <b>Recarregar</b>. Não remova (remover cria um aparelho novo).</li>
+      <li>Entre no SPX e deixe aberta a guia de <b>Recebimento</b>. A extensão só lê, não altera nada.</li><li>Acompanhe o FM ao vivo, bipe os BRs e trate as divergências do seu hub.</li></ol>`;
+    const mgr = `<ol><li>Acompanhe o recebimento e as cargas em tempo real, por hub ou no <b>Consolidado</b>.</li><li>Use o resumo por onda e os gargalos/divergências para cobrar o hub.</li>
+      <li>Ao final do dia, abra <b>Reporte Diário</b>, revise o texto e clique em <b>Enviar Reporte</b>.</li><li>Em Usuários &amp; Acessos, aprove pedidos e defina as telas de cada analista.</li></ol>`;
+    root.innerHTML = `<div class="panel-box"><div class="panel-title"><span>Extensão G.ia Monitor</span><span class="fm-chip on">v${esc(e.extVersion || '—')}</span></div>
+      <div class="fm-row">${e.extLink ? `<a class="btn btn-primary" target="_blank" rel="noopener" href="${esc(e.extLink)}">Baixar extensão</a>` : '<span style="color:var(--text-muted)">O administrador ainda não informou o link de download.</span>'}</div>
+      ${e.extNotes ? `<div class="fm-pre">${esc(e.extNotes)}</div>` : ''}
+      <div class="fm-grid2" style="margin-top:14px"><div class="panel-box"><div class="panel-title"><span>Instruções — Analista</span></div>${analyst}</div>
+      ${manager ? `<div class="panel-box"><div class="panel-title"><span>Instruções — Gestor</span></div>${mgr}</div>` : ''}</div></div>
+      ${manager ? `<div class="panel-box"><div class="panel-title"><span>Configurar extensão (gestor/admin)</span></div>
+        <div class="fm-row"><input id="fm-ex-ver" class="form-control" placeholder="Versão (ex.: 1.5.4)" value="${esc(e.extVersion)}"><input id="fm-ex-link" class="form-control" style="min-width:320px" placeholder="Link de download" value="${esc(e.extLink)}"></div>
+        <textarea id="fm-ex-notes" class="form-control" rows="2" placeholder="Notas da versão">${esc(e.extNotes)}</textarea>
+        <label style="font-size:12px;color:var(--text-muted)">URLs/guias do SPX para abrir ao iniciar o monitoramento (uma por linha)</label>
+        <textarea id="fm-ex-urls" class="form-control" rows="3" placeholder="https://spx.shopee.com.br/#/generalReceiveTaskMgt">${esc(e.extUrls)}</textarea>
+        <div class="fm-row"><button class="btn btn-primary" id="fm-ex-save">Salvar (para todos)</button><button class="btn btn-secondary" id="fm-ex-send">Enviar URLs à extensão</button><button class="btn btn-secondary" id="fm-ex-notify">Avisar analistas (WhatsApp)</button><span id="fm-ex-msg" class="fm-msg"></span></div>
+        <div id="fm-ex-list"></div></div>` : ''}`;
+    if (!manager) return;
+    const val = () => ({ extVersion: $('fm-ex-ver').value.trim(), extLink: $('fm-ex-link').value.trim(), extNotes: $('fm-ex-notes').value, extUrls: $('fm-ex-urls').value });
+    $('fm-ex-save').onclick = async () => { const v = val(); saveCfg(v); try { await fbSet('giaAccess/ext', { ...v, updatedAt: nowIso() }); } catch (_) {} safeLog('EXT_CONFIG', '-', `Extensão v${v.extVersion} configurada`); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = 'Salvo'; };
+    $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, '*'); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
+    $('fm-ex-notify').onclick = async () => {
+      const v = val(); let users = {}; try { users = (await fbGet('giaAccess/users')) || {}; } catch (_) {}
+      const targets = Object.values(users).filter((u) => u.phone && u.role === 'ANALISTA');
+      const text = `Nova versão da extensão G.ia Monitor${v.extVersion ? ' v' + v.extVersion : ''}.\n${v.extNotes || ''}\nBaixar: ${v.extLink || '(link no sistema)'}\nPara atualizar: copie os arquivos por cima da pasta e clique em Recarregar.`;
+      webhookPost({ type: 'EXT_UPDATE', version: v.extVersion, link: v.extLink, text, phones: targets.map((u) => u.phone) });
+      safeLog('EXT_NOTIFY', '-', `Aviso de nova versão (${targets.length} analista(s))`);
+      $('fm-ex-list').innerHTML = targets.length ? targets.map((u) => `<div class="fm-row"><span>${esc(u.name)} · ${esc(u.hubName)}</span><a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="${esc(waLink(u.phone, text))}">WhatsApp</a></div>`).join('') : '<small style="color:var(--text-muted)">Nenhum analista com WhatsApp cadastrado.</small>';
+    };
+  }
+
+  /* ================= start ================= */
+  function boot() {
+    injectCss(); addLoginLink(); hookLogin(); hookOpenView(); hookIniciarApp(); restartAutoSync();
+    if (st.timer) clearInterval(st.timer); st.timer = setInterval(tickTimers, 1000);
+    // sessão já aberta (F5 com sessão salva): garante menu/escopo
+    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
+  }
+  global.GIA_FM = { fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
+  global.fmIngestLiveData = fmIngestLiveData; global.fmSyncApi = fmSyncApi;
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
+})(window);
