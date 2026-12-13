@@ -886,4 +886,4 @@
 })(window);
 
 /* Carrega o módulo FM (separado): se o arquivo não existir, o G.ia segue normal. */
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=2'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();

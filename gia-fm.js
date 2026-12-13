@@ -332,9 +332,12 @@
   /* LHs previstas = romaneio das ondas (db.pacotes agrupado por lhTrip) */
   function plannedLoads() {
     const d = dbRef(); const out = {};
+    const today = dayKey();
     ((d && d.pacotes) || []).forEach((p) => {
       const lh = String(p.lhTrip || '').trim(); if (!lh) return;
       const wave = p.turno || '';
+      const od = d.turnos && d.turnos[wave] && d.turnos[wave].operationDay;     // só romaneio do dia de hoje (não mistura arquivo de outro dia)
+      if (od && String(od).slice(0, 10) !== today) return;
       const key = `${wave}|${lh}`;
       const e = out[key] || (out[key] = { key, lh, wave, hub: p.destino || p.cidade || '', dock: '', expected: 0 });
       e.expected += 1;
@@ -437,6 +440,70 @@
     if (d.type === 'FM_DATA' && d.payload) { fmIngestLiveData(d.payload); fmRender(); }
   });
 
+
+  /* ================= 3b) FM ao vivo (SPX, gravado pela extensão) — separado do Last Mile ================= */
+  st.ops = { stations: {}, sel: '', date: '', data: null, unsubStations: null, unsubDay: null, listening: false };
+  const todayStr = () => dayKey();
+  function opsListen() {
+    const o = st.ops;
+    if (!o.listening) {
+      o.listening = true;
+      fbListen('giaFmStations', (v) => { o.stations = v || {}; if (!o.sel) { const k = Object.keys(o.stations)[0]; if (k) { o.sel = k; opsBindDay(); } } fmOpsRender(); }).catch(() => {});
+    }
+  }
+  async function opsBindDay() {
+    const o = st.ops; if (o.unsubDay) { try { o.unsubDay(); } catch (_) {} o.unsubDay = null; }
+    if (!o.sel) return;
+    const day = o.date || todayStr();
+    try {
+      const d = await fb(); const ref = d.ref(`giaFmDay/${o.sel}/${day}`);
+      const h = ref.on('value', (sn) => { o.data = sn.val() || null; fmOpsRender(); });
+      o.unsubDay = () => ref.off('value', h);
+    } catch (_) { o.data = null; }
+  }
+  const mm = (min) => { const m = Math.round(Number(min) || 0); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`; };
+  const hm = (ms) => (ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' }) : '—');
+  function fmOpsRender() {
+    const box = $('fm-ops'); if (!box) return;
+    opsListen();
+    const o = st.ops, names = Object.entries(o.stations);
+    const day = o.date || todayStr(), d = o.data, isToday = day === todayStr();
+    const rec = (d && d.receiving) || null;
+    const loads = Object.values((d && d.loads) || {}).sort((a, b) => (b.lastDone || b.firstCreate || 0) - (a.lastDone || a.firstCreate || 0));
+    const stale = d && d.updatedAt && isToday && (Date.now() - Date.parse(d.updatedAt) > 5 * 60000);
+    const done = loads.filter((l) => l.status === 'SAIU'), open = loads.filter((l) => l.status !== 'SAIU');
+    const avgLoad = done.length ? Math.round(done.reduce((s, l) => s + (l.loadingMin || 0), 0) / done.length) : null;
+    const hours = (rec && rec.teamByHour) || [];
+    const maxH = Math.max(1, ...hours);
+    const sel = $('fm-ops-station');
+    if (sel && document.activeElement === sel) return;
+    box.innerHTML = `<div class="panel-box" style="margin-bottom:12px">
+      <div class="panel-title"><span>Operação FM no SPX · ${esc(d && d.station ? d.station.name : (o.stations[o.sel] || {}).name || 'sem estação')}</span>
+        <span><span class="fm-chip ${d ? (stale ? 'wait' : 'on') : 'wait'}">${d ? (stale ? 'Desatualizado' : (isToday ? 'Ao vivo' : 'Histórico')) : 'Sem dados'}</span> <small style="color:var(--text-muted)">${d ? `atualizado ${hhmm(d.updatedAt)}` : ''}</small></span></div>
+      <div class="fm-row">
+        <select id="fm-ops-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
+        <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-ops-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label>
+        <button class="btn btn-secondary btn-sm" id="fm-ops-today">Hoje</button>
+        <small style="color:var(--text-muted)">Cada dia fica salvo por data (não zera no SPX). Dados do Last Mile não entram aqui.</small>
+      </div>
+      ${d ? `<div class="fm-kpis">
+        <div class="fm-kpi"><small>Recebido no dia</small><b>${num(rec ? rec.total : 0)}</b><span>${num(rec ? rec.done : 0)} RTs concluídas${rec && rec.doing ? ` · ${num(rec.doing)} em andamento (${num(rec.doingQty)})` : ''}</span></div>
+        <div class="fm-kpi"><small>Cargas carregadas</small><b>${num(done.length)} / ${num(loads.length)}</b><span>saíram vs com pacotes no dia</span></div>
+        <div class="fm-kpi"><small>Tempo médio de carregamento</small><b>${avgLoad == null ? '—' : mm(avgLoad)}</b><span>do 1.º ao último TO fechado</span></div>
+        <div class="fm-kpi"><small>Pacotes expedidos</small><b>${num(loads.reduce((s, l) => s + (l.qty || 0), 0))}</b><span>${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs</span></div></div>
+      <div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Recebimento por hora (concluídas)</div>
+      <div style="display:flex;gap:3px;align-items:flex-end;height:70px">${hours.map((v, h) => `<div title="${h}h: ${num(v)}" style="flex:1;text-align:center"><div style="height:${Math.round(v / maxH * 56)}px;background:var(--primary,#2563eb);border-radius:3px 3px 0 0"></div><small style="font-size:9px;color:var(--text-muted)">${h}</small></div>`).join('')}</div>
+      <div style="overflow:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>
+        ${loads.length ? loads.map((l) => `<tr><td>${esc(l.lh || '—')}</td><td>${esc(l.dest)}</td><td>${num(l.tos)}</td><td>${num(l.qty)}</td><td>${hm(l.firstDone || l.firstCreate)}</td><td>${hm(l.lastDone)}</td><td>${l.loadingMin ? mm(l.loadingMin) : '—'}</td><td>${hm(l.departAt)}</td><td><span class="fm-chip ${l.status === 'SAIU' ? 'on' : 'wait'}">${l.status === 'SAIU' ? 'Saiu' : 'Carregando'}</span></td></tr>`).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--text-muted)">Nenhuma carga com pacotes neste dia.</td></tr>'}
+      </tbody></table></div>
+      ${rec && rec.operators && rec.operators.length ? `<div style="overflow:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Operador</th><th>RTs</th><th>Total</th></tr></thead><tbody>${rec.operators.slice(0, 15).map((p) => `<tr><td>${esc(p.n)} <small>${esc(p.o)}</small></td><td>${num(p.rts)}</td><td>${num(p.total)}</td></tr>`).join('')}</tbody></table></div>` : ''}`
+      : `<p style="color:var(--text-muted);margin:8px 0">${names.length ? 'Sem dados salvos para esta data.' : 'A extensão grava aqui quando o SPX estiver na estação FM Hub.'}</p>`}
+    </div>`;
+    const s2 = $('fm-ops-station'); if (s2) s2.onchange = () => { o.sel = s2.value; opsBindDay(); };
+    const dt = $('fm-ops-date'); if (dt) dt.onchange = () => { o.date = dt.value && dt.value !== todayStr() ? dt.value : ''; o.data = null; opsBindDay(); fmOpsRender(); };
+    const bt = $('fm-ops-today'); if (bt) bt.onclick = () => { o.date = ''; o.data = null; opsBindDay(); fmOpsRender(); };
+  }
+
   /* bipagem BR */
   async function fmScan(raw) {
     const br = compact(raw); const out = $('fm-scan-msg'); if (!br) return;
@@ -499,8 +566,7 @@
     const K = cons ? cons.t : k;
     const avgTxt = K.avg == null ? '—' : `${Math.round(K.avg / 60000)} min`;
     const avgCls = K.avg == null ? '' : (K.avg / 60000 > K.target ? 'bad' : 'ok');
-    let spx = '';
-    try { const hm = global.GIA_CENTRAL && GIA_CENTRAL.hourlyModel(); if (hm) spx = `<div class="fm-kpi"><small>Recebido no SPX hoje (RT)</small><b>${num(hm.total)}</b><span>${num(hm.rtCount)} tarefas · leitura da extensão</span></div>`; } catch (_) {}
+    const spx = '';   // dados do Last Mile (giaLive) NUNCA aparecem aqui
     const focus = keepFocus && doc.activeElement && doc.activeElement.id === 'fm-scan';
     const prevScan = ($('fm-scan') || {}).value || '', prevSel = ($('fm-scan-lh') || {}).value || '';
     root.innerHTML = `
@@ -517,6 +583,7 @@
           <textarea id="fm-api-headers" class="form-control" rows="2" placeholder="Cabeçalhos (um por linha: Nome: valor)">${esc(c.apiHeaders)}</textarea>
           <div class="fm-row"><button class="btn btn-primary btn-sm" id="fm-cfg-save">Salvar</button><small style="color:var(--text-muted)">Limite de descarga e meta em minutos. A extensão também pode enviar cargas por postMessage (FM_DATA).</small></div>
         </div>
+        <div id="fm-ops"></div>
         <div class="fm-kpis">
           <div class="fm-kpi"><small>Cargas / LHs recebidas</small><b>${num(K.doneLh)} / ${num(K.totalLh)}</b><span>concluídas vs previstas</span></div>
           <div class="fm-kpi"><small>Pacotes (BR) conferidos</small><b>${num(K.rec)} / ${num(K.exp)}</b><span>${K.exp ? Math.round(K.rec * 100 / K.exp) : 0}% do previsto</span></div>
@@ -527,6 +594,7 @@
         </div>
       </div>
       ${cons ? consolidatedHtml(cons) : `
+      <div class="panel-box" style="font-size:12px;color:var(--text-muted)">Origem dos números: <b>Previstos</b> = romaneio das ondas importado hoje (coluna LH Trip) · <b>Recebidos/conferidos</b> = BRs bipados nesta tela ou enviados ao vivo · <b>Recebido no SPX (RT)</b> = leitura da extensão em Gerenciamento de Recebimento (não separa FM, LH ou XPT).</div>
       <div class="panel-box"><div class="panel-title"><span>Conferência &amp; bipagem de pacotes (BR)</span></div>
         <div class="fm-row"><select id="fm-scan-lh" class="form-control"><option value="">Qualquer carga (automático pelo romaneio)</option>${list.map((l) => `<option value="${esc(l.k)}" ${prevSel === l.k ? 'selected' : ''}>${esc(l.wave)} · ${esc(l.lh)}</option>`).join('')}</select>
           <input id="fm-scan" class="form-control fm-scan" style="min-width:280px" placeholder="Bipe o BR e tecle Enter" autocomplete="off" value="${esc(prevScan)}"></div>
@@ -536,6 +604,7 @@
         ${list.length ? list.map((l) => rowHtml(l, c)).join('') : `<tr><td colspan="9" style="color:var(--text-muted)">Sem cargas ainda. Importe o romaneio da onda (LH Trip) ou aguarde dados ao vivo.</td></tr>`}
         </tbody></table></div></div>
       <div class="panel-box"><div class="panel-title"><span>Divergências e leituras recentes</span></div><div class="fm-scroll">${scansHtml()}</div></div>`}`;
+    try { fmOpsRender(); } catch (e2) { console.warn('[GIA-FM] ops', e2); }
     paintLive(); bindFm(root);
     if (focus || (keepFocus && lastScanFocus)) { const s = $('fm-scan'); if (s) { s.value = ''; s.focus(); } }
   }
