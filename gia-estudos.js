@@ -16,9 +16,10 @@
 
   /* ---------- operação: FM e LM têm SOPs diferentes e nunca se misturam ---------- */
   const docOps = (id) => ((S.kb && S.kb.docs[id]) || {}).ops || 'FM';
-  const opsAvail = () => [...new Set(Object.keys((S.kb && S.kb.docs) || {}).map(docOps))].sort();
+  const allowedOps = () => { try { const u = user(); if (!u || u.role === 'ADMIN') return ['LM', 'FM']; const v = String(u.opsAccess || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => x === 'LM' || x === 'FM'); return v.length ? v : ['LM', 'FM']; } catch (_) { return ['LM', 'FM']; } };
+  const opsAvail = () => [...new Set(Object.keys((S.kb && S.kb.docs) || {}).map(docOps))].filter((o) => allowedOps().includes(o)).sort();
   function hubKind() { try { const n = String((user() && user().hubName) || (dbRef() && dbRef().config && dbRef().config.hubName) || ''); return /^FM/i.test(n) ? 'FM' : (/^LM/i.test(n) ? 'LM' : ''); } catch (_) { return ''; } }
-  function curOps() { const av = opsAvail(); if (isCourse()) { const k = String((C.prof && C.prof.course) || ''); if (k === 'FM' || k === 'LM') return k; return ''; } if (S.ops && av.includes(S.ops)) return S.ops; const k = hubKind(); S.ops = av.includes(k) ? k : (av[0] || ''); return S.ops; }
+  function curOps() { const av = opsAvail(); if (isCourse()) { const k = String((C.prof && C.prof.course) || ''); if ((k === 'FM' || k === 'LM') && allowedOps().includes(k)) return k; return ''; } if (S.ops && av.includes(S.ops)) return S.ops; const k = hubKind(); S.ops = av.includes(k) ? k : (av[0] || ''); return S.ops; }
   const inOps = (c) => docOps(c.doc) === curOps();
 
   /* ---------- busca (BM25 simples, em português) ---------- */
@@ -386,8 +387,9 @@
     if (isCourse()) {
       if (!C.loaded) { body.innerHTML = '<p>Carregando o curso…</p>'; cursoLoad().then(() => paint()); return; }
       if (!isOpen()) { body.innerHTML = `<div class="kb-card old"><b>Curso fechado.</b><br>${closedMsg()} 💙</div>`; return; }
+      if (!C.prof.course && allowedOps().length === 1) { C.prof.course = allowedOps()[0]; try { F().fbSet(`giaCurso/profile/${me().key}`, C.prof); } catch (_) {} }
       if (!C.prof.course) {
-        body.innerHTML = `<div class="kb-card"><b>Qual curso você vai fazer?</b><br><small>Cada equipe faz o seu curso. Escolha o da sua equipe — depois de começar não dá para trocar.</small><div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" data-pc="LM">Last Mile (LM)</button><button class="btn btn-primary" data-pc="FM">First Mile (FM)</button></div></div>`;
+        body.innerHTML = `<div class="kb-card"><b>Qual curso você vai fazer?</b><br><small>Cada equipe faz o seu curso. Escolha o da sua equipe — depois de começar não dá para trocar.</small><div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap">${allowedOps().includes('LM') ? '<button class="btn btn-primary" data-pc="LM">Last Mile (LM)</button>' : ''}${allowedOps().includes('FM') ? '<button class="btn btn-primary" data-pc="FM">First Mile (FM)</button>' : ''}</div></div>`;
         body.querySelectorAll('[data-pc]').forEach((b) => { b.onclick = async () => { C.prof.course = b.dataset.pc; try { await F().fbSet(`giaCurso/profile/${me().key}`, C.prof); } catch (_) {} paint(); }; });
         return;
       }

@@ -88,12 +88,12 @@
   const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
   function allowedViews() {
     const u = user();
-    if (isCourse()) return ['view-estudos'];
+    if (isCourse()) return ['view-estudos', ...((u && Array.isArray(u.allowedViews) ? u.allowedViews : []).filter((x) => x !== 'view-fm' && x !== 'ALL' && x !== 'view-estudos'))];
     const a = u && u.allowedViews;
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { if (isCourse()) return v === 'view-estudos'; const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-estudos'; };
+  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -237,7 +237,7 @@
       const self = this, args = arguments;
       cloudLogin(u, p).then((rec) => {
         if (!rec) return orig.apply(self, args);
-        const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], cloud: true });
+        const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], opsAccess: rec.opsAccess || '', cloud: true });
         if (rec.mustChangePassword === true) askNewPassword(rec, go); else go();
       }).catch(() => orig.apply(self, args));
     };
@@ -277,7 +277,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = isCourse() ? (v === 'view-estudos' ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-estudos') ? '' : 'none');
+      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-estudos') ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -285,8 +285,8 @@
     });
     const usersBtn = $('menu-users-btn'); // controle de acessos só para ADMIN (regra existente do sistema)
     if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
-    if (isCourse()) doc.querySelectorAll('button, .badge, .chip, span, div').forEach((e) => { if (e.children.length > 1) return; const t = (e.textContent || '').trim(); if (/^(Modo Operador|Sincronizar$|Raio:)/.test(t) || /^Unidade Ativa/i.test(t)) e.style.display = 'none'; });
-    if (isCourse()) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
+    if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('button, .badge, .chip, span, div').forEach((e) => { if (e.children.length > 1) return; const t = (e.textContent || '').trim(); if (/^(Modo Operador|Sincronizar$|Raio:)/.test(t) || /^Unidade Ativa/i.test(t)) e.style.display = 'none'; });
+    if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
   }
   /* adiciona o perfil "Auxiliar de Logística (somente curso)" em qualquer seletor de perfil do cadastro de usuários */
   function addCourseRole() {
@@ -713,20 +713,24 @@
     return `<label><input type="checkbox" id="fm-all" ${all ? 'checked' : ''}> Liberar o sistema inteiro (ALL)</label>
       <div class="fm-scroll" style="max-height:200px;margin-top:6px">${ALL_VIEWS.map(([v, n]) => `<label style="display:block;margin:2px 0"><input type="checkbox" class="fm-vw" value="${v}" ${v === 'view-fm' ? 'checked disabled' : ((selected || []).includes(v) ? 'checked' : '')}> ${esc(n)}</label>`).join('')}</div>`;
   }
+  const opsKindOf = (name) => (/^\s*FM/i.test(name || '') ? 'FM' : (/^\s*LM/i.test(name || '') ? 'LM' : 'LM,FM'));
+  const opsSelect = (id, cur, hubName) => { const v = cur || opsKindOf(hubName); return `<label>Operação (qual SOP/curso ele acessa)</label><select id="${id}" class="form-control"><option value="LM" ${v === 'LM' ? 'selected' : ''}>LM (Last Mile)</option><option value="FM" ${v === 'FM' ? 'selected' : ''}>FM (First Mile)</option><option value="LM,FM" ${v === 'LM,FM' ? 'selected' : ''}>LM e FM (os dois)</option></select>`; };
+  const courseViews = (m) => ['view-estudos', ...[...m.querySelectorAll('.fm-vw:checked:not(:disabled)')].map((x) => x.value).filter((x) => x !== 'view-fm' && x !== 'view-estudos')];
   const readViews = (m) => (m.querySelector('#fm-all').checked ? ['ALL'] : ['view-fm', ...[...m.querySelectorAll('.fm-vw:checked:not(:disabled)')].map((x) => x.value)]);
   function approveDialog(id) {
     const r = (st.requests || {})[id]; if (!r) return;
     modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
       <label>Perfil</label><select id="fm-ap-role" class="form-control"><option value="ANALISTA">Analista / Operacional</option><option value="GESTOR">Gestor</option><option value="ADMIN">Administrador</option><option value="OPERADOR_CURSO" ${/Auxiliar/i.test(r.cargo || '') ? 'selected' : ''}>Auxiliar de Logística (somente curso)</option></select>
       <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
-      <label>Telas liberadas</label>${viewChecks(['view-fm'])}
+      ${opsSelect('fm-ap-ops', '', r.hubName)}
+      <label>Telas liberadas</label><small style="color:var(--text-muted)">Para "Auxiliar de Logística (somente curso)": sem marcar nada = vê só o curso. Marque aqui só o que mais ele pode ver.</small>${viewChecks(['view-fm'])}
       <div class="fm-row"><button class="btn btn-primary" id="fm-ap-ok">Aprovar e gerar senha</button><button class="btn btn-secondary" id="fm-ap-cancel">Cancelar</button></div><div id="fm-ap-msg" class="fm-msg"></div>`,
     (m, close) => {
       m.querySelector('#fm-ap-cancel').onclick = close;
       m.querySelector('#fm-ap-ok').onclick = async () => {
         const hub = await registerHub(m.querySelector('#fm-ap-hub').value || r.hubName);
         const pass = tempPassword(), salt = randHex(8), hash = await sha256(`${salt}:${pass}`);
-        const roleSel = m.querySelector('#fm-ap-role').value; const rec = { id: r.ops, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'OPERADOR_CURSO' ? ['view-estudos'] : readViews(m), passHash: hash, salt, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
+        const roleSel = m.querySelector('#fm-ap-role').value; const rec = { id: r.ops, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, passHash: hash, salt, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
         try { await fbSet(`giaAccess/users/${idKey(r.ops)}`, rec); await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' }); }
         catch (e) { m.querySelector('#fm-ap-msg').className = 'fm-msg bad'; m.querySelector('#fm-ap-msg').textContent = 'Falha ao gravar no banco. Tente de novo.'; return; }
         safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name})`);
@@ -745,13 +749,14 @@
     modal(`<h3>Permissões de ${esc(rec.name)}</h3>
       <label>Perfil</label><select id="fm-pm-role" class="form-control">${['ANALISTA', 'GESTOR', 'ADMIN', 'OPERADOR_CURSO'].map((r) => `<option value="${r}" ${rec.role === r ? 'selected' : ''}>${r === 'OPERADOR_CURSO' ? 'Auxiliar de Logística (somente curso)' : r}</option>`).join('')}</select>
       <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
-      <label>Telas liberadas</label>${viewChecks(rec.allowedViews)}
+      ${opsSelect('fm-pm-ops', rec.opsAccess, rec.hubName)}
+      <label>Telas liberadas</label><small style="color:var(--text-muted)">Auxiliar de Logística (somente curso): sem marcar nada = só o curso.</small>${viewChecks(rec.allowedViews)}
       <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div>`,
     (m, close) => {
       m.querySelector('#fm-pm-cancel').onclick = close;
       m.querySelector('#fm-pm-ok').onclick = async () => {
         const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
-        await fbUpdate(`giaAccess/users/${idKey(rec.id)}`, { role: m.querySelector('#fm-pm-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: m.querySelector('#fm-pm-role').value === 'OPERADOR_CURSO' ? ['view-estudos'] : readViews(m) });
+        await fbUpdate(`giaAccess/users/${idKey(rec.id)}`, { role: m.querySelector('#fm-pm-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: m.querySelector('#fm-pm-role').value === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value });
         safeLog('USER_PERMISSION', rec.id, 'Permissões atualizadas'); close(); renderCloudUsers();
       };
     });
