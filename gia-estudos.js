@@ -8,15 +8,16 @@
   const $ = (id) => doc.getElementById(id);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const F = () => global.GIA_FM || {};
-  const user = () => { try { return global.currentUser || null; } catch (_) { return null; } };
-  const isManager = () => { const u = user(); return !u || ['ADMIN', 'GESTOR'].includes(String(u.role || '').toUpperCase()); };
+  const user = () => { try { return (typeof currentUser !== 'undefined' && currentUser) || global.currentUser || null; } catch (_) { return null; } };
+  const dbRef = () => { try { return (typeof db !== 'undefined' && db) || global.db || null; } catch (_) { return null; } };
+  const isManager = () => { const u = user(); return !!u && ['ADMIN', 'GESTOR'].includes(String(u.role || '').toUpperCase()); };
   const S = { kb: null, idx: null, img: {}, boost: {}, tab: 'ask', answer: null, loading: false, err: '', quiz: null, open: null, progress: null, ops: '' };
 
 
   /* ---------- operação: FM e LM têm SOPs diferentes e nunca se misturam ---------- */
   const docOps = (id) => ((S.kb && S.kb.docs[id]) || {}).ops || 'FM';
   const opsAvail = () => [...new Set(Object.keys((S.kb && S.kb.docs) || {}).map(docOps))].sort();
-  function hubKind() { try { const n = String((user() && user().hubName) || (global.db && global.db.config && global.db.config.hubName) || ''); return /^FM/i.test(n) ? 'FM' : (/^LM/i.test(n) ? 'LM' : ''); } catch (_) { return ''; } }
+  function hubKind() { try { const n = String((user() && user().hubName) || (dbRef() && dbRef().config && dbRef().config.hubName) || ''); return /^FM/i.test(n) ? 'FM' : (/^LM/i.test(n) ? 'LM' : ''); } catch (_) { return ''; } }
   function curOps() { const av = opsAvail(); if (isCourse()) { const k = String((C.prof && C.prof.course) || ''); if (k === 'FM' || k === 'LM') return k; return ''; } if (S.ops && av.includes(S.ops)) return S.ops; const k = hubKind(); S.ops = av.includes(k) ? k : (av[0] || ''); return S.ops; }
   const inOps = (c) => docOps(c.doc) === curOps();
 
@@ -227,7 +228,7 @@
   const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
   const eligible = () => isCourse();
   const DEF = { cut: 97, qPerModule: 10, maxTry: 2, maxLeave: 3, start: '', end: '', prizeEnabled: false };
-  const isAdmin = () => { const u = user(); return !u || String(u.role || '').toUpperCase() === 'ADMIN'; };
+  const isAdmin = () => { const u = user(); return !!u && String(u.role || '').toUpperCase() === 'ADMIN'; };
   const todayCG = () => { try { return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Campo_Grande' }).format(new Date()); } catch (_) { return new Date().toISOString().slice(0, 10); } };
   const roundId = () => C.cfg.start || '';
   const isOpen = () => !!(C.cfg.start && C.cfg.end && todayCG() >= C.cfg.start && todayCG() <= C.cfg.end);

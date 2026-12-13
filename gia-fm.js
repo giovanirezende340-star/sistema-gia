@@ -285,6 +285,7 @@
     });
     const usersBtn = $('menu-users-btn'); // controle de acessos só para ADMIN (regra existente do sistema)
     if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
+    if (isCourse()) doc.querySelectorAll('button, .badge, .chip, span, div').forEach((e) => { if (e.children.length > 1) return; const t = (e.textContent || '').trim(); if (/^(Modo Operador|Sincronizar$|Raio:)/.test(t) || /^Unidade Ativa/i.test(t)) e.style.display = 'none'; });
     if (isCourse()) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
   }
   /* adiciona o perfil "Auxiliar de Logística (somente curso)" em qualquer seletor de perfil do cadastro de usuários */
