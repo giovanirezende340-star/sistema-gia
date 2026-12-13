@@ -103,7 +103,25 @@
     .kb-sec{border:1px solid var(--border,#1b3358);border-radius:10px;margin:6px 0}.kb-sec>summary{cursor:pointer;padding:9px 12px;font-weight:600}.kb-sec .in{padding:4px 14px 12px}
     .kb-q button.opt{display:block;width:100%;text-align:left;margin:6px 0;padding:9px 12px;border-radius:9px;border:1px solid var(--border,#26405f);background:transparent;color:inherit;cursor:pointer}
     .kb-q button.opt.good{border-color:#10b981;background:rgba(16,185,129,.14)}.kb-q button.opt.bad{border-color:#ef4444;background:rgba(239,68,68,.14)}
-    .kb-zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;display:flex;align-items:center;justify-content:center;cursor:zoom-out}.kb-zoom img{max-width:94vw;max-height:92vh;border-radius:10px}`;
+    .kb-zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;display:flex;align-items:center;justify-content:center;cursor:zoom-out}.kb-zoom img{max-width:94vw;max-height:92vh;border-radius:10px}
+    @media (max-width:720px){
+      body.gia-course #app-shell{display:block!important}
+      body.gia-course .sidebar,body.gia-course aside,body.gia-course #menu-toggle{display:none!important}
+      body.gia-course .main-content,body.gia-course main,body.gia-course .content{margin-left:0!important;width:100%!important;max-width:100%!important;padding:10px!important}
+      #kb-root{padding:0 2px}
+      .kb-tabs{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:6px;-webkit-overflow-scrolling:touch}.kb-tabs button{white-space:nowrap;flex:0 0 auto;padding:10px 14px;font-size:14px}
+      .kb-card{padding:12px;margin:8px 0}
+      .kb-q h4{font-size:17px;line-height:1.4}.kb-q button.opt{padding:14px;font-size:16px;line-height:1.35;margin:8px 0}
+      .kb-q .btn,#kb-back,#kb-next{width:100%;padding:14px;font-size:16px;margin-top:10px}
+      .kb-sec>summary{padding:12px;font-size:15px}.kb-text p{font-size:15px;line-height:1.6}.kb-img img{max-height:200px;max-width:100%}
+      table.kb-mods,table.kb-mods tbody,table.kb-mods tr,table.kb-mods td{display:block;width:100%}table.kb-mods thead{display:none}
+      table.kb-mods tr{border:1px solid var(--border,#1b3358);border-radius:12px;padding:10px 12px;margin:8px 0;background:rgba(255,255,255,.03)}
+      table.kb-mods td{border:0!important;padding:3px 0!important}table.kb-mods td:first-child{font-weight:700;font-size:15px}
+      table.kb-mods td[data-l]::before{content:attr(data-l) ": ";color:var(--text-muted,#8ea5c2);font-size:12px}
+      table.kb-mods .btn{width:100%;padding:12px;margin-top:6px}
+      .kb-zoom .kb-card{max-width:92vw!important}.kb-zoom input{font-size:16px}
+      .fm-row input,.fm-row textarea{width:100%!important;min-width:0!important}
+    }`;
     doc.head.appendChild(s);
   }
   const lmMissing = () => S.kb && !opsAvail().includes('LM');
@@ -314,7 +332,7 @@
     const o = curOps(), ts = topicsOf(o), cfg = C.cfg, sc = score(o);
     body.innerHTML = `${shirtBanner()}<div class="kb-card" style="border-left-color:#ffb800"><b>🏆 Curso G.ia</b> — ${eligible() ? (cfg.prizeEnabled ? `todo Auxiliar de Logística que fechar o curso com nota geral de <b>${cfg.cut}% ou mais</b> ganha uma camiseta personalizada!` : 'modo treino (o prêmio ainda não foi ativado)') : 'a camiseta é só para Auxiliares de Logística; líderes, analistas e gestores fazem o curso para treinar.'}<br><small>Estude o módulo e faça o quiz dele logo depois. Cada módulo tem até ${cfg.maxTry} tentativas e vale a melhor.</small></div>
       <div class="kb-card"><b>📊 Nota geral: ${sc.pct}%</b> · módulos feitos ${sc.done}/${sc.n}<div class="kb-prog"><i style="width:${Math.min(100, sc.pct)}%"></i></div></div>
-      <table class="data-table" style="width:100%"><thead><tr><th>Módulo</th><th>Melhor nota</th><th>Tentativas</th><th></th></tr></thead><tbody>${ts.map((t) => { const m = modOf(t.id), left = cfg.maxTry - m.tries; return `<tr><td>${esc(t.title)}</td><td>${m.best ? `${m.best.ok}/${m.best.total} (${pct1(m.best.ok, m.best.total)}%)` : '—'}</td><td>${m.tries}/${cfg.maxTry}</td><td>${left > 0 ? `<button class="btn btn-secondary btn-sm" data-qt="${esc(t.id)}">${m.tries ? 'Tentar de novo' : 'Fazer quiz'}</button>` : '<small>concluído</small>'}</td></tr>`; }).join('')}</tbody></table>`;
+      <table class="data-table kb-mods" style="width:100%"><thead><tr><th>Módulo</th><th>Melhor nota</th><th>Tentativas</th><th></th></tr></thead><tbody>${ts.map((t) => { const m = modOf(t.id), left = cfg.maxTry - m.tries; return `<tr><td>${esc(t.title)}</td><td data-l="Melhor nota">${m.best ? `${m.best.ok}/${m.best.total} (${pct1(m.best.ok, m.best.total)}%)` : '—'}</td><td data-l="Tentativas">${m.tries}/${cfg.maxTry}</td><td>${left > 0 ? `<button class="btn btn-secondary btn-sm" data-qt="${esc(t.id)}">${m.tries ? 'Tentar de novo' : 'Fazer quiz'}</button>` : '<small>concluído</small>'}</td></tr>`; }).join('')}</tbody></table>`;
     body.querySelectorAll('[data-qt]').forEach((b) => { b.onclick = () => startSession(b.dataset.qt); });
   }
   /* ----- competição (gestor): ranking, camisetas, configuração, banco de perguntas ----- */
@@ -363,6 +381,7 @@
     if (S.loading) { body.innerHTML = '<p>Carregando a base de conhecimento…</p>'; return; }
     if (!S.kb && S.tab !== 'admin') { body.innerHTML = `<div class="kb-card old"><b>A base de conhecimento ainda não foi importada.</b><br>${isManager() ? 'Abra a aba "Base de conhecimento" e importe os arquivos kb_text.json e kb_img.json.' : 'Peça ao gestor para importar a base.'}${S.err ? `<br><small>${esc(S.err)}</small>` : ''}</div>`; return; }
     if (isCourse() && !['study', 'quiz'].includes(S.tab)) S.tab = 'study';
+    doc.body.classList.toggle('gia-course', isCourse());
     if (isCourse()) {
       if (!C.loaded) { body.innerHTML = '<p>Carregando o curso…</p>'; cursoLoad().then(() => paint()); return; }
       if (!isOpen()) { body.innerHTML = `<div class="kb-card old"><b>Curso fechado.</b><br>${closedMsg()} 💙</div>`; return; }
