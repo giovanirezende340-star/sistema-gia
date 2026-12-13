@@ -84,13 +84,15 @@
   const myHubKey = () => hubKey(myHubName());
   const st = { hub: '', consolidated: false, hubs: {}, requests: {}, fmState: { loads: {}, scans: {}, notes: '' }, live: { status: 'AGUARDANDO', lastSyncAt: '', error: '' }, ext: {}, timer: null, syncTimer: null, unsub: null, summaries: {} };
   const activeHub = () => st.hub || myHubKey();
+  const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
   function allowedViews() {
     const u = user();
+    if (isCourse()) return ['view-estudos'];
     const a = u && u.allowedViews;
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-estudos'; };
+  const viewAllowed = (v) => { if (isCourse()) return v === 'view-estudos'; const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -274,7 +276,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = (a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-estudos') ? '' : 'none';
+      b.style.display = isCourse() ? (v === 'view-estudos' ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-estudos') ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -282,6 +284,7 @@
     });
     const usersBtn = $('menu-users-btn'); // controle de acessos só para ADMIN (regra existente do sistema)
     if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
+    if (isCourse()) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
   }
   function hookOpenView() {
     const prev = global.openView;
@@ -309,6 +312,7 @@
         injectCss(); injectViews(); injectMenu(); applyScope();
         st.hub = ''; st.consolidated = false;
         bindHubState();
+        if (isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); return r; }
         const btn = doc.querySelector('[data-fm-view="view-fm"]');
         global.openView('view-fm', 'FM / First Mile', btn);
       } catch (e) { console.warn('[GIA-FM] iniciarApp', e); }
@@ -699,7 +703,7 @@
   function approveDialog(id) {
     const r = (st.requests || {})[id]; if (!r) return;
     modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
-      <label>Perfil</label><select id="fm-ap-role" class="form-control"><option value="ANALISTA">Analista / Operacional</option><option value="GESTOR">Gestor</option><option value="ADMIN">Administrador</option></select>
+      <label>Perfil</label><select id="fm-ap-role" class="form-control"><option value="ANALISTA">Analista / Operacional</option><option value="GESTOR">Gestor</option><option value="ADMIN">Administrador</option><option value="OPERADOR_CURSO">Operador (somente curso)</option></select>
       <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
       <label>Telas liberadas</label>${viewChecks(['view-fm'])}
       <div class="fm-row"><button class="btn btn-primary" id="fm-ap-ok">Aprovar e gerar senha</button><button class="btn btn-secondary" id="fm-ap-cancel">Cancelar</button></div><div id="fm-ap-msg" class="fm-msg"></div>`,
@@ -708,7 +712,7 @@
       m.querySelector('#fm-ap-ok').onclick = async () => {
         const hub = await registerHub(m.querySelector('#fm-ap-hub').value || r.hubName);
         const pass = tempPassword(), salt = randHex(8), hash = await sha256(`${salt}:${pass}`);
-        const rec = { id: r.ops, name: r.nome, role: m.querySelector('#fm-ap-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: readViews(m), passHash: hash, salt, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
+        const roleSel = m.querySelector('#fm-ap-role').value; const rec = { id: r.ops, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'OPERADOR_CURSO' ? ['view-estudos'] : readViews(m), passHash: hash, salt, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
         try { await fbSet(`giaAccess/users/${idKey(r.ops)}`, rec); await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' }); }
         catch (e) { m.querySelector('#fm-ap-msg').className = 'fm-msg bad'; m.querySelector('#fm-ap-msg').textContent = 'Falha ao gravar no banco. Tente de novo.'; return; }
         safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name})`);
@@ -725,7 +729,7 @@
   function permDialog(rec) {
     if (!rec) return;
     modal(`<h3>Permissões de ${esc(rec.name)}</h3>
-      <label>Perfil</label><select id="fm-pm-role" class="form-control">${['ANALISTA', 'GESTOR', 'ADMIN'].map((r) => `<option ${rec.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+      <label>Perfil</label><select id="fm-pm-role" class="form-control">${['ANALISTA', 'GESTOR', 'ADMIN', 'OPERADOR_CURSO'].map((r) => `<option ${rec.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
       <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
       <label>Telas liberadas</label>${viewChecks(rec.allowedViews)}
       <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div>`,
@@ -733,7 +737,7 @@
       m.querySelector('#fm-pm-cancel').onclick = close;
       m.querySelector('#fm-pm-ok').onclick = async () => {
         const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
-        await fbUpdate(`giaAccess/users/${idKey(rec.id)}`, { role: m.querySelector('#fm-pm-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: readViews(m) });
+        await fbUpdate(`giaAccess/users/${idKey(rec.id)}`, { role: m.querySelector('#fm-pm-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: m.querySelector('#fm-pm-role').value === 'OPERADOR_CURSO' ? ['view-estudos'] : readViews(m) });
         safeLog('USER_PERMISSION', rec.id, 'Permissões atualizadas'); close(); renderCloudUsers();
       };
     });
