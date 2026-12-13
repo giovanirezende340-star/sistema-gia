@@ -8,7 +8,7 @@
   const CFG_KEY = 'gia_fm_cfg_v1';
   const WAVES = ['AM1', 'AM2', 'PM'];
   const ALL_VIEWS = [
-    ['view-fm', 'FM (First Mile)'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
+    ['view-fm', 'FM (First Mile)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
     ['view-dashboard', 'Visão Geral do Dia'], ['view-rotas', 'Rotas & Gaiolas'], ['view-recebimento', 'Recebimento (Meta & Ritmo)'],
     ['view-coleta', 'Coleta de Volumosos'], ['view-realocar', 'Realocar (Não Coube)'], ['view-salvamento', 'Salvamento / Etiqueta PDF'],
     ['view-mapa', 'Mapa Estilo Circuit'], ['view-auditoria', 'Monitor VT e Mesas'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo'],
@@ -67,6 +67,16 @@
   async function fbUpdate(path, value) { const d = await fb(); await d.ref(path).update(value); }
   async function fbListen(path, cb) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val())); }
 
+
+  /* ---------- identidade visual do login (mantém a animação de fundo; só troca logo e subtítulo) ---------- */
+  const LOGO_SVG = '<svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="G.ia"><defs><linearGradient id="gialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1c44"/><stop offset="1" stop-color="#1d5fb8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gialg)"/><path d="M69 69.2A28 28 0 1 1 69 36.8" fill="none" stroke="#fff" stroke-width="11.5" stroke-linecap="butt"/><rect x="47" y="48.5" width="21" height="11" fill="#fff"/><circle cx="70.5" cy="54" r="6.4" fill="#ffb800"/><rect x="66" y="27" width="5" height="9" rx="1.5" fill="#38bdf8"/><rect x="74" y="21" width="5" height="15" rx="1.5" fill="#38bdf8"/><rect x="82" y="14" width="5" height="22" rx="1.5" fill="#ffb800"/></svg>';
+  function brandLogin() {
+    const box = doc.getElementById('login-logo-box');
+    if (box && !box.dataset.gia) { box.dataset.gia = '1'; box.innerHTML = LOGO_SVG; box.style.padding = '0'; box.style.background = 'transparent'; box.style.border = '0'; box.style.boxShadow = 'none'; box.style.overflow = 'hidden'; }
+    const sub = doc.querySelector('#login-screen .login-card .sub');
+    if (sub && !sub.dataset.gia) { sub.dataset.gia = '1'; sub.textContent = 'Gestão Inteligente · Last Mile & First Mile'; }
+  }
+
   /* ---------------- hub e perfil ---------------- */
   const isManager = () => { const u = user(); return !u || ['ADMIN', 'GESTOR'].includes(String(u.role || '').toUpperCase()); };
   const defaultHub = () => { const d = dbRef(); return (d && d.config && d.config.hubName) || 'LM Hub_MS_Campo Grande'; };
@@ -80,7 +90,7 @@
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm'; };
+  const viewAllowed = (v) => { const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -235,6 +245,7 @@
   function sectionHtml() {
     return `
     <section id="view-fm" class="view-section"><div id="fm-root"></div></section>
+    <section id="view-estudos" class="view-section"><div id="kb-root"></div></section>
     <section id="view-reporte-diario" class="view-section"><div id="fm-report-root"></div></section>
     <section id="view-fm-extensao" class="view-section"><div id="fm-ext-root"></div></section>`;
   }
@@ -252,6 +263,7 @@
     g.innerHTML = `<button class="nav-parent active" onclick="toggleSub(this)"><span>🚚 FM (First Mile)</span><span>▾</span></button>
       <div class="nav-sub">
         <button class="nav-item" data-fm-view="view-fm" onclick="openView('view-fm','FM / First Mile',this)">FM (First Mile)</button>
+        <button class="nav-item" data-fm-view="view-estudos" onclick="openView('view-estudos','Estudos &amp; Assistente G.ia',this)">🧠 Estudos &amp; Assistente</button>
         <button class="nav-item" data-fm-view="view-reporte-diario" onclick="openView('view-reporte-diario','FM / Reporte Diário',this)">Reporte Diário</button>
         <button class="nav-item" data-fm-view="view-fm-extensao" onclick="openView('view-fm-extensao','FM / Extensão & Instruções',this)">Extensão &amp; Instruções</button>
       </div>`;
@@ -262,7 +274,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = (a === 'ALL' || !v || a.includes(v) || v === 'view-fm') ? '' : 'none';
+      b.style.display = (a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-estudos') ? '' : 'none';
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -279,6 +291,7 @@
       const r = prev.apply(this, arguments);
       try {
         if (viewId === 'view-fm') fmRender();
+        if (viewId === 'view-estudos' && global.GIA_KB) global.GIA_KB.render();
         if (viewId === 'view-reporte-diario') reportRender();
         if (viewId === 'view-fm-extensao') extRender();
         if (viewId === 'view-usuarios') accessPanelRender();
@@ -805,12 +818,12 @@
 
   /* ================= start ================= */
   function boot() {
-    injectCss(); addLoginLink(); hookLogin(); hookOpenView(); hookIniciarApp(); restartAutoSync();
+    injectCss(); addLoginLink(); brandLogin(); hookLogin(); hookOpenView(); hookIniciarApp(); restartAutoSync();
     if (st.timer) clearInterval(st.timer); st.timer = setInterval(tickTimers, 1000);
     // sessão já aberta (F5 com sessão salva): garante menu/escopo
     if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
   }
-  global.GIA_FM = { fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
+  global.GIA_FM = { fbGet, fbSet, fb, fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
   global.fmIngestLiveData = fmIngestLiveData; global.fmSyncApi = fmSyncApi;
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
 })(window);
