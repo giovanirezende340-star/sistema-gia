@@ -8,7 +8,7 @@
   const CFG_KEY = 'gia_fm_cfg_v1';
   const WAVES = ['AM1', 'AM2', 'PM'];
   const ALL_VIEWS = [
-    ['view-fm', 'FM (First Mile)'], ['view-fm-ritmo', 'Ritmo FM (Recebimento & Carregamento)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
+    ['view-fm', 'FM (First Mile)'], ['view-fm-ritmo', 'Ritmo FM (Recebimento & Carregamento)'], ['view-radar', 'Radar G.ia (alertas)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
     ['view-dashboard', 'Visão Geral do Dia'], ['view-rotas', 'Rotas & Gaiolas'], ['view-recebimento', 'Recebimento (Meta & Ritmo)'],
     ['view-coleta', 'Coleta de Volumosos'], ['view-realocar', 'Realocar (Não Coube)'], ['view-salvamento', 'Salvamento / Etiqueta PDF'],
     ['view-mapa', 'Mapa Estilo Circuit'], ['view-auditoria', 'Monitor VT e Mesas'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo'],
@@ -121,7 +121,7 @@
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-estudos'; };
+  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -315,7 +315,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-estudos') ? '' : 'none');
+      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-estudos') ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -514,7 +514,10 @@
 
   /* ================= 3b) FM ao vivo (SPX, gravado pela extensão) — separado do Last Mile ================= */
   st.ops = { stations: {}, sel: '', date: '', data: null, unsubStations: null, unsubDay: null, listening: false };
-  const todayStr = () => dayKey();
+  /* Dia de produção do FM: vira às 10:00 (Campo Grande). O turno que passa da meia-noite fica no dia em que começou. */
+  const fmShiftDay = (t) => new Date((t || Date.now()) - 14 * 3600000).toISOString().slice(0, 10);   // UTC-4 menos 10h de corte
+  const todayStr = () => fmShiftDay();
+  const SHIFT_HOURS = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   function opsListen() {
     const o = st.ops;
     if (!o.listening) {
@@ -532,6 +535,7 @@
       o.unsubDay = () => ref.off('value', h);
     } catch (_) { o.data = null; }
   }
+  setInterval(() => { try { const o = st.ops; if (o && o.sel && !o.date && o.lastDay && o.lastDay !== todayStr()) { o.lastDay = todayStr(); o.data = null; opsBindDay(); } else if (o) o.lastDay = o.lastDay || todayStr(); } catch (_) {} }, 60000);
   const mm = (min) => { const m = Math.round(Number(min) || 0); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`; };
   const hm = (ms) => (ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' }) : '—');
 
@@ -555,6 +559,36 @@
         ${trips.map((t) => `<tr><td>${esc(t.trip)}</td><td>${dirTx[t.dir] || ''}</td><td>${esc(t.pre || '—')}</td><td>${esc((t.next || []).join(' / ') || '—')}</td><td>${q(t.packed)}</td><td>${q(t.loaded)}</td><td>${q(t.inbound)}</td><td>${esc(t.vehicle || '—')}</td><td>${t.arrivedAt ? hm(t.arrivedAt) : '—'}</td><td>${tripSt(t)}</td></tr>`).join('')}
       </tbody></table></div>` : ''}
       ${d && d.apiErrors && d.apiErrors.length ? `<small style="color:var(--text-muted)">Leitura parcial: ${esc(d.apiErrors.join(' · '))}</small>` : ''}
+    </div>`;
+  }
+
+  /* Fluxo do dia no FM: coleta → descarga → recebimento → separação → carregamento. Só mostra o que o SPX entregou; códigos ainda não confirmados aparecem crus. */
+  function fmFlowBlock(d) {
+    if (!d) return '';
+    const hv = d.handovers || null, so = d.sorting || null, pk = d.pickup || null, rec = d.receiving || {}, pkg = d.packing || {};
+    const start = d.shiftStart || 0, now = Date.now();
+    const q = (d.queue || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0));
+    const dockTx = (x) => (x.status === 2 ? '<span class="fm-chip on">Vazia</span>' : `<span class="fm-chip wait">Ocupada (cód. ${x.status})</span>`);
+    const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
+    const pkChips = pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">status ${esc(k)}: ${num(v)}</span>`).join(' ') : '';
+    return `<div style="margin:10px 0">
+      <div class="fm-kpis">
+        <div class="fm-kpi"><small>1 · Coleta (pedidos criados hoje)</small><b>${pk ? num(pk.total) : '—'}</b><span>pedidos de coleta; pacotes por pedido não vêm do SPX</span></div>
+        <div class="fm-kpi"><small>2 · Descarga dos motoristas</small><b>${hv ? num(hv.drivers) + ' motoristas' : '—'}</b><span>${hv ? `${num(hv.qty)} pacotes · ${num(hv.recv)} recebidos · ${num(hv.hold)} retidos${hv.open ? ` · ${num(hv.open)} em andamento` : ''}` : 'sem dado'}</span></div>
+        <div class="fm-kpi"><small>3 · Recebimento (RT concluídas)</small><b>${num(rec.total || 0)}</b><span>${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}</span></div>
+        <div class="fm-kpi"><small>4 · Separação (Sorting)</small><b>${so ? num(so.orders) : '—'}</b><span>${so ? `${num(so.tasks)} tarefas · ${num(so.open)} abertas · ${num(so.tos)} TOs` : 'sem dado'}</span></div>
+        <div class="fm-kpi"><small>5 · Carregamento (TOs)</small><b>${num(pkg.total || 0)}</b><span>${num(pkg.tos || 0)} TOs com pacotes</span></div></div>
+      ${pkChips ? `<div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Pedidos de coleta por status do SPX (significado dos códigos a confirmar)</div><div style="display:flex;flex-wrap:wrap;gap:6px">${pkChips}</div>` : ''}
+      ${q.length ? `<div style="font-size:12px;color:var(--text-muted);margin:10px 0 2px">Fila de motoristas (chegada no hub)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Veículo</th><th>Viagem</th><th>Chegada</th><th>Esperando</th></tr></thead><tbody>
+        ${q.map((x) => { const old = start && x.at < start - 3 * 3600000; return `<tr><td>${esc(x.name)}</td><td>${esc(x.veh)}</td><td>${esc(x.lh || '—')}</td><td>${hm(x.at)}${old ? ' <span class="fm-chip wait">antigo</span>' : ''}</td><td>${old ? '—' : dur(now - x.at)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+      ${hv && hv.items && hv.items.length ? `<div style="font-size:12px;color:var(--text-muted);margin:10px 0 2px">Descarga por motorista (hoje)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Pacotes</th><th>Recebidos</th><th>Retidos</th><th>Início</th><th>Fim</th><th>Duração</th><th>Quem recebeu</th><th>Status</th></tr></thead><tbody>
+        ${hv.items.map((x) => `<tr><td>${esc(x.driver)}</td><td>${num(x.qty)}</td><td>${num(x.act)}</td><td>${x.hold ? `<b style="color:#f59e0b">${num(x.hold)}</b>` : '0'}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td>${dur((x.end || now) - x.at)}</td><td>${esc(x.n)}</td><td><span class="fm-chip ${x.st === 3 ? 'on' : 'wait'}">${x.st === 3 ? 'Concluída' : 'Em andamento'}</span></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${d.docksOps && d.docksOps.length ? `<div style="font-size:12px;color:var(--text-muted);margin:10px 0 2px">Docas (operação)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Doca</th><th>Status</th><th>Veículo</th><th>Motorista</th><th>Ocupada há</th><th>Ociosa há</th><th>Esperando</th></tr></thead><tbody>
+        ${d.docksOps.map((x) => `<tr><td>${esc(x.name)}</td><td>${dockTx(x)}</td><td>${esc(x.vehicle || '—')}</td><td>${esc(x.driver || '—')}</td><td>${x.status === 2 ? '—' : dur(x.occSec * 1000)}</td><td>${x.status === 2 ? dur(x.idleSec * 1000) : '—'}</td><td>${num(x.waiting)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${so && so.recent && so.recent.length ? `<div style="font-size:12px;color:var(--text-muted);margin:10px 0 2px">Últimas tarefas de separação</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Tarefa</th><th>Operador</th><th>TOs</th><th>Pedidos</th><th>Destinos</th><th>Início</th><th>Fim</th><th>Status</th></tr></thead><tbody>
+        ${so.recent.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.n)}</td><td>${num(x.to)}</td><td>${num(x.ord)}</td><td>${num(x.dest)}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td><span class="fm-chip ${x.end ? 'on' : 'wait'}">${esc(x.st || '—')}</span></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${d.history && d.history.length > 1 ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Linha do tempo (a cada ~5 min) — para estudar o que cada número significa</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Hora</th><th>Coleta (total)</th><th>Descarga (pacotes)</th><th>Separados</th><th>Recebido</th><th>TOs</th><th>Fila</th><th>Docas ocup.</th></tr></thead><tbody>
+        ${d.history.slice(-24).reverse().map((p) => `<tr><td>${hm(p.t)}</td><td>${p.pkT == null ? '—' : num(p.pkT)}</td><td>${p.hv == null ? '—' : num(p.hv)}</td><td>${p.ss == null ? '—' : num(p.ss)}</td><td>${num(p.rc)}</td><td>${num(p.pack)}</td><td>${p.q == null ? '—' : p.q}</td><td>${p.dk == null ? '—' : p.dk}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     </div>`;
   }
   function fmOpsRender() {
@@ -585,9 +619,10 @@
         <div class="fm-kpi"><small>Cargas carregadas</small><b>${num(done.length)} / ${num(loads.length)}</b><span>saíram vs com pacotes no dia</span></div>
         <div class="fm-kpi"><small>Tempo médio de carregamento</small><b>${avgLoad == null ? '—' : mm(avgLoad)}</b><span>do 1.º ao último TO fechado</span></div>
         <div class="fm-kpi"><small>Pacotes expedidos</small><b>${num(loads.reduce((s, l) => s + (l.qty || 0), 0))}</b><span>${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs</span></div></div>
+      ${fmFlowBlock(d)}
       ${fmTripsBlock(d)}
       <div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Recebimento por hora (concluídas)</div>
-      <div style="display:flex;gap:3px;align-items:flex-end;height:70px">${hours.map((v, h) => `<div title="${h}h: ${num(v)}" style="flex:1;text-align:center"><div style="height:${Math.round(v / maxH * 56)}px;background:var(--primary,#2563eb);border-radius:3px 3px 0 0"></div><small style="font-size:9px;color:var(--text-muted)">${h}</small></div>`).join('')}</div>
+      <div style="display:flex;gap:3px;align-items:flex-end;height:70px">${SHIFT_HOURS.map((h) => { const v = Number(hours[h] || 0); return `<div title="${h}h: ${num(v)}" style="flex:1;text-align:center"><div style="height:${Math.round(v / maxH * 56)}px;background:var(--primary,#2563eb);border-radius:3px 3px 0 0"></div><small style="font-size:9px;color:var(--text-muted)">${h}</small></div>`; }).join('')}</div>
       <div style="overflow:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>
         ${loads.length ? loads.map((l) => `<tr><td>${esc(l.lh || '—')}</td><td>${esc(l.dest)}</td><td>${num(l.tos)}</td><td>${num(l.qty)}</td><td>${hm(l.firstDone || l.firstCreate)}</td><td>${hm(l.lastDone)}</td><td>${l.loadingMin ? mm(l.loadingMin) : '—'}</td><td>${hm(l.departAt)}</td><td><span class="fm-chip ${l.status === 'SAIU' ? 'on' : 'wait'}">${l.status === 'SAIU' ? 'Saiu' : 'Carregando'}</span></td></tr>`).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--text-muted)">Nenhuma carga com pacotes neste dia.</td></tr>'}
       </tbody></table></div>
@@ -621,6 +656,7 @@
     const rec = d.receiving || {}, pk = d.packing || {};
     const nowHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
     return ritmoTable('Recebimento (descarga) — ritmo por operador', 'tarefas RT concluídas, por hora', rec.operators, 'pacotes recebidos', nowHour, isToday)
+      + ritmoTable('Separação (Sorting / classificação assistida) — ritmo por operador', 'pedidos separados, por hora', (d.sorting && d.sorting.operators) || [], 'pedidos separados', nowHour, isToday)
       + ritmoTable('Carregamento (criação de TOs / alocação) — ritmo por operador', 'TOs com pacotes, por hora', pk.operators, 'pacotes alocados em TOs', nowHour, isToday);
   }
   function ritmoRender() {
