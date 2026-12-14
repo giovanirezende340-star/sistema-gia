@@ -8,7 +8,7 @@
   const CFG_KEY = 'gia_fm_cfg_v1';
   const WAVES = ['AM1', 'AM2', 'PM'];
   const ALL_VIEWS = [
-    ['view-fm', 'FM (First Mile)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
+    ['view-fm', 'FM (First Mile)'], ['view-fm-ritmo', 'Ritmo FM (Recebimento & Carregamento)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
     ['view-dashboard', 'Visão Geral do Dia'], ['view-rotas', 'Rotas & Gaiolas'], ['view-recebimento', 'Recebimento (Meta & Ritmo)'],
     ['view-coleta', 'Coleta de Volumosos'], ['view-realocar', 'Realocar (Não Coube)'], ['view-salvamento', 'Salvamento / Etiqueta PDF'],
     ['view-mapa', 'Mapa Estilo Circuit'], ['view-auditoria', 'Monitor VT e Mesas'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo'],
@@ -121,7 +121,7 @@
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-estudos'; };
+  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -284,6 +284,7 @@
   function sectionHtml() {
     return `
     <section id="view-fm" class="view-section"><div id="fm-root"></div></section>
+    <section id="view-fm-ritmo" class="view-section"><div id="fm-ritmo-root"></div></section>
     <section id="view-estudos" class="view-section"><div id="kb-root"></div></section>
     <section id="view-reporte-diario" class="view-section"><div id="fm-report-root"></div></section>
     <section id="view-fm-extensao" class="view-section"><div id="fm-ext-root"></div></section>`;
@@ -302,6 +303,7 @@
     g.innerHTML = `<button class="nav-parent active" onclick="toggleSub(this)"><span>🚚 FM (First Mile)</span><span>▾</span></button>
       <div class="nav-sub">
         <button class="nav-item" data-fm-view="view-fm" onclick="openView('view-fm','FM / First Mile',this)">FM (First Mile)</button>
+        <button class="nav-item" data-fm-view="view-fm-ritmo" onclick="openView('view-fm-ritmo','FM / Ritmo',this)">Ritmo (Recebimento &amp; Carregamento)</button>
         <button class="nav-item" data-fm-view="view-estudos" onclick="openView('view-estudos','Estudos &amp; Assistente G.ia',this)">🧠 Estudos &amp; Assistente</button>
         <button class="nav-item" data-fm-view="view-reporte-diario" onclick="openView('view-reporte-diario','FM / Reporte Diário',this)">Reporte Diário</button>
         <button class="nav-item" data-fm-view="view-fm-extensao" onclick="openView('view-fm-extensao','FM / Extensão & Instruções',this)">Extensão &amp; Instruções</button>
@@ -313,7 +315,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-estudos') ? '' : 'none');
+      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-estudos') ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -343,6 +345,7 @@
       const r = prev.apply(this, arguments);
       try {
         if (viewId === 'view-fm') fmRender();
+        if (viewId === 'view-fm-ritmo') ritmoRender();
         if (viewId === 'view-estudos' && global.GIA_KB) global.GIA_KB.render();
         if (viewId === 'view-reporte-diario') reportRender();
         if (viewId === 'view-fm-extensao') extRender();
@@ -525,7 +528,7 @@
     const day = o.date || todayStr();
     try {
       const d = await fb(); const ref = d.ref(`giaFmDay/${o.sel}/${day}`);
-      const h = ref.on('value', (sn) => { o.data = sn.val() || null; fmOpsRender(); });
+      const h = ref.on('value', (sn) => { o.data = sn.val() || null; fmOpsRender(); try { ritmoRender(); } catch (_) {} });
       o.unsubDay = () => ref.off('value', h);
     } catch (_) { o.data = null; }
   }
@@ -594,6 +597,45 @@
     const s2 = $('fm-ops-station'); if (s2) s2.onchange = () => { o.sel = s2.value; opsBindDay(); };
     const dt = $('fm-ops-date'); if (dt) dt.onchange = () => { o.date = dt.value && dt.value !== todayStr() ? dt.value : ''; o.data = null; opsBindDay(); fmOpsRender(); };
     const bt = $('fm-ops-today'); if (bt) bt.onclick = () => { o.date = ''; o.data = null; opsBindDay(); fmOpsRender(); };
+  }
+
+
+  /* ================= Ritmo FM: ranking por operador (recebimento e carregamento), do que mais bipou ao que menos ================= */
+  function ritmoTable(title, sub, rows, unit, nowHour, isToday) {
+    const list = (rows || []).map((r) => {
+      const h = Object.entries(r.h || {}).map(([k, v]) => [Number(k), Number(v) || 0]).filter(([, v]) => v > 0);
+      const active = h.length || 1, best = h.reduce((m, [, v]) => Math.max(m, v), 0);
+      const last = isToday ? ((r.h && (r.h[nowHour] || r.h[String(nowHour)])) || 0) : (h.length ? h[h.length - 1][1] : 0);
+      return { ...r, avg: Math.round((r.total || 0) / active), best, last, activeH: h.length };
+    });
+    const max = Math.max(1, ...list.map((r) => r.total || 0)), sum = list.reduce((s, r) => s + (r.total || 0), 0);
+    const teamAvg = list.length ? Math.round(sum / list.length) : 0;
+    return `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>${title}</span><small style="color:var(--text-muted)">${sub}</small></div>
+      <div class="fm-kpis"><div class="fm-kpi"><small>Total</small><b>${num(sum)}</b><span>${unit}</span></div><div class="fm-kpi"><small>Operadores</small><b>${num(list.length)}</b><span>com produção no dia</span></div><div class="fm-kpi"><small>Média por operador</small><b>${num(teamAvg)}</b><span>${unit}</span></div></div>
+      ${list.length ? `<div style="overflow:auto;margin-top:8px"><table class="data-table"><thead><tr><th>#</th><th>Operador</th><th>Total</th><th>% do time</th><th>Média/h ativa</th><th>${isToday ? 'Hora atual' : 'Última hora'}</th><th>Melhor hora</th><th>Diferença p/ líder</th><th style="min-width:140px">Ritmo</th></tr></thead><tbody>
+        ${list.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.n)} <small>${esc(r.o)}</small></td><td><b>${num(r.total)}</b></td><td>${sum ? Math.round((r.total || 0) / sum * 100) : 0}%</td><td>${num(r.avg)}</td><td>${num(r.last)}</td><td>${num(r.best)}</td><td>${i === 0 ? '—' : '-' + num(list[0].total - (r.total || 0))}</td><td><div style="background:rgba(148,163,184,.2);border-radius:4px;height:10px"><div style="height:10px;border-radius:4px;width:${Math.round((r.total || 0) / max * 100)}%;background:${i === 0 ? '#10b981' : (i === list.length - 1 && list.length > 2 ? '#f59e0b' : 'var(--primary,#2563eb)')}"></div></div></td></tr>`).join('')}
+      </tbody></table></div>` : '<p style="color:var(--text-muted);margin:8px 0">Sem produção neste dia ainda.</p>'}</div>`;
+  }
+  function ritmoHtml(d, day, isToday) {
+    if (!d) return '<p style="color:var(--text-muted)">Sem dados do FM para esta data. A extensão grava aqui quando o SPX estiver na estação FM Hub.</p>';
+    const rec = d.receiving || {}, pk = d.packing || {};
+    const nowHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
+    return ritmoTable('Recebimento (descarga) — ritmo por operador', 'tarefas RT concluídas, por hora', rec.operators, 'pacotes recebidos', nowHour, isToday)
+      + ritmoTable('Carregamento (criação de TOs / alocação) — ritmo por operador', 'TOs com pacotes, por hora', pk.operators, 'pacotes alocados em TOs', nowHour, isToday);
+  }
+  function ritmoRender() {
+    const box = $('fm-ritmo-root'); if (!box) return;
+    opsListen();
+    const o = st.ops, day = o.date || todayStr(), isToday = day === todayStr();
+    if (o.sel && !o.unsubDay) opsBindDay();
+    const names = Object.entries(o.stations);
+    box.innerHTML = `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
+      <span><span class="fm-chip ${o.data ? 'on' : 'wait'}">${o.data ? (isToday ? 'Ao vivo' : 'Histórico') : 'Sem dados'}</span> <small style="color:var(--text-muted)">${o.data && o.data.updatedAt ? 'atualizado ' + hhmm(o.data.updatedAt) : ''}</small></span></div>
+      <div class="fm-row"><select id="fm-rt-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
+      <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-rt-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label><button class="btn btn-secondary btn-sm" id="fm-rt-today">Hoje</button></div></div>${ritmoHtml(o.data, day, isToday)}`;
+    const a = $('fm-rt-station'); if (a) a.onchange = () => { o.sel = a.value; opsBindDay(); };
+    const b = $('fm-rt-date'); if (b) b.onchange = () => { o.date = b.value && b.value !== todayStr() ? b.value : ''; o.data = null; opsBindDay(); ritmoRender(); };
+    const c = $('fm-rt-today'); if (c) c.onclick = () => { o.date = ''; o.data = null; opsBindDay(); ritmoRender(); };
   }
 
   /* bipagem BR */
