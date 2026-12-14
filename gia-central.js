@@ -886,4 +886,12 @@
 })(window);
 
 /* Carrega o módulo FM (separado): se o arquivo não existir, o G.ia segue normal. */
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=10'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); } catch(e){} })();
+(function(){ try { if (window.__giaGuardInstalled) return; window.__giaGuardInstalled = true;
+  var patchAuth = function(){ try { var au = firebase.auth(); if (au.__giaGuard) return; var orig = au.signInAnonymously.bind(au); var ready = new Promise(function(res){ var off = au.onAuthStateChanged(function(){ try { off(); } catch(_){} res(); }); setTimeout(res, 6000); }); au.signInAnonymously = function(){ return ready.then(function(){ if (au.currentUser) return { user: au.currentUser }; return orig(); }); }; au.__giaGuard = true; } catch(e){} };
+  var hook = function(){ if (!window.firebase || firebase.__giaInit) return !!(window.firebase && firebase.__giaInit);
+    firebase.__giaInit = true; var oi = firebase.initializeApp.bind(firebase);
+    firebase.initializeApp = function(){ var a = oi.apply(firebase, arguments); patchAuth(); return a; };
+    if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
+  if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
+} catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=11'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); } catch(e){} })();

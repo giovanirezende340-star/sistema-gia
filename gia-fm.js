@@ -57,6 +57,8 @@
     fbReady = (async () => {
       if (!global.firebase) throw new Error('Firebase indisponível');
       if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
+      /* espera o Firebase restaurar o login guardado antes de decidir entrar como anônimo */
+      const au0 = firebase.auth(); if (typeof au0.onAuthStateChanged === 'function') await new Promise((res) => { let done = false; const off = au0.onAuthStateChanged(() => { if (done) return; done = true; try { off(); } catch (_) {} res(); }); setTimeout(() => { if (!done) { done = true; res(); } }, 6000); });
       if (!firebase.auth().currentUser) await firebase.auth().signInAnonymously();
       return firebase.database();
     })().catch((e) => { fbReady = null; throw e; });
