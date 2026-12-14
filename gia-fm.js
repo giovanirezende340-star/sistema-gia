@@ -114,6 +114,7 @@
   function allowedViews() {
     const u = user();
     if (isCourse()) return ['view-estudos', ...((u && Array.isArray(u.allowedViews) ? u.allowedViews : []).filter((x) => x !== 'view-fm' && x !== 'ALL' && x !== 'view-estudos'))];
+    if (u && String(u.role || '').toUpperCase() === 'ADMIN') return 'ALL';
     const a = u && u.allowedViews;
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
@@ -245,9 +246,10 @@
     });
   }
   async function cloudLogin(u, p) {
-    const key = idKey(u); await fb();
-    let v = 1; try { const l = await fbGet(`giaLogin/${key}`); v = (l && l.v) || 1; } catch (_) {}
-    let cred; try { cred = await firebase.auth().signInWithEmailAndPassword(loginEmail(key, v), p); } catch (_) { return null; }
+    const isMail = /@/.test(u); const key = idKey(u); await fb();
+    let v = 1; if (!isMail) { try { const l = await fbGet(`giaLogin/${key}`); v = (l && l.v) || 1; } catch (_) {} }
+    /* o admin pode entrar com o e-mail real; as demais pessoas entram com o OPS */
+    let cred; try { cred = await firebase.auth().signInWithEmailAndPassword(isMail ? u.trim() : loginEmail(key, v), p); } catch (_) { return null; }
     let rec = null;
     try { const k = await fbGet(`giaUid/${cred.user.uid}`); if (k) rec = await fbGet(`giaProfiles/${k}`); } catch (_) {}
     if (!rec || rec.active === false) { try { await firebase.auth().signOut(); } catch (_) {} fbReady = null; return null; }
