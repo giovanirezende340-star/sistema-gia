@@ -88,7 +88,7 @@
 
     /* 4b) fila de motoristas, descarga, separação, docas e operação parada */
     var shiftStart = d.shiftStart || 0;
-    var waitingQ = (d.queue || []).filter(function (x) { return x.at && (!shiftStart || x.at >= shiftStart - 3 * 3600000); });
+    var waitingQ = (d.queue || []).filter(function (x) { return x.at && (!shiftStart || x.at >= shiftStart); });
     waitingQ.forEach(function (x) { var min = (now - x.at) / 60000;
       if (min > cfg.queueWaitMin && min < 24 * 60) A(min > cfg.queueWaitMin * 2 ? 'crit' : 'warn', 'Fila de motoristas', 'queue_' + x.id, x.name + ' na fila há ' + fmtMin(min), (x.veh ? x.veh + '. ' : '') + (x.lh ? 'Viagem ' + x.lh + '.' : ''), 'Confira se já pode entrar na doca ou se aguarda o carregamento terminar.'); });
     var hv = d.handovers;

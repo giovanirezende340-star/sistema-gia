@@ -541,15 +541,22 @@
 
   /* Viagens LH, docas e totais (dados da API do SPX gravados pela extensão). Tudo opcional: sem dado, nada aparece. */
   function fmTripsBlock(d) {
-    const trips = (d && d.trips) || [], docks = (d && d.docks) || [], tt = (d && d.totals) || null;
+    const allTrips = (d && d.trips) || [], docks = (d && d.docks) || [];
+    /* Só viagens do dia de produção: a lista do SPX traz ±36 h (viagens de ontem e dos próximos dias não entram nos totais). */
+    const dayId = d && d.day ? String(d.day).replace(/-/g, '') : '';
+    const tripDay = (t) => { const m = /^(\d{8})/.exec(String(t.name || '')); return m ? m[1] : (t.updatedAt ? fmShiftDay(t.updatedAt).replace(/-/g, '') : ''); };
+    const trips = dayId ? allTrips.filter((t) => tripDay(t) === dayId) : allTrips;
+    const other = allTrips.length - trips.length;
+    const sumT = (f) => trips.reduce((s, t) => s + (f(t) || 0), 0);
+    const tt = d && d.totals ? { ...d.totals, loadedTrips: sumT((t) => (t.dir === 'CARREGAMENTO' ? t.loaded : 0)), packedTrips: sumT((t) => (t.dir === 'CARREGAMENTO' ? t.packed : 0)), unloadedTrips: sumT((t) => (t.dir === 'DESCARGA' ? t.inbound : 0)), tripsOpen: trips.filter((t) => t.status !== 50).length, tripsEnded: trips.filter((t) => t.status === 50).length } : null;
     if (!trips.length && !docks.length) return '';
     const q = (v) => (v == null ? '—' : num(v));
-    const tripSt = (t) => (t.status === 50 ? '<span class="fm-chip on">Encerrada</span>' : '<span class="fm-chip wait">Pendente/andamento</span>');
+    const tripSt = (t) => (t.status === 50 ? '<span class="fm-chip on">Encerrada</span>' : (t.status === 40 ? '<span class="fm-chip on">Carga fechada (cód. 40)</span>' : (t.status === 10 ? '<span class="fm-chip wait">Em andamento</span>' : '<span class="fm-chip wait">Pendente</span>')));
     const dirTx = { CARREGAMENTO: 'Carregamento', DESCARGA: 'Descarga', SEM_DADOS: 'Sem dados ainda' };
     const dest = tt && tt.byDest ? Object.entries(tt.byDest).sort((a, b) => b[1] - a[1]) : [];
     return `<div style="margin:10px 0">
       <div class="fm-kpis">
-        <div class="fm-kpi"><small>Total carregado (carretas)</small><b>${q(tt && tt.loadedTrips)}</b><span>${tt && tt.packedTrips ? `${num(tt.packedTrips)} embalados ainda não carregados` : 'soma das viagens de saída'}</span></div>
+        <div class="fm-kpi"><small>Total carregado (carretas do dia)</small><b>${q(tt && tt.loadedTrips)}</b><span>${tt && tt.packedTrips ? `${num(tt.packedTrips)} embalados ainda não carregados` : 'soma das viagens de saída do dia'}${other ? ` · ${num(other)} viagens de outros dias fora da conta` : ''}</span></div>
         <div class="fm-kpi"><small>Total descarregado</small><b>${q(tt && tt.unloadedTrips)}</b><span>soma das viagens de entrada</span></div>
         <div class="fm-kpi"><small>Viagens</small><b>${num(tt ? tt.tripsEnded : 0)} encerradas</b><span>${num(tt ? tt.tripsOpen : 0)} pendentes/em andamento</span></div>
         <div class="fm-kpi"><small>Docas</small><b>${num(docks.filter((x) => !x.status && !x.tripStatus).length)} livres / ${num(docks.length)}</b><span>${num(docks.filter((x) => x.status || x.tripStatus).length)} em uso</span></div></div>
@@ -567,7 +574,7 @@
     if (!d) return '';
     const hv = d.handovers || null, so = d.sorting || null, pk = d.pickup || null, rec = d.receiving || {}, pkg = d.packing || {};
     const start = d.shiftStart || 0, now = Date.now();
-    const q = (d.queue || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0));
+    const q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0)); /* só o dia de produção */
     const dockTx = (x) => (x.status === 2 ? '<span class="fm-chip on">Vazia</span>' : `<span class="fm-chip wait">Ocupada (cód. ${x.status})</span>`);
     const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
     const pkChips = pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">status ${esc(k)}: ${num(v)}</span>`).join(' ') : '';
