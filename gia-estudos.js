@@ -91,6 +91,19 @@
   function css() {
     if ($('kb-css')) return; const s = doc.createElement('style'); s.id = 'kb-css';
     s.textContent = `
+    .ls-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--text-muted)}
+    .ls-card{border:1px solid var(--border,#26405f);border-left:4px solid #ffb800;border-radius:12px;padding:16px;margin:10px 0;background:rgba(255,255,255,.03)}
+    .ls-card h3{margin:0 0 8px;font-size:19px}.ls-card p{margin:8px 0;line-height:1.55;font-size:16px}
+    .ls-tip{margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(255,184,0,.12);font-size:14px}
+    .ls-imgs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.ls-imgs img{max-width:100%;max-height:260px;border-radius:10px;cursor:zoom-in}
+    .ls-opt,.ls-it{display:block;width:100%;text-align:left;margin:8px 0;padding:14px;border-radius:12px;border:1px solid var(--border,#26405f);background:transparent;color:inherit;font-size:16px;cursor:pointer}
+    .ls-opt.good,.ls-it.good{border-color:#10b981;background:rgba(16,185,129,.16)}.ls-opt.bad,.ls-it.bad{border-color:#ef4444;background:rgba(239,68,68,.14)}
+    .ls-case{font-size:12px;font-weight:700;color:#ffb800;text-transform:uppercase;letter-spacing:.5px}
+    .ls-fb{margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,.12);font-size:15px}.ls-fb.no{background:rgba(239,68,68,.12)}
+    .ls-nav .btn:disabled{opacity:.4;cursor:not-allowed}.ls-nav{display:flex;gap:10px;margin-top:12px}.ls-nav .btn{flex:1;padding:14px;font-size:16px}
+    .ls-mod{border:1px solid var(--border,#26405f);border-radius:14px;padding:14px;margin:10px 0}.ls-mod.lock{opacity:.55}
+    .ls-mod h4{margin:0 0 4px}.ls-mod .btn{margin:8px 8px 0 0}
+    .ls-ord{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.ls-ord span{background:rgba(16,185,129,.18);border-radius:999px;padding:6px 12px;font-size:14px}
     .kb-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px}.kb-tabs button{padding:8px 14px;border-radius:999px;border:1px solid var(--border,#26405f);background:transparent;color:var(--text,#e8f0fa);cursor:pointer;font-weight:600}
     .kb-tabs button.on{background:linear-gradient(135deg,#0ea5e9,#2563eb);border-color:transparent;color:#fff}
     .kb-ask{display:flex;gap:8px;flex-wrap:wrap}.kb-ask input{flex:1;min-width:240px}
@@ -127,8 +140,8 @@
     doc.head.appendChild(s);
   }
   const lmMissing = () => S.kb && !opsAvail().includes('LM');
-  const header = () => `<div class="panel-box"><div class="panel-title"><span>🧠 Estudos & Assistente G.ia</span><span style="font-size:12px;color:var(--text-muted)">${S.kb ? `${S.kb.chunks.length} seções · ${Object.keys(S.kb.docs).length} documentos · base ${esc(S.kb.version || '')}` : 'base não carregada'}</span></div>
-    <div class="kb-tabs">${opsAvail().length && !isCourse() ? `<select id="kb-ops" class="form-control" style="width:auto" title="SOP da operação">${opsAvail().map((o) => `<option value="${o}" ${curOps() === o ? 'selected' : ''}>SOP ${o === 'FM' ? 'FM (First Mile)' : (o === 'LM' ? 'LM (Last Mile)' : o)}</option>`).join('')}</select>` : ''}${(isCourse() ? [['study', '📚 Trilha de estudo'], ['quiz', '🎯 Quiz e prova final']] : [['ask', '💬 Pergunte ao G.ia'], ['study', '📚 Trilha de estudo'], ['quiz', '🎯 Quiz e prova final']]).concat((isManager() ? [['rank', '🏆 Competição']] : []).concat(isAdmin() ? [['admin', '⚙️ Base de conhecimento']] : [])).map(([k, n]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${lmMissing() ? '<div class="kb-card old" style="margin:0 0 10px">O <b>SOP do LM (Last Mile)</b> ainda não foi importado — por enquanto só há o SOP do FM. As respostas do FM nunca se misturam com as do LM.</div>' : ''}<div id="kb-body"></div></div>`;
+  const header = () => `<div class="panel-box"><div class="panel-title"><span>${isCourse() ? '🎓 Curso G.ia' : '🧠 Estudos & Assistente G.ia'}</span><span style="font-size:12px;color:var(--text-muted)">${isCourse() ? '' : S.kb ? `${S.kb.chunks.length} seções · ${Object.keys(S.kb.docs).length} documentos · base ${esc(S.kb.version || '')}` : 'base não carregada'}</span></div>
+    <div class="kb-tabs">${opsAvail().length && !isCourse() ? `<select id="kb-ops" class="form-control" style="width:auto" title="SOP da operação">${opsAvail().map((o) => `<option value="${o}" ${curOps() === o ? 'selected' : ''}>SOP ${o === 'FM' ? 'FM (First Mile)' : (o === 'LM' ? 'LM (Last Mile)' : o)}</option>`).join('')}</select>` : ''}${(isCourse() ? [['quiz', '🎓 Meu curso']] : [['ask', '💬 Pergunte ao G.ia'], ['study', '📚 SOP (consulta)'], ['quiz', '🎓 Curso']]).concat((isManager() ? [['rank', '🏆 Competição']] : []).concat(isAdmin() ? [['admin', '⚙️ Base de conhecimento']] : [])).map(([k, n]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${lmMissing() ? '<div class="kb-card old" style="margin:0 0 10px">O <b>SOP do LM (Last Mile)</b> ainda não foi importado — por enquanto só há o SOP do FM. As respostas do FM nunca se misturam com as do LM.</div>' : ''}<div id="kb-body"></div></div>`;
   function sourceBadge(d) { const o = d && d.ops ? `<span class="kb-badge ok">${esc(d.ops)}</span>` : ''; return o + (d && d.obsolete ? `<span class="kb-badge">OBSOLETO — consultar SOP V2</span>` : `<span class="kb-badge ok">${esc(d ? d.title.split('—')[0].trim() : '')}</span>`); }
   const paras = (arr) => arr.map((l) => `<p>${esc(l)}</p>`).join('');
   const imgs = (c) => (c.img || []).length ? `<div class="kb-imgs">${[...new Set(c.img)].slice(0, 6).map((k) => `<span class="kb-img"><img data-k="${esc(k)}" alt="foto do procedimento" style="display:none"></span>`).join('')}</div>` : '';
@@ -176,14 +189,6 @@
       return `<div style="margin-bottom:18px"><h4 style="margin:0">${esc(S.kb.docs[d].title)} ${sourceBadge(S.kb.docs[d])}</h4><div class="kb-prog"><i style="width:${pct}%"></i></div><small style="color:var(--text-muted)">${done}/${cs.length} seções estudadas (${pct}%)</small>
         ${cs.map((c) => `<details class="kb-sec" data-id="${esc(c.id)}"><summary>${prog[c.id] ? '✅ ' : ''}${esc(c.path)}</summary><div class="in"><div class="kb-text">${paras(String(c.text).split(/\n+/))}</div>${imgs(c)}<div style="margin-top:8px"><button class="btn btn-secondary btn-sm" data-done="${esc(c.id)}">${prog[c.id] ? 'Desmarcar' : 'Marcar como estudado'}</button></div></div></details>`).join('')}</div>`;
     }).join('');
-    if (C.loaded && hasBank()) body.querySelectorAll('details.kb-sec').forEach((d, i, all) => {
-      const info = (el) => { const c = el && S.kb.chunks.find((x) => x.id === el.dataset.id); const mm = c && String(c.path || '').match(/^(\d+)\./); return c && mm ? c.doc + '#' + mm[1] : ''; };
-      const cur = info(d); if (!cur || cur === info(all[i + 1])) return;
-      const [dc, num] = cur.split('#'); if (!['SOP_FM_HUBS', 'SOP_LM_HUB'].includes(dc)) return;
-      const t = topicsOf(curOps()).find((x) => x.id === curOps() + num); if (!t) return;
-      const m = modOf(t.id); const bx = doc.createElement('div'); bx.className = 'kb-card'; bx.style.borderLeftColor = '#ffb800'; bx.innerHTML = `🎯 <b>Terminou o módulo "${esc(t.title)}"?</b> Faça o quiz agora, é rápido. ${m.best ? `<small>(melhor nota: ${m.best.ok}/${m.best.total})</small>` : ''} <button class="btn btn-primary btn-sm" data-goq="${esc(t.id)}">Fazer o quiz do módulo</button>`; d.parentNode.insertBefore(bx, d.nextSibling);
-    });
-    body.querySelectorAll('[data-goq]').forEach((b) => { b.onclick = () => startSession(b.dataset.goq); });
     body.querySelectorAll('details.kb-sec').forEach((d) => { d.addEventListener('toggle', () => { if (d.open) { hydrateImages(d); bindZoom(d); } }); });
     body.querySelectorAll('[data-done]').forEach((b) => { b.onclick = () => { const p = loadProg(); if (p[b.dataset.done]) delete p[b.dataset.done]; else p[b.dataset.done] = 1; saveProg(p); renderStudy(body); }; });
   }
@@ -246,7 +251,7 @@
     try {
       const f = F();
       const [b, cfg, prof] = await Promise.all([f.fbGet('giaCurso/bank'), f.fbGet('giaCurso/config'), f.fbGet(`giaCurso/profile/${me().key}`)]);
-      C.bank = b && b.questions ? { ...b, questions: arr(b.questions), topics: arr(b.topics) } : null;
+      C.bank = b && b.questions ? { ...b, questions: arr(b.questions), topics: arr(b.topics), modules: arr(b.modules) } : null;
       C.cfg = { ...DEF, ...(cfg || {}) }; C.prof = prof || {}; C.loaded = true;
       if ((C.prof.round || '') !== roundId()) { const old = C.prof; C.prof = { id: me().id, name: me().name, hub: String((user() || {}).hubName || ''), round: roundId(), course: '' }; if (old && old.round) { try { await f.fbSet(`giaCurso/history/${me().key}/${idKey(old.round)}`, old); } catch (_) {} } }
     } catch (e) { S.err = String(e.message || e); }
@@ -327,14 +332,57 @@
     body.querySelectorAll('.opt').forEach((b) => { b.onclick = () => { if (q.pick != null) return; q.pick = Number(b.dataset.k); renderSession(body); }; });
     const nx = $('kb-next'); if (nx) nx.onclick = () => { if (s.i + 1 >= s.qs.length) finishSession(); else { s.i++; renderSession(body); } };
   }
+  const fmt = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const modsOf = (o) => (C.bank && C.bank.modules ? C.bank.modules.filter((m) => m.o === o) : []);
+  const lessonDone = (tid) => !!((C.prof.lesson || {})[tid] || {}).done;
+  const unlocked = (ms, k) => k === 0 || isManager() || (modOf(ms[k - 1].id).tries >= 1);
+  async function saveProf() { try { await F().fbSet(`giaCurso/profile/${me().key}`, C.prof); } catch (_) {} }
+  function openLesson(tid) {
+    const m = C.bank.modules.find((x) => x.id === tid); if (!m) return;
+    C.les = { tid, i: 0, st: m.cards.map(() => ({})) }; S.tab = 'quiz'; paint();
+  }
+  function renderLesson(body) {
+    const L = C.les, m = C.bank.modules.find((x) => x.id === L.tid), n = m.cards.length, c = m.cards[L.i], st = L.st[L.i];
+    const last = L.i === n - 1; let canNext = true;
+    let h = `<div class="ls-top"><span>${esc(m.emoji || '')} ${esc(m.title)}</span><span>Cartão ${L.i + 1} de ${n}</span></div><div class="kb-prog"><i style="width:${Math.round((L.i + 1) / n * 100)}%"></i></div><div class="ls-card">`;
+    if (c.t === 'learn') {
+      h += `<h3>${esc(c.h)}</h3>${(c.p || []).map((x) => `<p>${fmt(x)}</p>`).join('')}${c.tip ? `<div class="ls-tip">💡 ${fmt(c.tip)}</div>` : ''}${(c.img || []).length ? `<div class="ls-imgs">${c.img.map((k) => `<span class="kb-img"><img data-k="${esc(k)}" alt="foto do procedimento" style="display:none"></span>`).join('')}</div>` : ''}`;
+    } else if (c.t === 'check') {
+      if (!st.o) st.o = shuf(c.c.map((t, k) => ({ t, ok: k === c.a })));
+      canNext = !!st.done;
+      h += `${c.case ? '<div class="ls-case">Situação do dia a dia</div>' : '<div class="ls-case">Pergunta rápida</div>'}<h3>${esc(c.q)}</h3>${st.o.map((o, k) => `<button class="ls-opt ${st.tried && st.tried.includes(k) ? (o.ok ? 'good' : 'bad') : (st.done && o.ok ? 'good' : '')}" data-k="${k}">${esc(o.t)}</button>`).join('')}${st.fb ? `<div class="ls-fb ${st.done ? '' : 'no'}">${st.done ? '✅ Isso mesmo! ' : '❌ Quase. Tente de novo. '}${st.done ? fmt(c.w) : ''}</div>` : ''}`;
+    } else if (c.t === 'order') {
+      if (!st.o) { st.o = shuf(c.items.map((t, k) => ({ t, k }))); st.pos = []; }
+      canNext = !!st.done;
+      h += `<div class="ls-case">Monte na ordem certa</div><h3>${esc(c.h)}</h3><small>Toque nos passos, do primeiro ao último.</small><div class="ls-ord">${st.pos.map((k) => `<span>${st.pos.indexOf(k) + 1}. ${esc(c.items[k])}</span>`).join('')}</div>${st.o.filter((x) => !st.pos.includes(x.k)).map((x) => `<button class="ls-it ${st.bad === x.k ? 'bad' : ''}" data-k="${x.k}">${esc(x.t)}</button>`).join('')}${st.done ? `<div class="ls-fb">✅ Ordem certa! ${fmt(c.w)}</div>` : (st.bad != null ? '<div class="ls-fb no">❌ Esse ainda não é o próximo passo. Tente outro.</div>' : '')}`;
+    }
+    h += `</div><div class="ls-nav"><button class="btn btn-secondary" id="ls-prev" ${L.i === 0 ? 'disabled' : ''}>← Voltar</button>${last ? `<button class="btn btn-primary" id="ls-end" ${canNext ? '' : 'disabled'}>🎯 Terminei, fazer o quiz</button>` : `<button class="btn btn-primary" id="ls-next" ${canNext ? '' : 'disabled'}>Próximo →</button>`}</div><p style="text-align:center"><button class="btn btn-secondary btn-sm" id="ls-exit">Sair da lição</button></p>`;
+    body.innerHTML = h; hydrateImages(body); bindZoom(body);
+    body.querySelectorAll('.ls-opt').forEach((b) => { b.onclick = () => { if (st.done) return; const k = Number(b.dataset.k); st.tried = st.tried || []; if (!st.tried.includes(k)) st.tried.push(k); st.fb = true; if (st.o[k].ok) st.done = true; renderLesson(body); }; });
+    body.querySelectorAll('.ls-it').forEach((b) => { b.onclick = () => { if (st.done) return; const k = Number(b.dataset.k); if (k === st.pos.length) { st.pos.push(k); st.bad = null; if (st.pos.length === c.items.length) st.done = true; } else st.bad = k; renderLesson(body); }; });
+    $('ls-prev').onclick = () => { L.i = Math.max(0, L.i - 1); renderLesson(body); global.scrollTo && global.scrollTo(0, 0); };
+    if ($('ls-next')) $('ls-next').onclick = () => { L.i++; renderLesson(body); global.scrollTo && global.scrollTo(0, 0); };
+    $('ls-exit').onclick = () => { C.les = null; paint(); };
+    if ($('ls-end')) $('ls-end').onclick = async () => { C.prof.lesson = { ...(C.prof.lesson || {}), [L.tid]: { done: true, at: new Date().toISOString() } }; C.prof.id = me().id; C.prof.name = me().name; C.prof.round = roundId(); C.prof.hub = String((user() || {}).hubName || ''); C.prof.course = C.prof.course || m.o; C.prof.elig = eligible(); await saveProf(); C.les = null; if (isCourse() && !isOpen()) { paint(); return; } startSession(L.tid); };
+  }
   function renderCurso(body) {
     if (!C.loaded) { body.innerHTML = '<p>Carregando o curso…</p>'; cursoLoad().then(() => paint()); return; }
     if (C.sess) return renderSession(body);
-    if (!hasBank()) { renderQuiz(body); return; }
-    const o = curOps(), ts = topicsOf(o), cfg = C.cfg, sc = score(o);
-    body.innerHTML = `${shirtBanner()}<div class="kb-card" style="border-left-color:#ffb800"><b>🏆 Curso G.ia</b> — ${eligible() ? (cfg.prizeEnabled ? `todo Auxiliar de Logística que fechar o curso com nota geral de <b>${cfg.cut}% ou mais</b> ganha uma camiseta personalizada!` : 'modo treino (o prêmio ainda não foi ativado)') : 'a camiseta é só para Auxiliares de Logística; líderes, analistas e gestores fazem o curso para treinar.'}<br><small>Estude o módulo e faça o quiz dele logo depois. Cada módulo tem até ${cfg.maxTry} tentativas e vale a melhor.</small></div>
-      <div class="kb-card"><b>📊 Nota geral: ${sc.pct}%</b> · módulos feitos ${sc.done}/${sc.n}<div class="kb-prog"><i style="width:${Math.min(100, sc.pct)}%"></i></div></div>
-      <table class="data-table kb-mods" style="width:100%"><thead><tr><th>Módulo</th><th>Melhor nota</th><th>Tentativas</th><th></th></tr></thead><tbody>${ts.map((t) => { const m = modOf(t.id), left = cfg.maxTry - m.tries; return `<tr><td>${esc(t.title)}</td><td data-l="Melhor nota">${m.best ? `${m.best.ok}/${m.best.total} (${pct1(m.best.ok, m.best.total)}%)` : '—'}</td><td data-l="Tentativas">${m.tries}/${cfg.maxTry}</td><td>${left > 0 ? `<button class="btn btn-secondary btn-sm" data-qt="${esc(t.id)}">${m.tries ? 'Tentar de novo' : 'Fazer quiz'}</button>` : '<small>concluído</small>'}</td></tr>`; }).join('')}</tbody></table>`;
+    if (!hasBank()) { if (isCourse()) { body.innerHTML = '<div class="kb-card old"><b>O curso ainda não foi carregado.</b><br>Avise o administrador.</div>'; return; } renderQuiz(body); return; }
+    if (C.les) return renderLesson(body);
+    const o = curOps(), ts = topicsOf(o), cfg = C.cfg, sc = score(o), ms = modsOf(o);
+    const head = `${shirtBanner()}<div class="kb-card" style="border-left-color:#ffb800"><b>🏆 Curso G.ia — ${o === 'FM' ? 'First Mile' : 'Last Mile'}</b><br>${eligible() ? (cfg.prizeEnabled ? `Termine os módulos com nota geral de <b>${cfg.cut}% ou mais</b> e ganhe uma camiseta personalizada G.ia!` : 'Modo treino (o prêmio ainda não foi ativado).') : 'A camiseta é só para Auxiliares de Logística. Líderes, analistas e gestores fazem o curso para treinar.'}<br><small>Em cada módulo: <b>1)</b> faça a lição, <b>2)</b> responda o quiz do módulo (${cfg.maxTry} tentativas, vale a melhor).</small></div>
+      <div class="kb-card"><b>📊 Nota geral: ${sc.pct}%</b> · módulos concluídos ${sc.done}/${sc.n}<div class="kb-prog"><i style="width:${Math.min(100, sc.pct)}%"></i></div></div>`;
+    if (!ms.length) { // banco antigo, sem lições
+      body.innerHTML = head + `<table class="data-table kb-mods" style="width:100%"><thead><tr><th>Módulo</th><th>Melhor nota</th><th>Tentativas</th><th></th></tr></thead><tbody>${ts.map((t) => { const m = modOf(t.id), left = cfg.maxTry - m.tries; return `<tr><td>${esc(t.title)}</td><td data-l="Melhor nota">${m.best ? `${m.best.ok}/${m.best.total} (${pct1(m.best.ok, m.best.total)}%)` : '—'}</td><td data-l="Tentativas">${m.tries}/${cfg.maxTry}</td><td>${left > 0 ? `<button class="btn btn-secondary btn-sm" data-qt="${esc(t.id)}">${m.tries ? 'Tentar de novo' : 'Fazer quiz'}</button>` : '<small>concluído</small>'}</td></tr>`; }).join('')}</tbody></table>`;
+      body.querySelectorAll('[data-qt]').forEach((b) => { b.onclick = () => startSession(b.dataset.qt); }); return;
+    }
+    body.innerHTML = head + ms.map((m, k) => {
+      const mo = modOf(m.id), left = cfg.maxTry - mo.tries, ok = unlocked(ms, k), done = lessonDone(m.id);
+      const st = mo.best ? `Nota: <b>${mo.best.ok}/${mo.best.total}</b> (${pct1(mo.best.ok, mo.best.total)}%) · tentativas ${mo.tries}/${cfg.maxTry}` : (done ? 'Lição feita. Falta o quiz.' : `${m.cards.length} cartões · ~${m.min || 10} min`);
+      return `<div class="ls-mod ${ok ? '' : 'lock'}"><h4>${ok ? esc(m.emoji || '📘') : '🔒'} ${esc(m.title)}</h4><small>${esc(m.goal || '')}</small><div style="margin-top:6px;font-size:14px">${ok ? st : 'Termine o quiz do módulo anterior para abrir.'}</div>${ok ? `<button class="btn ${done ? 'btn-secondary' : 'btn-primary'}" data-ls="${esc(m.id)}">${done ? '📖 Rever a lição' : '▶ Começar a lição'}</button>${done && left > 0 ? `<button class="btn btn-primary" data-qt="${esc(m.id)}">🎯 ${mo.tries ? 'Tentar o quiz de novo' : 'Fazer o quiz'}</button>` : ''}${done && left <= 0 ? '<small>quiz concluído</small>' : ''}` : ''}</div>`;
+    }).join('');
+    body.querySelectorAll('[data-ls]').forEach((b) => { b.onclick = () => openLesson(b.dataset.ls); });
     body.querySelectorAll('[data-qt]').forEach((b) => { b.onclick = () => startSession(b.dataset.qt); });
   }
   /* ----- competição (gestor): ranking, camisetas, configuração, banco de perguntas ----- */
@@ -371,7 +419,7 @@
   }
   async function importBank() {
     const m = $('kb-bank-msg'); const f = $('kb-bank-f').files[0]; if (!f) { m.textContent = 'Escolha o curso_bank.json.'; return; }
-    try { const b = await readJson(f); await F().fbSet('giaCurso/bank', b); C.loaded = false; await cursoLoad(true); m.textContent = `Banco importado: ${b.questions.length} perguntas em ${b.topics.length} tópicos.`; } catch (e) { m.textContent = 'Falhou: ' + String(e.message || e); }
+    try { const b = await readJson(f); await F().fbSet('giaCurso/bank', b); C.loaded = false; await cursoLoad(true); m.textContent = `Curso importado: ${b.topics.length} módulos, ${(b.modules || []).length} com lição, ${b.questions.length} perguntas.`; } catch (e) { m.textContent = 'Falhou: ' + String(e.message || e); }
   }
 
   /* ---------- tela ---------- */
@@ -382,7 +430,7 @@
     const body = $('kb-body');
     if (S.loading) { body.innerHTML = '<p>Carregando a base de conhecimento…</p>'; return; }
     if (!S.kb && S.tab !== 'admin') { body.innerHTML = `<div class="kb-card old"><b>A base de conhecimento ainda não foi importada.</b><br>${isManager() ? 'Abra a aba "Base de conhecimento" e importe os arquivos kb_text.json e kb_img.json.' : 'Peça ao gestor para importar a base.'}${S.err ? `<br><small>${esc(S.err)}</small>` : ''}</div>`; return; }
-    if (isCourse() && !['study', 'quiz'].includes(S.tab)) S.tab = 'study';
+    if (isCourse()) S.tab = 'quiz';
     doc.body.classList.toggle('gia-course', isCourse());
     if (isCourse()) {
       if (!C.loaded) { body.innerHTML = '<p>Carregando o curso…</p>'; cursoLoad().then(() => paint()); return; }
