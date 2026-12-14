@@ -531,6 +531,29 @@
   }
   const mm = (min) => { const m = Math.round(Number(min) || 0); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`; };
   const hm = (ms) => (ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' }) : '—');
+
+  /* Viagens LH, docas e totais (dados da API do SPX gravados pela extensão). Tudo opcional: sem dado, nada aparece. */
+  function fmTripsBlock(d) {
+    const trips = (d && d.trips) || [], docks = (d && d.docks) || [], tt = (d && d.totals) || null;
+    if (!trips.length && !docks.length) return '';
+    const q = (v) => (v == null ? '—' : num(v));
+    const tripSt = (t) => (t.status === 50 ? '<span class="fm-chip on">Encerrada</span>' : '<span class="fm-chip wait">Pendente/andamento</span>');
+    const dirTx = { CARREGAMENTO: 'Carregamento', DESCARGA: 'Descarga', SEM_DADOS: 'Sem dados ainda' };
+    const dest = tt && tt.byDest ? Object.entries(tt.byDest).sort((a, b) => b[1] - a[1]) : [];
+    return `<div style="margin:10px 0">
+      <div class="fm-kpis">
+        <div class="fm-kpi"><small>Total carregado (carretas)</small><b>${q(tt && tt.loadedTrips)}</b><span>${tt && tt.packedTrips ? `${num(tt.packedTrips)} embalados ainda não carregados` : 'soma das viagens de saída'}</span></div>
+        <div class="fm-kpi"><small>Total descarregado</small><b>${q(tt && tt.unloadedTrips)}</b><span>soma das viagens de entrada</span></div>
+        <div class="fm-kpi"><small>Viagens</small><b>${num(tt ? tt.tripsEnded : 0)} encerradas</b><span>${num(tt ? tt.tripsOpen : 0)} pendentes/em andamento</span></div>
+        <div class="fm-kpi"><small>Docas</small><b>${num(docks.filter((x) => !x.status && !x.tripStatus).length)} livres / ${num(docks.length)}</b><span>${num(docks.filter((x) => x.status || x.tripStatus).length)} em uso</span></div></div>
+      ${dest.length ? `<div style="font-size:12px;color:var(--text-muted);margin:8px 0 2px">Carregado por destino (TOs)</div><div style="display:flex;flex-wrap:wrap;gap:6px">${dest.map(([k, v]) => `<span class="fm-chip on">${esc(k)}: ${num(v)}</span>`).join('')}</div>` : ''}
+      ${docks.length ? `<div style="font-size:12px;color:var(--text-muted);margin:8px 0 2px">Docas</div><div style="display:flex;flex-wrap:wrap;gap:6px">${docks.map((x) => `<span class="fm-chip ${x.status || x.tripStatus ? 'wait' : 'on'}">${esc(x.name)}: ${x.status || x.tripStatus ? `em uso (cód. ${x.status}/${x.tripStatus})` : 'livre'}</span>`).join('')}</div>` : ''}
+      ${trips.length ? `<div style="overflow:auto;margin-top:8px"><table class="data-table"><thead><tr><th>Viagem</th><th>Tipo</th><th>De</th><th>Para</th><th>Embalado</th><th>Carregado</th><th>Recebido</th><th>Veículo</th><th>Chegada</th><th>Status</th></tr></thead><tbody>
+        ${trips.map((t) => `<tr><td>${esc(t.trip)}</td><td>${dirTx[t.dir] || ''}</td><td>${esc(t.pre || '—')}</td><td>${esc((t.next || []).join(' / ') || '—')}</td><td>${q(t.packed)}</td><td>${q(t.loaded)}</td><td>${q(t.inbound)}</td><td>${esc(t.vehicle || '—')}</td><td>${t.arrivedAt ? hm(t.arrivedAt) : '—'}</td><td>${tripSt(t)}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+      ${d && d.apiErrors && d.apiErrors.length ? `<small style="color:var(--text-muted)">Leitura parcial: ${esc(d.apiErrors.join(' · '))}</small>` : ''}
+    </div>`;
+  }
   function fmOpsRender() {
     const box = $('fm-ops'); if (!box) return;
     opsListen();
@@ -559,6 +582,7 @@
         <div class="fm-kpi"><small>Cargas carregadas</small><b>${num(done.length)} / ${num(loads.length)}</b><span>saíram vs com pacotes no dia</span></div>
         <div class="fm-kpi"><small>Tempo médio de carregamento</small><b>${avgLoad == null ? '—' : mm(avgLoad)}</b><span>do 1.º ao último TO fechado</span></div>
         <div class="fm-kpi"><small>Pacotes expedidos</small><b>${num(loads.reduce((s, l) => s + (l.qty || 0), 0))}</b><span>${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs</span></div></div>
+      ${fmTripsBlock(d)}
       <div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Recebimento por hora (concluídas)</div>
       <div style="display:flex;gap:3px;align-items:flex-end;height:70px">${hours.map((v, h) => `<div title="${h}h: ${num(v)}" style="flex:1;text-align:center"><div style="height:${Math.round(v / maxH * 56)}px;background:var(--primary,#2563eb);border-radius:3px 3px 0 0"></div><small style="font-size:9px;color:var(--text-muted)">${h}</small></div>`).join('')}</div>
       <div style="overflow:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>

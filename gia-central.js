@@ -894,4 +894,4 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=11'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=11'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); } catch(e){} })();

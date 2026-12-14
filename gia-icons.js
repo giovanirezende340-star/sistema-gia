@@ -1,0 +1,117 @@
+/* G.ia — ícones profissionais no lugar dos emojis do MENU e dos TÍTULOS de painel.
+   Só troca o símbolo; o texto, os botões e as funções continuam iguais. Mensagens e alertas dinâmicos não são tocados.
+   Se algo falhar, o emoji original simplesmente continua aparecendo. */
+(function (global) {
+  'use strict';
+  var doc = global.document; if (!doc || global.__giaIconsLoaded) return; global.__giaIconsLoaded = true;
+  var P = function (d) { return '<svg class="gia-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; };
+  var ICONS = {
+    '📊': P('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+    '📦': P('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>'),
+    '🛡': P('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/>'),
+    '📁': P('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>'),
+    '⚙': P('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.3 3h-4l-.3 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.3 2.7h4l.3-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>'),
+    '🔔': P('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+    '🚚': P('<path d="M2 6h11v10H2zM13 9h4l3 3v4h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/>'),
+    '✅': P('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>'),
+    '⚠': P('<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18h.01"/>'),
+    '🚨': P('<path d="M7 18v-6a5 5 0 0 1 10 0v6M5 18h14M12 3v2M4.5 6.5l1.4 1.4M19.5 6.5l-1.4 1.4"/>'),
+    '🧠': P('<path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/>'),
+    '🎓': P('<path d="M2 9l10-5 10 5-10 5L2 9z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>'),
+    '🚪': P('<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>')
+  };
+  var LEAD = /^\s*([\u{1F300}-\u{1FAFF}☀-➿⬀-⯿])️?\s*/u;
+  var STRIPPED_DONE = false;
+
+  // O tradutor do G.ia procura o texto exato (com emoji). Duplica as chaves sem o emoji para as traduções continuarem valendo.
+  function addStrippedKeys() {
+    if (STRIPPED_DONE) return; var cat = global.GIA_I18N_CATALOG; if (!cat) return; STRIPPED_DONE = true;
+    Object.keys(cat).forEach(function (k) {
+      var m = k.match(LEAD); if (!m) return; var plain = k.slice(m[0].length); if (!plain || cat[plain]) return;
+      var v = cat[k], o = {}; Object.keys(v).forEach(function (l) { o[l] = String(v[l]).replace(LEAD, ''); }); cat[plain] = o;
+    });
+  }
+
+  function swap(textNode) {
+    try {
+      var m = String(textNode.nodeValue || '').match(LEAD); if (!m) return;
+      var svg = ICONS[m[1]]; if (!svg) return;                       // emoji sem ícone: fica como está
+      var parent = textNode.parentNode; if (!parent || (parent.closest && parent.closest('.gia-ico-done'))) return;
+      var span = doc.createElement('span'); span.className = 'gia-ico-done'; span.innerHTML = svg;
+      span.style.cssText = 'display:inline-flex;vertical-align:-3px;margin-right:8px';
+      textNode.nodeValue = String(textNode.nodeValue).slice(m[0].length);
+      parent.insertBefore(span, textNode);
+    } catch (_) {}
+  }
+
+  var SEL = '.nav-parent > span:first-child, .nav-item, .panel-title > span:first-child';
+  function run(root) {
+    addStrippedKeys();
+    try {
+      (root || doc).querySelectorAll(SEL).forEach(function (el) {
+        var n = el.firstChild;
+        // só o primeiro texto do elemento (rótulo do menu / título); botões de ação dentro do painel não entram
+        if (n && n.nodeType === 3) swap(n);
+      });
+    } catch (_) {}
+  }
+  function start() {
+    run(doc);
+    try { new MutationObserver(function () { if (start.t) return; start.t = setTimeout(function () { start.t = 0; run(doc); }, 150); }).observe(doc.body, { childList: true, subtree: true }); } catch (_) {}
+  }
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start); else start();
+})(typeof window !== 'undefined' ? window : this);
+
+/* G.ia — menu lateral: grupos retraídos ao abrir e botão para recolher a barra (como no SPX). Não altera nenhuma função existente. */
+(function (global) {
+  'use strict';
+  var doc = global.document; if (!doc || global.__giaMenuLoaded) return; global.__giaMenuLoaded = true;
+  var KEY = 'giaSideMin';
+  var css = '#app-shell.gia-side-min:not(.mesa-only){grid-template-columns:64px 1fr !important}' +
+    '.gia-side-min aside.sidebar{overflow-x:hidden}' +
+    '.gia-side-min .nav-sub,.gia-side-min .hub-selector,.gia-side-min .sidebar-header>div:not(.sidebar-logo){display:none !important}' +
+    '.gia-side-min .sidebar-header{justify-content:center;padding:14px 0}' +
+    '.gia-side-min .nav-parent{justify-content:center;padding-left:0;padding-right:0}' +
+    '.gia-side-min .nav-parent>span:first-child{font-size:0;display:flex;justify-content:center;width:100%}' +
+    '.gia-side-min .nav-parent>span:first-child .gia-ico-done{margin-right:0 !important}' +
+    '.gia-side-min .nav-parent>span:last-child{display:none}' +
+    '#gia-side-toggle{position:sticky;bottom:0;margin-top:auto;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:12px;border:0;border-top:1px solid var(--border,#1e2a44);background:var(--bg-sidebar,#0b1220);color:var(--text-muted,#94a3b8);cursor:pointer;font:inherit;font-size:12px}' +
+    '#gia-side-toggle:hover{color:var(--text-main,#e2e8f0)}' +
+    '.gia-side-min #gia-side-toggle span{display:none}';
+  function shell() { return doc.getElementById('app-shell'); }
+  function get() { try { return global.localStorage.getItem(KEY) === '1'; } catch (_) { return false; } }
+  function put(v) { try { global.localStorage.setItem(KEY, v ? '1' : '0'); } catch (_) {} }
+  function setMin(v) { var s = shell(); if (!s) return; s.classList.toggle('gia-side-min', !!v); put(v); }
+
+  // Grupos retraídos ao abrir: só marca uma vez cada grupo (depois o usuário abre/fecha como quiser).
+  function collapseGroups() {
+    doc.querySelectorAll('.nav-group').forEach(function (g) {
+      if (g.getAttribute('data-gia-init')) return; g.setAttribute('data-gia-init', '1');
+      var p = g.querySelector('.nav-parent'), sub = g.querySelector('.nav-sub');
+      if (!p || !sub) return;
+      sub.classList.add('collapsed'); p.classList.remove('active');
+    });
+  }
+  function ensureToggle() {
+    var side = doc.getElementById('mainSidebar'); if (!side || doc.getElementById('gia-side-toggle')) return;
+    var b = doc.createElement('button'); b.id = 'gia-side-toggle'; b.type = 'button'; b.title = 'Recolher/abrir menu'; b.setAttribute('aria-label', 'Recolher ou abrir o menu');
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Recolher menu</span>';
+    b.addEventListener('click', function () { var s = shell(); setMin(!(s && s.classList.contains('gia-side-min'))); });
+    side.appendChild(b);
+  }
+  function init() {
+    if (!doc.getElementById('gia-menu-css')) { var st = doc.createElement('style'); st.id = 'gia-menu-css'; st.textContent = css; doc.head.appendChild(st); }
+    ensureToggle(); collapseGroups();
+    var s = shell(); if (s && !s.__giaMin) { s.__giaMin = true; if (get()) s.classList.add('gia-side-min'); }
+  }
+  // Com o menu recolhido, clicar no ícone de um grupo abre a barra de novo.
+  doc.addEventListener('click', function (e) {
+    var p = e.target && e.target.closest && e.target.closest('.nav-parent'); var s = shell();
+    if (p && s && s.classList.contains('gia-side-min')) setMin(false);
+  }, true);
+  function start() {
+    init();
+    try { new MutationObserver(function () { if (start.t) return; start.t = setTimeout(function () { start.t = 0; init(); }, 150); }).observe(doc.body, { childList: true, subtree: true }); } catch (_) {}
+  }
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start); else start();
+})(typeof window !== 'undefined' ? window : this);
