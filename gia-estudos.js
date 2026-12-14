@@ -10,7 +10,7 @@
   const F = () => global.GIA_FM || {};
   const user = () => { try { return (typeof currentUser !== 'undefined' && currentUser) || global.currentUser || null; } catch (_) { return null; } };
   const dbRef = () => { try { return (typeof db !== 'undefined' && db) || global.db || null; } catch (_) { return null; } };
-  const isManager = () => { const u = user(); return !!u && ['ADMIN', 'GESTOR'].includes(String(u.role || '').toUpperCase()); };
+  const isManager = () => { const u = user(); return !!u && ['ADMIN', 'GESTOR', 'LIDER'].includes(String(u.role || '').toUpperCase()); };
   const S = { kb: null, idx: null, img: {}, boost: {}, tab: 'ask', answer: null, loading: false, err: '', quiz: null, open: null, progress: null, ops: '' };
 
 

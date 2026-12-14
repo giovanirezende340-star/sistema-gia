@@ -67,6 +67,31 @@
   async function fbUpdate(path, value) { const d = await fb(); await d.ref(path).update(value); }
   async function fbListen(path, cb) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val())); }
 
+  /* ---------------- Contas reais (Firebase Authentication) ----------------
+   * Cada pessoa tem uma conta de e-mail/senha derivada do OPS (ops123 -> ops123@gia.local).
+   * giaUid/<uid> = chave do OPS; giaProfiles/<chave> = perfil e permissões (só o ADMIN grava);
+   * giaLogin/<chave> = {v} versão da conta (sobe quando a senha é redefinida). */
+  const loginEmail = (key, v) => `${key}${v > 1 ? '.' + v : ''}@gia.local`;
+  async function secondaryAuth() {
+    let app; try { app = firebase.app('gia-sec'); } catch (_) { app = firebase.initializeApp(GIA_FIREBASE_CONFIG, 'gia-sec'); }
+    return app.auth();
+  }
+  /* cria a conta sem derrubar o login do admin; se o e-mail já existe, sobe a versão */
+  async function createAuthUser(key, startV, password) {
+    const a = await secondaryAuth(); let v = startV || 1, last = null;
+    for (let i = 0; i < 12; i += 1, v += 1) {
+      try { const cred = await a.createUserWithEmailAndPassword(loginEmail(key, v), password); const uid = cred.user.uid; try { await a.signOut(); } catch (_) {} return { uid, v }; }
+      catch (e) { last = e; if (!e || e.code !== 'auth/email-already-in-use') break; }
+    }
+    throw last || new Error('Falha ao criar a conta');
+  }
+  async function provisionAccount(key, password) {
+    let cur = 1; try { const l = await fbGet(`giaLogin/${key}`); cur = ((l && l.v) || 0) + 1; } catch (_) {}
+    const { uid, v } = await createAuthUser(key, Math.max(1, cur), password);
+    await fbSet(`giaUid/${uid}`, key); await fbSet(`giaLogin/${key}`, { v, at: nowIso() });
+    return { uid, v };
+  }
+
 
   /* ---------- identidade visual do login (mantém a animação de fundo; só troca logo e subtítulo) ---------- */
   const LOGO_SVG = '<svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="G.ia"><defs><linearGradient id="gialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1c44"/><stop offset="1" stop-color="#1d5fb8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gialg)"/><path d="M69 69.2A28 28 0 1 1 69 36.8" fill="none" stroke="#fff" stroke-width="11.5" stroke-linecap="butt"/><rect x="47" y="48.5" width="21" height="11" fill="#fff"/><circle cx="70.5" cy="54" r="6.4" fill="#ffb800"/><rect x="66" y="27" width="5" height="9" rx="1.5" fill="#38bdf8"/><rect x="74" y="21" width="5" height="15" rx="1.5" fill="#38bdf8"/><rect x="82" y="14" width="5" height="22" rx="1.5" fill="#ffb800"/></svg>';
@@ -79,7 +104,7 @@
   }
 
   /* ---------------- hub e perfil ---------------- */
-  const isManager = () => { const u = user(); return !u || ['ADMIN', 'GESTOR'].includes(String(u.role || '').toUpperCase()); };
+  const isManager = () => { const u = user(); return !!u && ['ADMIN', 'GESTOR'].includes(String(u.role || '').toUpperCase()); };
   const defaultHub = () => { const d = dbRef(); return (d && d.config && d.config.hubName) || 'LM Hub_MS_Campo Grande'; };
   const myHubName = () => { const u = user(); return (u && u.hubName) || defaultHub(); };
   const myHubKey = () => hubKey(myHubName());
@@ -143,7 +168,7 @@
     const clean = normHub(name), key = hubKey(clean);
     const d = dbRef();
     if (d) { d.hubs = d.hubs || {}; if (!d.hubs[key]) d.hubs[key] = { key, name: clean }; }
-    try { const cur = await fbGet(`giaAccess/hubs/${key}`); if (!cur) await fbSet(`giaAccess/hubs/${key}`, { key, name: clean, createdAt: nowIso() }); else return { key, name: cur.name || clean }; } catch (_) {}
+    try { const cur = await fbGet(`giaAccess/hubs/${key}`); if (!cur) await fbSet(`giaAccess/hubs/${key}`, { key, name: clean, createdAt: nowIso() }); else return { key, name: cur.name || clean }; } catch (_) { /* quem pede acesso não cria hub; o admin cria ao aprovar */ }
     return { key, name: clean };
   }
 
@@ -158,6 +183,7 @@
       <input id="fm-rq-hubnew" class="form-control" placeholder="Nome do novo hub" style="display:none;margin-top:6px">
       <label>WhatsApp (com DDD)</label><input id="fm-rq-wpp" class="form-control" placeholder="67999999999">
       <label>Matrícula / OPS</label><input id="fm-rq-ops" class="form-control" placeholder="ops12345">
+      <label>Em qual operação você trabalha?</label><select id="fm-rq-opsx" class="form-control"><option value="">— escolha —</option><option value="LM">LM (Last Mile)</option><option value="FM">FM (First Mile)</option><option value="LM,FM">LM e FM (os dois)</option></select>
       <div id="fm-rq-msg" class="fm-msg"></div>
       <div class="fm-row"><button class="btn btn-primary" id="fm-rq-send">Enviar solicitação</button><button class="btn btn-secondary" id="fm-rq-cancel">Cancelar</button></div>`,
     (m, close) => {
@@ -168,11 +194,11 @@
         const sel = g('#fm-rq-hubsel'); const hubName = sel === '__novo' ? g('#fm-rq-hubnew') : sel;
         const msg = m.querySelector('#fm-rq-msg');
         const wpp = g('#fm-rq-wpp').replace(/\D/g, '');
-        if (!g('#fm-rq-nome') || !hubName || wpp.length < 10 || !g('#fm-rq-ops')) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha nome, hub, WhatsApp com DDD e matrícula.'; return; }
+        if (!g('#fm-rq-nome') || !hubName || wpp.length < 10 || !g('#fm-rq-ops') || !g('#fm-rq-opsx')) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha nome, hub, WhatsApp com DDD, matrícula e a operação (LM ou FM).'; return; }
         msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
         const hub = await registerHub(hubName);
         const id = `req_${Date.now()}_${randHex(3)}`;
-        const req = { id, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), status: 'PENDENTE', createdAt: nowIso() };
+        const req = { id, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), opsAccess: g('#fm-rq-opsx'), status: 'PENDENTE', createdAt: nowIso() };
         const d2 = dbRef(); if (d2) { d2.accessRequests = d2.accessRequests || []; d2.accessRequests.unshift(req); try { saveDB(false); } catch (_) {} }
         let saved = true; try { await fbSet(`giaAccess/requests/${id}`, req); } catch (_) { saved = false; }
         webhookPost({ type: 'ACCESS_REQUEST', ...req });
@@ -190,6 +216,7 @@
     if (!card || $('fm-login-req')) return;
     const b = doc.createElement('button'); b.id = 'fm-login-req'; b.className = 'fm-link'; b.type = 'button'; b.textContent = 'Solicitar acesso';
     b.onclick = openRequestAccess; card.appendChild(b);
+    if (!$('fm-login-forgot')) { const f = doc.createElement('button'); f.id = 'fm-login-forgot'; f.className = 'fm-link'; f.type = 'button'; f.textContent = 'Esqueci a senha'; f.onclick = openForgot; card.appendChild(f); }
     fbListen('giaAccess/hubs', (v) => { st.hubs = v || {}; }).catch(() => {});
   }
 
@@ -210,19 +237,20 @@
         const a = m.querySelector('#fm-np1').value, b = m.querySelector('#fm-np2').value, msg = m.querySelector('#fm-np-msg');
         if (a.length < 6) { msg.textContent = 'A senha precisa ter ao menos 6 caracteres.'; return; }
         if (a !== b) { msg.textContent = 'As senhas não conferem.'; return; }
-        const salt = randHex(8), hash = await sha256(`${salt}:${a}`);
-        try { await fbUpdate(`giaAccess/users/${idKey(record.id)}`, { passHash: hash, salt, mustChangePassword: false, passChangedAt: nowIso() }); }
-        catch (e) { msg.textContent = 'Não foi possível salvar a senha agora. Tente de novo.'; return; }
+        try { await firebase.auth().currentUser.updatePassword(a); await fbUpdate(`giaProfiles/${idKey(record.id)}`, { mustChangePassword: false, passChangedAt: nowIso() }); }
+        catch (e) { msg.textContent = (e && e.code === 'auth/requires-recent-login') ? 'Sua sessão expirou. Entre de novo com a senha provisória.' : 'Não foi possível salvar a senha agora. Tente de novo.'; return; }
         safeLog('SENHA_DEFINITIVA', record.id, 'Senha definitiva criada no primeiro acesso');
         close(); done();
       };
     });
   }
   async function cloudLogin(u, p) {
-    const rec = await fbGet(`giaAccess/users/${idKey(u)}`);
-    if (!rec || rec.active === false) return null;
-    const hash = await sha256(`${rec.salt}:${p}`);
-    if (hash !== rec.passHash) return null;
+    const key = idKey(u); await fb();
+    let v = 1; try { const l = await fbGet(`giaLogin/${key}`); v = (l && l.v) || 1; } catch (_) {}
+    let cred; try { cred = await firebase.auth().signInWithEmailAndPassword(loginEmail(key, v), p); } catch (_) { return null; }
+    let rec = null;
+    try { const k = await fbGet(`giaUid/${cred.user.uid}`); if (k) rec = await fbGet(`giaProfiles/${k}`); } catch (_) {}
+    if (!rec || rec.active === false) { try { await firebase.auth().signOut(); } catch (_) {} fbReady = null; return null; }
     return rec;
   }
   function hookLogin() {
@@ -231,17 +259,21 @@
     const wrapped = function () {
       const uEl = $('login-user'), pEl = $('login-pass');
       const u = ((uEl && uEl.value) || '').trim(), p = ((pEl && pEl.value) || '').trim();
-      const d = dbRef();
-      const local = d && d.users && d.users.find((x) => x.id.toLowerCase() === u.toLowerCase() && x.pass === p);
-      if (local || !u || !p) return orig.apply(this, arguments);
+      if (!u || !p) return orig.apply(this, arguments);
       const self = this, args = arguments;
       cloudLogin(u, p).then((rec) => {
         if (!rec) return orig.apply(self, args);
-        const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], opsAccess: rec.opsAccess || '', cloud: true });
+        const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], opsAccess: rec.opsAccess || '', hubScope: rec.hubScope || 'HUB', cloud: true });
         if (rec.mustChangePassword === true) askNewPassword(rec, go); else go();
       }).catch(() => orig.apply(self, args));
     };
     wrapped.__fm = true; global.fazerLogin = wrapped;
+    /* ao sair do sistema, encerra também a sessão do Firebase */
+    doc.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest && e.target.closest('button, a'); if (!b) return;
+      const t = (b.textContent || '').trim().toLowerCase(), oc = String(b.getAttribute('onclick') || '').toLowerCase();
+      if (/^(🚪\s*)?(sair|logout|encerrar sess)/.test(t) || /logout|sair\(/.test(oc)) setTimeout(() => { try { firebase.auth().signOut(); fbReady = null; } catch (_) {} }, 400);
+    }, true);
   }
 
   /* ================= 3) MENU, VIEWS, ESCOPO POR PERFIL ================= */
@@ -350,9 +382,10 @@
       });
       st.unsub = () => ref.off('value', h);
     }).catch(() => setLive('ERRO', 'Sem conexão com o banco'));
-    if (isManager()) {
-      fbListen('giaAccess/hubs', (v) => { st.hubs = v || {}; }).catch(() => {});
+    fbListen('giaAccess/hubs', (v) => { st.hubs = v || {}; }).catch(() => {});
+    if ((user() || {}).role === 'ADMIN') {
       fbListen('giaAccess/requests', (v) => { st.requests = v || {}; accessPanelRender(); }).catch(() => {});
+      fbListen('giaAccess/resets', (v) => { st.resets = v || {}; accessPanelRender(); }).catch(() => {});
     }
     fbListen('giaAccess/ext', (v) => { st.ext = v || {}; }).catch(() => {});
   }
@@ -689,25 +722,40 @@
     if (!box) { box = doc.createElement('div'); box.id = 'fm-access-panel'; box.className = 'panel-box'; view.appendChild(box); }
     const u = user(); if (!u || u.role !== 'ADMIN') { box.style.display = 'none'; return; } box.style.display = '';
     const reqs = Object.values(st.requests || {}).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    box.innerHTML = `<div class="panel-title"><span>Solicitações de acesso (FM)</span><span class="fm-chip ${reqs.some((r) => r.status === 'PENDENTE') ? 'wait' : 'on'}">${reqs.filter((r) => r.status === 'PENDENTE').length} pendente(s)</span></div>
+    const resets = Object.values(st.resets || {}).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    box.innerHTML = `<div class="panel-title"><span>Solicitações de acesso</span><span class="fm-chip ${reqs.some((r) => r.status === 'PENDENTE') ? 'wait' : 'on'}">${reqs.filter((r) => r.status === 'PENDENTE').length} pendente(s)</span></div>
       <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>Cargo</th><th>Hub</th><th>OPS</th><th>WhatsApp</th><th>Status</th><th>Ação</th></tr></thead><tbody>
       ${reqs.length ? reqs.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.cargo)}</td><td>${esc(r.hubName)}</td><td>${esc(r.ops)}</td><td>${esc(r.whatsapp)}</td><td>${esc(r.status)}</td>
         <td>${r.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-appr="${esc(r.id)}">Aprovar</button> <button class="btn btn-danger btn-sm" data-fm-rej="${esc(r.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">Nenhuma solicitação.</td></tr>'}
-      </tbody></table></div><div id="fm-access-users" style="margin-top:14px"></div>`;
+      </tbody></table></div>
+      <div class="panel-title" style="margin-top:14px"><span>Pedidos de nova senha</span><span class="fm-chip ${resets.some((x) => x.status === 'PENDENTE') ? 'wait' : 'on'}">${resets.filter((x) => x.status === 'PENDENTE').length} pendente(s)</span></div>
+      <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>OPS</th><th>WhatsApp</th><th>Status</th><th>Ação</th></tr></thead><tbody>
+      ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">Nenhum pedido.</td></tr>'}
+      </tbody></table></div>
+      <div class="fm-row" style="margin-top:10px"><button class="btn btn-secondary btn-sm" id="fm-migrate">Migrar acessos antigos para o login seguro</button><button class="btn btn-secondary btn-sm" id="fm-extacc">Criar conta técnica (extensão / PC de mesa)</button></div><div id="fm-migrate-out"></div>
+      <div id="fm-access-users" style="margin-top:14px"></div>`;
     box.querySelectorAll('[data-fm-appr]').forEach((b) => { b.onclick = () => approveDialog(b.dataset.fmAppr); });
     box.querySelectorAll('[data-fm-rej]').forEach((b) => { b.onclick = () => rejectRequest(b.dataset.fmRej); });
+    box.querySelectorAll('[data-fm-rst]').forEach((b) => { b.onclick = () => approveReset(b.dataset.fmRst); });
+    box.querySelectorAll('[data-fm-rstno]').forEach((b) => { b.onclick = async () => { if (!confirm('Recusar este pedido?')) return; await fbUpdate(`giaAccess/resets/${b.dataset.fmRstno}`, { status: 'RECUSADO', doneAt: nowIso() }); }; });
+    if ($('fm-migrate')) $('fm-migrate').onclick = migrateLegacy;
+    if ($('fm-extacc')) $('fm-extacc').onclick = createExtDialog;
     renderCloudUsers();
   }
   async function renderCloudUsers() {
     const box = $('fm-access-users'); if (!box) return;
-    let users = {}; try { users = (await fbGet('giaAccess/users')) || {}; } catch (_) {}
+    let users = {}; try { users = (await fbGet('giaProfiles')) || {}; } catch (_) {}
     const arr = Object.values(users);
-    box.innerHTML = `<div class="panel-title"><span>Acessos liberados (nuvem)</span></div><table><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Hub</th><th>Telas</th><th>Ação</th></tr></thead><tbody>
-      ${arr.length ? arr.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td>${esc(x.role)}</td><td>${esc(x.hubName)}</td><td>${esc(x.allowedViews === 'ALL' || (x.allowedViews || []).includes('ALL') ? 'Sistema inteiro' : (x.allowedViews || []).length + ' tela(s)')}</td>
-      <td><button class="btn btn-secondary btn-sm" data-fm-edit="${esc(idKey(x.id))}">Permissões</button> <button class="btn btn-danger btn-sm" data-fm-del="${esc(idKey(x.id))}">Remover</button></td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--text-muted)">Nenhum acesso liberado ainda.</td></tr>'}</tbody></table>`;
+    box.innerHTML = `<div class="panel-title"><span>Acessos liberados (nuvem)</span></div><table><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Hub</th><th>Operação</th><th>Telas</th><th>Ação</th></tr></thead><tbody>
+      ${arr.length ? arr.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td>${esc(roleLabel(x.role))}</td><td>${esc(x.hubName)}</td><td>${esc(x.opsAccess || '—')}</td><td>${esc(x.allowedViews === 'ALL' || (x.allowedViews || []).includes('ALL') ? 'Sistema inteiro' : (x.allowedViews || []).length + ' tela(s)')}</td>
+      <td><button class="btn btn-secondary btn-sm" data-fm-edit="${esc(idKey(x.id))}">Permissões</button> <button class="btn btn-danger btn-sm" data-fm-del="${esc(idKey(x.id))}">Remover</button></td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">Nenhum acesso liberado ainda.</td></tr>'}</tbody></table>`;
     box.querySelectorAll('[data-fm-edit]').forEach((b) => { b.onclick = () => permDialog(users[b.dataset.fmEdit]); });
-    box.querySelectorAll('[data-fm-del]').forEach((b) => { b.onclick = async () => { if (!confirm('Remover este acesso?')) return; await fbSet(`giaAccess/users/${b.dataset.fmDel}`, null); safeLog('USER_DELETE', b.dataset.fmDel, 'Acesso removido (nuvem)'); renderCloudUsers(); }; });
+    box.querySelectorAll('[data-fm-del]').forEach((b) => { b.onclick = async () => { if (!confirm('Remover este acesso?')) return; { const pr = users[b.dataset.fmDel]; if (pr && pr.uid) await fbSet(`giaUid/${pr.uid}`, null); await fbSet(`giaProfiles/${b.dataset.fmDel}`, null); } safeLog('USER_DELETE', b.dataset.fmDel, 'Acesso removido (nuvem)'); renderCloudUsers(); }; });
   }
+  const ROLES = [['ANALISTA', 'Analista (só a sua operação)'], ['LIDER', 'Líder (só o seu setor LM ou FM)'], ['GESTOR', 'Gestor (todos os hubs, sem configurações)'], ['OPERADOR_CURSO', 'Auxiliar de Logística (somente curso)'], ['EXT', 'Conta técnica (extensão ou PC de mesa)'], ['ADMIN', 'Administrador']];
+  const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1].replace(/ \(.*/, '');
+  const roleOptions = (cur) => ROLES.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  const scopeSelect = (id, cur, role) => { const v = cur || (role === 'GESTOR' || role === 'ADMIN' ? 'ALL' : 'HUB'); return `<label>Alcance de hubs</label><select id="${id}" class="form-control"><option value="HUB" ${v === 'HUB' ? 'selected' : ''}>Só o hub dele</option><option value="ALL" ${v === 'ALL' ? 'selected' : ''}>Todos os hubs</option></select>`; };
   function viewChecks(selected) {
     const all = selected === 'ALL' || (selected || []).includes('ALL');
     return `<label><input type="checkbox" id="fm-all" ${all ? 'checked' : ''}> Liberar o sistema inteiro (ALL)</label>
@@ -717,49 +765,143 @@
   const opsSelect = (id, cur, hubName) => { const v = cur || opsKindOf(hubName); return `<label>Operação (qual SOP/curso ele acessa)</label><select id="${id}" class="form-control"><option value="LM" ${v === 'LM' ? 'selected' : ''}>LM (Last Mile)</option><option value="FM" ${v === 'FM' ? 'selected' : ''}>FM (First Mile)</option><option value="LM,FM" ${v === 'LM,FM' ? 'selected' : ''}>LM e FM (os dois)</option></select>`; };
   const courseViews = (m) => ['view-estudos', ...[...m.querySelectorAll('.fm-vw:checked:not(:disabled)')].map((x) => x.value).filter((x) => x !== 'view-fm' && x !== 'view-estudos')];
   const readViews = (m) => (m.querySelector('#fm-all').checked ? ['ALL'] : ['view-fm', ...[...m.querySelectorAll('.fm-vw:checked:not(:disabled)')].map((x) => x.value)]);
+  const guessRole = (cargo) => (/Auxiliar/i.test(cargo || '') ? 'OPERADOR_CURSO' : /Gestor/i.test(cargo || '') ? 'GESTOR' : /L[ií]der/i.test(cargo || '') ? 'LIDER' : 'ANALISTA');
+  const guessOps = (r) => r.opsAccess || (/Invent/i.test(r.cargo || '') ? 'LM' : /FM/i.test(r.cargo || '') ? 'FM' : '');
+  const msgSenha = (nome, ops, pass, novo) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
+  function showPass(m, close, nome, phone, ops, pass, novo) {
+    const text = msgSenha(nome, ops, pass, novo);
+    m.querySelector('.box').innerHTML = `<h3>${novo ? 'Acesso liberado' : 'Senha redefinida'}</h3><p>Senha provisória (mostrada só agora): <b style="font-size:20px">${esc(pass)}</b></p><div class="fm-pre">${esc(text)}</div>
+      <div class="fm-row"><a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(phone, text))}">Enviar por WhatsApp</a><button class="btn btn-secondary" id="fm-ap-copy">Copiar mensagem</button><button class="btn btn-secondary" id="fm-ap-close">Fechar</button></div>`;
+    m.querySelector('#fm-ap-copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(text);
+    m.querySelector('#fm-ap-close').onclick = close;
+  }
   function approveDialog(id) {
     const r = (st.requests || {})[id]; if (!r) return;
+    const gr = guessRole(r.cargo);
     modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
-      <label>Perfil</label><select id="fm-ap-role" class="form-control"><option value="ANALISTA">Analista / Operacional</option><option value="GESTOR">Gestor</option><option value="ADMIN">Administrador</option><option value="OPERADOR_CURSO" ${/Auxiliar/i.test(r.cargo || '') ? 'selected' : ''}>Auxiliar de Logística (somente curso)</option></select>
+      <label>Perfil</label><select id="fm-ap-role" class="form-control">${roleOptions(gr)}</select>
       <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
-      ${opsSelect('fm-ap-ops', '', r.hubName)}
-      <label>Telas liberadas</label><small style="color:var(--text-muted)">Para "Auxiliar de Logística (somente curso)": sem marcar nada = vê só o curso. Marque aqui só o que mais ele pode ver.</small>${viewChecks(['view-fm'])}
+      ${opsSelect('fm-ap-ops', guessOps(r), r.hubName)}
+      ${scopeSelect('fm-ap-scope', '', gr)}
+      <label>Telas liberadas</label><small style="color:var(--text-muted)">Auxiliar de Logística (somente curso): sem marcar nada = vê só o curso. Marque só o que mais ele pode ver.</small>${viewChecks(['view-fm'])}
       <div class="fm-row"><button class="btn btn-primary" id="fm-ap-ok">Aprovar e gerar senha</button><button class="btn btn-secondary" id="fm-ap-cancel">Cancelar</button></div><div id="fm-ap-msg" class="fm-msg"></div>`,
     (m, close) => {
       m.querySelector('#fm-ap-cancel').onclick = close;
       m.querySelector('#fm-ap-ok').onclick = async () => {
+        const msg = m.querySelector('#fm-ap-msg'); msg.className = 'fm-msg warn'; msg.textContent = 'Criando a conta…';
         const hub = await registerHub(m.querySelector('#fm-ap-hub').value || r.hubName);
-        const pass = tempPassword(), salt = randHex(8), hash = await sha256(`${salt}:${pass}`);
-        const roleSel = m.querySelector('#fm-ap-role').value; const rec = { id: r.ops, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, passHash: hash, salt, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
-        try { await fbSet(`giaAccess/users/${idKey(r.ops)}`, rec); await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' }); }
-        catch (e) { m.querySelector('#fm-ap-msg').className = 'fm-msg bad'; m.querySelector('#fm-ap-msg').textContent = 'Falha ao gravar no banco. Tente de novo.'; return; }
-        safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name})`);
-        const link = `${location.origin}${location.pathname}`;
-        const text = `Olá ${r.nome}! Seu acesso ao G.ia foi liberado.\nLogin: ${r.ops}\nSenha provisória: ${pass}\nLink: ${link}\nNo primeiro acesso você vai criar uma senha definitiva.`;
-        webhookPost({ type: 'ACCESS_APPROVED', ops: r.ops, nome: r.nome, hubName: hub.name, whatsapp: r.whatsapp, message: text });
-        m.querySelector('.box').innerHTML = `<h3>Acesso liberado</h3><p>Senha provisória (mostrada só agora): <b style="font-size:20px">${esc(pass)}</b></p><div class="fm-pre">${esc(text)}</div>
-          <div class="fm-row"><a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(r.whatsapp, text))}">Enviar por WhatsApp</a><button class="btn btn-secondary" id="fm-ap-copy">Copiar mensagem</button><button class="btn btn-secondary" id="fm-ap-close">Fechar</button></div>`;
-        m.querySelector('#fm-ap-copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(text);
-        m.querySelector('#fm-ap-close').onclick = close;
+        const pass = tempPassword(), key = idKey(r.ops);
+        const roleSel = m.querySelector('#fm-ap-role').value;
+        try {
+          const { uid, v } = await provisionAccount(key, pass);
+          const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, hubScope: m.querySelector('#fm-ap-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
+          await fbSet(`giaProfiles/${key}`, rec);
+          await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' });
+          safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name} · ${rec.opsAccess})`);
+          showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true);
+        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Falha ao criar o acesso (' + ((e && e.code) || (e && e.message) || 'erro') + '). Tente de novo.'; }
       };
     });
   }
   function permDialog(rec) {
     if (!rec) return;
     modal(`<h3>Permissões de ${esc(rec.name)}</h3>
-      <label>Perfil</label><select id="fm-pm-role" class="form-control">${['ANALISTA', 'GESTOR', 'ADMIN', 'OPERADOR_CURSO'].map((r) => `<option value="${r}" ${rec.role === r ? 'selected' : ''}>${r === 'OPERADOR_CURSO' ? 'Auxiliar de Logística (somente curso)' : r}</option>`).join('')}</select>
+      <label>Perfil</label><select id="fm-pm-role" class="form-control">${roleOptions(rec.role)}</select>
       <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
       ${opsSelect('fm-pm-ops', rec.opsAccess, rec.hubName)}
+      ${scopeSelect('fm-pm-scope', rec.hubScope, rec.role)}
       <label>Telas liberadas</label><small style="color:var(--text-muted)">Auxiliar de Logística (somente curso): sem marcar nada = só o curso.</small>${viewChecks(rec.allowedViews)}
       <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div>`,
     (m, close) => {
       m.querySelector('#fm-pm-cancel').onclick = close;
       m.querySelector('#fm-pm-ok').onclick = async () => {
         const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
-        await fbUpdate(`giaAccess/users/${idKey(rec.id)}`, { role: m.querySelector('#fm-pm-role').value, hubKey: hub.key, hubName: hub.name, allowedViews: m.querySelector('#fm-pm-role').value === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value });
+        const role = m.querySelector('#fm-pm-role').value;
+        await fbUpdate(`giaProfiles/${idKey(rec.id)}`, { role, hubKey: hub.key, hubName: hub.name, allowedViews: role === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value, hubScope: m.querySelector('#fm-pm-scope').value });
         safeLog('USER_PERMISSION', rec.id, 'Permissões atualizadas'); close(); renderCloudUsers();
       };
     });
+  }
+  /* ---- esqueci a senha: o usuário pede; o admin aprova e gera senha provisória ---- */
+  function openForgot() {
+    modal(`<h3>Esqueci minha senha</h3><p style="color:var(--text-muted);font-size:13px">Informe seus dados. O administrador confere e envia uma senha provisória pelo WhatsApp.</p>
+      <label>Matrícula / OPS</label><input id="fm-fg-ops" class="form-control" placeholder="ops12345">
+      <label>Nome completo</label><input id="fm-fg-nome" class="form-control">
+      <label>WhatsApp (com DDD)</label><input id="fm-fg-wpp" class="form-control" placeholder="67999999999">
+      <div id="fm-fg-msg" class="fm-msg"></div><div class="fm-row"><button class="btn btn-primary" id="fm-fg-send">Pedir nova senha</button><button class="btn btn-secondary" id="fm-fg-cancel">Cancelar</button></div>`,
+    (m, close) => {
+      m.querySelector('#fm-fg-cancel').onclick = close;
+      m.querySelector('#fm-fg-send').onclick = async () => {
+        const g = (i) => m.querySelector(i).value.trim(), msg = m.querySelector('#fm-fg-msg'), wpp = g('#fm-fg-wpp').replace(/\D/g, '');
+        if (!g('#fm-fg-ops') || !g('#fm-fg-nome') || wpp.length < 10) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha OPS, nome e WhatsApp com DDD.'; return; }
+        msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
+        const id = `rst_${Date.now()}_${randHex(3)}`;
+        try { await fbSet(`giaAccess/resets/${id}`, { id, ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome'), whatsapp: wpp, status: 'PENDENTE', createdAt: nowIso() }); }
+        catch (_) { msg.className = 'fm-msg bad'; msg.textContent = 'Não foi possível enviar agora. Tente de novo.'; return; }
+        webhookPost({ type: 'PASSWORD_RESET_REQUEST', ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome') });
+        m.querySelector('.box').innerHTML = `<h3>Pedido enviado</h3><p>O administrador vai conferir e enviar a senha provisória pelo WhatsApp informado.</p><button class="btn btn-secondary" id="fm-fg-ok">Fechar</button>`;
+        m.querySelector('#fm-fg-ok').onclick = close;
+      };
+    });
+  }
+  async function approveReset(id) {
+    const r = (st.resets || {})[id]; if (!r) return;
+    const key = idKey(r.ops); let prof = null; try { prof = await fbGet(`giaProfiles/${key}`); } catch (_) {}
+    if (!prof) { alert('Esse OPS não tem acesso liberado. Recuse o pedido ou aprove um acesso novo.'); return; }
+    if (!confirm(`Gerar senha provisória para ${prof.name} (${r.ops})? A senha antiga deixa de valer.`)) return;
+    const pass = tempPassword();
+    try {
+      if (prof.uid) await fbSet(`giaUid/${prof.uid}`, null);
+      const { uid, v } = await provisionAccount(key, pass);
+      await fbUpdate(`giaProfiles/${key}`, { uid, loginV: v, mustChangePassword: true, active: true, passResetAt: nowIso() });
+      await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
+      safeLog('PASSWORD_RESET', r.ops, 'Senha redefinida pelo admin');
+    } catch (e) { alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + ').'); return; }
+    modal('<div></div>', (m, close) => showPass(m, close, prof.name, r.whatsapp || prof.phone, r.ops, pass, false));
+  }
+  /* conta técnica: usada pela extensão G.ia Monitor e por PCs de mesa. Só grava dados do hub dela. */
+  function createExtDialog() {
+    const hubs = Object.values(st.hubs || {});
+    modal(`<h3>Criar conta técnica</h3><p style="color:var(--text-muted);font-size:13px">Para a extensão (um PC por hub) ou para um PC de mesa. Não é uma pessoa: não vê telas de gestão.</p>
+      <label>Nome da conta (sem espaços)</label><input id="fm-ex-id" class="form-control" placeholder="ext-campogrande">
+      <label>Hub</label><select id="fm-ex-hub" class="form-control">${hubs.map((h) => `<option value="${esc(h.name)}">${esc(h.name)}</option>`).join('')}</select>
+      <div id="fm-ex-msg" class="fm-msg"></div><div class="fm-row"><button class="btn btn-primary" id="fm-ex-ok">Criar</button><button class="btn btn-secondary" id="fm-ex-cancel">Cancelar</button></div>`,
+    (m, close) => {
+      m.querySelector('#fm-ex-cancel').onclick = close;
+      m.querySelector('#fm-ex-ok').onclick = async () => {
+        const id = m.querySelector('#fm-ex-id').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''), msg = m.querySelector('#fm-ex-msg');
+        if (id.length < 3) { msg.className = 'fm-msg bad'; msg.textContent = 'Use ao menos 3 letras/números.'; return; }
+        const hub = await registerHub(m.querySelector('#fm-ex-hub').value || defaultHub());
+        const pass = tempPassword() + tempPassword(), key = idKey(id);
+        try {
+          const { uid, v } = await provisionAccount(key, pass);
+          await fbSet(`giaProfiles/${key}`, { id, key, uid, loginV: v, name: `Conta técnica ${id}`, role: 'EXT', hubKey: hub.key, hubName: hub.name, allowedViews: ['view-fm'], opsAccess: 'LM,FM', hubScope: 'HUB', mustChangePassword: false, active: true, createdAt: nowIso() });
+          safeLog('EXT_ACCOUNT', id, `Conta técnica criada (${hub.name})`);
+          m.querySelector('.box').innerHTML = `<h3>Conta técnica criada</h3><p>Na extensão, abra o ícone e preencha:</p><div class="fm-pre">E-mail: ${esc(loginEmail(key, v))}\nSenha: ${esc(pass)}</div><p style="color:var(--text-muted);font-size:13px">A senha aparece só agora. Guarde com segurança.</p><button class="btn btn-secondary" id="fm-ex-close">Fechar</button>`;
+          m.querySelector('#fm-ex-close').onclick = close;
+        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Falha ao criar (' + ((e && e.code) || (e && e.message) || 'erro') + ').'; }
+      };
+    });
+  }
+  async function migrateLegacy() {
+    const out = $('fm-migrate-out'); let old = {}; try { old = (await fbGet('giaAccess/users')) || {}; } catch (_) {}
+    const list = Object.values(old).filter((x) => x && x.id && x.active !== false);
+    if (!list.length) { out.innerHTML = '<p>Não há acessos antigos para migrar.</p>'; return; }
+    if (!confirm(`Migrar ${list.length} acesso(s) antigo(s)? Cada pessoa recebe uma senha provisória nova e troca no primeiro acesso.`)) return;
+    out.innerHTML = '<p>Migrando…</p>'; const rows = [];
+    for (const x of list) {
+      const key = idKey(x.id); let exists = null; try { exists = await fbGet(`giaProfiles/${key}`); } catch (_) {}
+      if (exists) { rows.push(`<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td colspan="2">já migrado</td></tr>`); continue; }
+      const pass = tempPassword();
+      try {
+        const { uid, v } = await provisionAccount(key, pass);
+        await fbSet(`giaProfiles/${key}`, { id: x.id, key, uid, loginV: v, name: x.name, role: x.role === 'GESTOR' || x.role === 'ADMIN' || x.role === 'OPERADOR_CURSO' ? x.role : 'ANALISTA', hubKey: x.hubKey, hubName: x.hubName, allowedViews: x.allowedViews || ['view-fm'], opsAccess: x.opsAccess || opsKindOf(x.hubName), hubScope: x.role === 'GESTOR' || x.role === 'ADMIN' ? 'ALL' : 'HUB', mustChangePassword: true, phone: x.phone || '', cargo: x.cargo || '', active: true, createdAt: nowIso() });
+        const text = msgSenha(x.name, x.id, pass, true);
+        rows.push(`<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td><b>${esc(pass)}</b></td><td>${x.phone ? `<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="${esc(waLink(x.phone, text))}">WhatsApp</a>` : ''}</td></tr>`);
+      } catch (e) { rows.push(`<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td colspan="2">erro: ${esc((e && e.code) || 'falha')}</td></tr>`); }
+    }
+    out.innerHTML = `<p><b>Anote ou envie agora: as senhas provisórias só aparecem aqui.</b></p><table><thead><tr><th>Login</th><th>Nome</th><th>Senha provisória</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    safeLog('MIGRATE_USERS', '-', `${list.length} acesso(s) migrado(s) para o login seguro`); renderCloudUsers();
   }
   async function rejectRequest(id) { if (!confirm('Recusar esta solicitação?')) return; await fbUpdate(`giaAccess/requests/${id}`, { status: 'RECUSADO', rejectedAt: nowIso() }); safeLog('ACCESS_REJECT', id, 'Solicitação recusada'); }
 
