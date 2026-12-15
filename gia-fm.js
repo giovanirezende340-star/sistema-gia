@@ -442,6 +442,16 @@
     list.sort((a, b) => WAVES.indexOf(a.wave) - WAVES.indexOf(b.wave) || String(a.lh).localeCompare(String(b.lh)));
     return list;
   }
+  /* Sem romaneio importado, os cartões de conferência vêm da descarga lida no SPX (só hoje, só o FM selecionado). */
+  function fmSpxKpis(base, cons) {
+    try {
+      const d = !cons && st.ops && st.ops.data, hv = d && d.handovers;
+      if (!hv || base.totalLh > 0) return base;
+      const day = hv.items || [];
+      const durs = day.filter((x) => x.st === 3 && x.end > x.at && x.at > 0).map((x) => x.end - x.at);
+      return { ...base, spx: true, totalLh: hv.drivers || 0, doneLh: (hv.drivers || 0) - (hv.open || 0), exp: hv.qty || 0, rec: hv.recv || 0, going: hv.open || 0, div: 0, missing: hv.hold || 0, avg: durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null };
+    } catch (_) { return base; }
+  }
   function kpis(list) {
     const c = cfg();
     const totalLh = list.length, doneLh = list.filter((l) => l.status === 'CONCLUIDO').length;
@@ -740,7 +750,7 @@
     if (!st.consolidated) publishSummary(list, k);
     const hubsList = Object.values(st.hubs || {});
     const cons = st.consolidated ? consolidated() : null;
-    const K = cons ? cons.t : k;
+    const K = fmSpxKpis(cons ? cons.t : k, cons);
     const avgTxt = K.avg == null ? '—' : `${Math.round(K.avg / 60000)} min`;
     const avgCls = K.avg == null ? '' : (K.avg / 60000 > K.target ? 'bad' : 'ok');
     const spx = '';   // dados do Last Mile (giaLive) NUNCA aparecem aqui
@@ -771,7 +781,7 @@
         </div>
       </div>
       ${cons ? consolidatedHtml(cons) : `
-      <div class="panel-box" style="font-size:12px;color:var(--text-muted)">Origem dos números: <b>Previstos</b> = romaneio das ondas importado hoje (coluna LH Trip) · <b>Recebidos/conferidos</b> = BRs bipados nesta tela ou enviados ao vivo · <b>Recebido no SPX (RT)</b> = leitura da extensão em Gerenciamento de Recebimento (não separa FM, LH ou XPT).</div>
+      <div class="panel-box" style="font-size:12px;color:var(--text-muted)">${K.spx ? '<b>Sem romaneio importado: usando a descarga lida no SPX hoje</b> (cargas = descargas dos motoristas · previstos = pacotes da descarga · faltantes = retidos). ' : ''}Origem dos números: <b>Previstos</b> = romaneio das ondas importado hoje (coluna LH Trip) · <b>Recebidos/conferidos</b> = BRs bipados nesta tela ou enviados ao vivo · <b>Recebido no SPX (RT)</b> = leitura da extensão em Gerenciamento de Recebimento (não separa FM, LH ou XPT).</div>
       <div class="panel-box"><div class="panel-title"><span>Conferência &amp; bipagem de pacotes (BR)</span></div>
         <div class="fm-row"><select id="fm-scan-lh" class="form-control"><option value="">Qualquer carga (automático pelo romaneio)</option>${list.map((l) => `<option value="${esc(l.k)}" ${prevSel === l.k ? 'selected' : ''}>${esc(l.wave)} · ${esc(l.lh)}</option>`).join('')}</select>
           <input id="fm-scan" class="form-control fm-scan" style="min-width:280px" placeholder="Bipe o BR e tecle Enter" autocomplete="off" value="${esc(prevScan)}"></div>
