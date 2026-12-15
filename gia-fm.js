@@ -541,7 +541,9 @@
     const day = o.date || todayStr();
     try {
       const d = await fb(); const ref = d.ref(`giaFmDay/${o.sel}/${day}`);
-      const h = ref.on('value', (sn) => { o.data = sn.val() || null; fmOpsRender(); try { ritmoRender(); } catch (_) {} });
+      const h = ref.on('value', (sn) => { o.data = sn.val() || null; fmOpsRender(); try { ritmoRender(); } catch (_) {}
+        /* cartões de conferência (fora do bloco SPX) acompanham a descarga do SPX; só redesenha quando esses números mudam */
+        try { const hv = o.data && o.data.handovers, sig = hv ? [hv.drivers, hv.open, hv.recv, hv.qty, hv.hold, (hv.items || []).filter((x) => x.st === 3).length].join('|') : ''; if (sig !== o.kSig) { o.kSig = sig; const root = $('fm-ops'); if (root && typeof fmRender === 'function') fmRender(true); } } catch (_) {} });
       o.unsubDay = () => ref.off('value', h);
     } catch (_) { o.data = null; }
   }
