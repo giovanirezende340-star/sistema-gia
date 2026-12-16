@@ -8,7 +8,7 @@
   const CFG_KEY = 'gia_fm_cfg_v1';
   const WAVES = ['AM1', 'AM2', 'PM'];
   const ALL_VIEWS = [
-    ['view-fm', 'FM (First Mile)'], ['view-fm-ritmo', 'Ritmo FM (Recebimento & Carregamento)'], ['view-radar', 'Radar G.ia (alertas)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
+    ['view-fm', 'FM (First Mile)'], ['view-fm-ritmo', 'Ritmo FM (Recebimento & Carregamento)'], ['view-radar', 'Radar G.ia (alertas)'], ['view-reportes-ia', 'Reportes IA (só Admin/Gestor)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
     ['view-dashboard', 'Visão Geral do Dia'], ['view-rotas', 'Rotas & Gaiolas'], ['view-recebimento', 'Recebimento (Meta & Ritmo)'],
     ['view-coleta', 'Coleta de Volumosos'], ['view-realocar', 'Realocar (Não Coube)'], ['view-salvamento', 'Salvamento / Etiqueta PDF'],
     ['view-mapa', 'Mapa Estilo Circuit'], ['view-auditoria', 'Monitor VT e Mesas'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo'],
@@ -121,7 +121,7 @@
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-estudos'; };
+  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -315,7 +315,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-estudos') ? '' : 'none');
+      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos') ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
