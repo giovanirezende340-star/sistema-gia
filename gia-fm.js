@@ -183,6 +183,7 @@
     .fm-tabbtn:hover{background:rgba(255,255,255,.12)}.fm-tabbtn.on{background:linear-gradient(135deg,rgba(56,189,248,.28),rgba(167,139,250,.28));border-color:rgba(125,211,252,.6);box-shadow:0 0 18px rgba(56,189,248,.25)}
     .fm-tabbtn b{font-size:13px}.fm-tabbtn i{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;font-style:normal;font-size:11px;padding:1px 7px;font-weight:800}
     .fm-main{min-width:0}
+    .fm-nbadge{background:#ef4444;color:#fff;border-radius:999px;font-size:10px;padding:1px 6px;font-weight:800;margin-left:4px}
     .fm-glass{background:rgba(17,25,46,.62);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:12px 14px;backdrop-filter:blur(12px);box-shadow:0 6px 24px rgba(0,0,0,.25)}
     .fm-gt{font-weight:700;font-size:13px;display:flex;justify-content:space-between;gap:8px}.fm-gt span{opacity:.5}
     .fm-gridk{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:12px}
@@ -361,6 +362,7 @@
     if (!holder) return;
     holder.insertAdjacentHTML('beforeend', sectionHtml());
   }
+  global.giaFmTab = (t) => { try { st.ops.tab = t; } catch (_) {} };
   function injectMenu() {
     if ($('fm-nav-group')) return;
     const firstGroup = doc.querySelector('.nav-group');
@@ -368,7 +370,7 @@
     const g = doc.createElement('div'); g.className = 'nav-group'; g.id = 'fm-nav-group';
     g.innerHTML = `<button class="nav-parent active" onclick="toggleSub(this)"><span>🚚 FM (First Mile)</span><span>▾</span></button>
       <div class="nav-sub">
-        <button class="nav-item" data-fm-view="view-fm" onclick="openView('view-fm','FM / First Mile',this)">FM (First Mile)</button>
+        ${FM_TABS.map((t) => `<button class="nav-item" data-fm-view="view-fm" data-fm-tabnav="${t[0]}" onclick="giaFmTab('${t[0]}');openView('view-fm','FM / ${t[1].replace(/&/g, '&amp;')}',this)">${t[1]}</button>`).join('\n        ')}
         <button class="nav-item" data-fm-view="view-fm-ritmo" onclick="openView('view-fm-ritmo','FM / Ritmo',this)">Ritmo (Recebimento &amp; Carregamento)</button>
         <button class="nav-item" data-fm-view="view-estudos" onclick="openView('view-estudos','Estudos &amp; Assistente G.ia',this)">🧠 Estudos &amp; Assistente</button>
         <button class="nav-item" data-fm-view="view-reporte-diario" onclick="openView('view-reporte-diario','FM / Reporte Diário',this)">Reporte Diário</button>
@@ -716,7 +718,7 @@
     </div>`;
   }
   /* ================= Painel FM em abas (menu lateral estilo vidro) ================= */
-  const FM_TABS = [['geral', '📊', 'Visão geral'], ['descarga', '🚚', 'Descarga e fila'], ['docas', '🅿️', 'Docas'], ['separacao', '🧩', 'Separação'], ['carregamento', '📦', 'Carregamento'], ['pendencias', '📌', 'Pendências'], ['detalhes', '🗂️', 'Detalhes']];
+  const FM_TABS = [['geral', 'Visão geral'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
   const fbKey = (s) => String(s || '').replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 80);
   const fmHourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
   function fmBars(items, color, unit) {
@@ -761,6 +763,9 @@
     const sel = $('fm-ops-station');
     if (sel && document.activeElement === sel) return;
     const tab = o.tab && FM_TABS.some((t) => t[0] === o.tab) ? o.tab : 'geral';
+    try { const nb = document.querySelector('[data-fm-tabnav="pendencias"]'); if (nb) { const n = d ? fmPending(d).filter((x) => !x.v).length : 0; nb.innerHTML = 'Pendências' + (n ? ` <span class="fm-nbadge">${n}</span>` : ''); } } catch (_) {}
+    try { const man = $('fm-manual'); if (man) { man.style.display = tab === 'manual' ? '' : 'none'; if (tab === 'manual') man.open = true; } box.style.display = tab === 'manual' ? 'none' : ''; } catch (_) {}
+    if (tab === 'manual') return;
     const now = d && d.closed && d.closed.at ? Date.parse(d.closed.at) : Date.now();
     const pend = d ? fmPending(d).filter((x) => !x.v).length : 0;
     let body = '';
@@ -853,8 +858,7 @@
         <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-ops-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label>
         <button class="btn btn-secondary btn-sm" id="fm-ops-today">Hoje</button>
         <small style="color:var(--text-muted)">Cada dia fica salvo por data (não zera no SPX).</small></div></div>
-      <div class="fm-layout"><nav class="fm-side">${FM_TABS.map((t) => `<button class="fm-tabbtn${t[0] === tab ? ' on' : ''}" data-fm-tab="${t[0]}"><span>${t[1]}</span><b>${t[2]}</b>${t[0] === 'pendencias' && pend ? `<i>${pend}</i>` : ''}</button>`).join('')}</nav>
-      <div class="fm-main">${body}</div></div>`;
+      <div class="fm-main">${body}</div>`;
     const s2 = $('fm-ops-station'); if (s2) s2.onchange = () => { o.sel = s2.value; opsBindDay(); };
     const dt = $('fm-ops-date'); if (dt) dt.onchange = () => { o.date = dt.value && dt.value !== todayStr() ? dt.value : ''; o.data = null; opsBindDay(); fmOpsRender(); };
     const bt = $('fm-ops-today'); if (bt) bt.onclick = () => { o.date = ''; o.data = null; opsBindDay(); fmOpsRender(); };
