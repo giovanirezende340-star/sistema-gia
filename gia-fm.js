@@ -535,6 +535,43 @@
       fbListen('giaFmStations', (v) => { o.stations = v || {}; if (!o.sel) { const k = Object.keys(o.stations)[0]; if (k) { o.sel = k; opsBindDay(); } } fmOpsRender(); }).catch(() => {});
     }
   }
+  /* Status da operação FM: Ao vivo / Desatualizado (dados pararam) / Finalizada (botão do usuário). Nunca mostra "Ao vivo" com dado congelado. */
+  const fmDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
+  function opStatusHtml(d, isToday) {
+    if (!d) return '<span class="fm-chip wait">Sem dados</span>';
+    const t0 = d.opStart ? Date.parse(d.opStart) : 0;                   // início = 1ª atividade do dia no SPX (nada digitado)
+    if (d.closed) {
+      const t1 = Date.parse(d.closed.at);
+      return `<span class="fm-chip wait" style="background:#555;color:#fff">Turno finalizado ${esc(hhmm(d.closed.at))}${d.closed.by ? ' · ' + esc(d.closed.by) : ''}</span> <small style="color:var(--text-muted)">${t0 ? `operação ${esc(hhmm(t0))}–${esc(hhmm(t1))} · ${fmDur(t1 - t0)} · ` : ''}dados congelados</small>`;
+    }
+    const age = d.updatedAt ? Date.now() - Date.parse(d.updatedAt) : Infinity;
+    const turno = t0 ? ` · operação iniciada ${esc(hhmm(t0))} no SPX (${fmDur(Date.now() - t0)})` : '';
+    if (isToday && age > 4 * 60000) {
+      const min = Number.isFinite(age) ? Math.round(age / 60000) : null;
+      return `<span class="fm-chip wait" style="background:#c62828;color:#fff">Dados parados${min ? ' há ' + min + ' min' : ''}</span> <small style="color:var(--text-muted)">não confie nos números · última leitura ${esc(hhmm(d.updatedAt))}${turno}</small>`;
+    }
+    return `<span class="fm-chip on">${isToday ? 'Ao vivo' : 'Histórico'}</span> <small style="color:var(--text-muted)">atualizado ${esc(hhmm(d.updatedAt))}${turno}</small>`;
+  }
+  function opCloseBtn(d, isToday) {
+    if (!d || !isToday) return '';
+    if (d.closed) return '<button class="btn btn-secondary btn-sm" id="fm-op-reopen">Reabrir turno</button>';
+    return '<button class="btn btn-secondary btn-sm" id="fm-op-close">Finalizar turno</button>';
+  }
+  document.addEventListener('click', async (ev) => {
+    const t = ev.target && ev.target.closest ? ev.target.closest('#fm-op-close,#fm-op-reopen') : null; if (!t) return;
+    const o = st.ops; if (!o || !o.sel) return;
+    const day = o.date || todayStr(), base = `giaFmDay/${o.sel}/${day}`, by = String((user() || {}).name || (user() || {}).id || '');
+    try {
+      if (t.id === 'fm-op-close') {
+        if (!confirm('Finalizar o turno agora? Os números ficam congelados até você reabrir, mesmo passando da 00h.')) return;
+        await fbSet(`${base}/closed`, { at: nowIso(), by });
+      } else {
+        if (!confirm('Reabrir o turno? A leitura volta a atualizar os números.')) return;
+        await fbSet(`${base}/closed`, null);
+      }
+    } catch (e) { alert('Não foi possível salvar: ' + (e && e.message || e)); }
+  });
+  setInterval(() => { try { if (st.ops && st.ops.data && !document.hidden) { if (typeof ritmoRender === 'function') ritmoRender(); if (typeof fmOpsRender === 'function') fmOpsRender(); } } catch (_) {} }, 30000);
   async function opsBindDay() {
     const o = st.ops; if (o.unsubDay) { try { o.unsubDay(); } catch (_) {} o.unsubDay = null; }
     if (!o.sel) return;
@@ -585,7 +622,7 @@
   function fmFlowBlock(d) {
     if (!d) return '';
     const hv = d.handovers || null, so = d.sorting || null, pk = d.pickup || null, rec = d.receiving || {}, pkg = d.packing || {};
-    const start = d.shiftStart || 0, now = Date.now();
+    const start = d.shiftStart || 0, now = d.closed && d.closed.at ? Date.parse(d.closed.at) : Date.now();   // turno finalizado: tempos contam até o fim, não até agora
     const q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0)); /* só o dia de produção */
     const dockTx = (x) => (x.status === 2 ? '<span class="fm-chip on">Vazia</span>' : `<span class="fm-chip wait">Ocupada (cód. ${x.status})</span>`);
     const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
@@ -594,7 +631,7 @@
       <div class="fm-kpis">
         <div class="fm-kpi"><small>1 · Coleta (pedidos criados hoje)</small><b>${pk ? num(pk.total) : '—'}</b><span>pedidos de coleta; pacotes por pedido não vêm do SPX</span></div>
         <div class="fm-kpi"><small>2 · Descarga dos motoristas</small><b>${hv ? num(hv.drivers) + ' motoristas' : '—'}</b><span>${hv ? `${num(hv.qty)} pacotes · ${num(hv.recv)} recebidos · ${num(hv.hold)} retidos${hv.open ? ` · ${num(hv.open)} em andamento` : ''}` : 'sem dado'}</span></div>
-        <div class="fm-kpi"><small>3 · Recebimento (RT concluídas)</small><b>${num(rec.total || 0)}</b><span>${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}</span></div>
+        <div class="fm-kpi"><small>3 · Recebimento (ao vivo)</small><b>${num(rec.total || 0)}</b><span>${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}</span></div>
         <div class="fm-kpi"><small>4 · Separação (1ª etapa)</small><b>${so ? num(so.stage1 ? so.stage1.orders : so.orders) : '—'}</b><span>${so ? (so.stage1 ? `1ª etapa (por destino) · ${num(so.stage1.tasks)} tarefas, ${num(so.stage1.open)} abertas<br>2ª etapa (montagem de TOs): ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tasks)} tarefas, ${num(so.stage2.open)} abertas · ${num(so.stage2.tos)} TOs` : `${num(so.tasks)} tarefas · ${num(so.open)} abertas · ${num(so.tos)} TOs`) : 'sem dado'}</span></div>
         <div class="fm-kpi"><small>5 · Carregamento (TOs)</small><b>${num(pkg.total || 0)}</b><span>${num(pkg.tos || 0)} TOs com pacotes</span></div></div>
       ${pkChips ? `<div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Pedidos de coleta por status do SPX (significado dos códigos a confirmar)</div><div style="display:flex;flex-wrap:wrap;gap:6px">${pkChips}</div>` : ''}
@@ -626,7 +663,7 @@
     if (sel && document.activeElement === sel) return;
     box.innerHTML = `<div class="panel-box" style="margin-bottom:12px">
       <div class="panel-title"><span>Operação FM no SPX · ${esc(d && d.station ? d.station.name : (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-        <span><span class="fm-chip ${d ? (stale ? 'wait' : 'on') : 'wait'}">${d ? (stale ? 'Desatualizado' : (isToday ? 'Ao vivo' : 'Histórico')) : 'Sem dados'}</span> <small style="color:var(--text-muted)">${d ? `atualizado ${hhmm(d.updatedAt)}` : ''}</small></span></div>
+        <span>${opStatusHtml(d, isToday)} ${opCloseBtn(d, isToday)}</span></div>
       <div class="fm-row">
         <select id="fm-ops-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
         <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-ops-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label>
@@ -674,7 +711,7 @@
     if (!d) return '<p style="color:var(--text-muted)">Sem dados do FM para esta data. A extensão grava aqui quando o SPX estiver na estação FM Hub.</p>';
     const rec = d.receiving || {}, pk = d.packing || {};
     const nowHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
-    return ritmoTable('Recebimento (descarga) — ritmo por operador', 'tarefas RT concluídas, por hora', rec.operators, 'pacotes recebidos', nowHour, isToday)
+    return ritmoTable('Recebimento (descarga) — ritmo por operador', 'pacotes por hora (tarefas concluídas + abertas, ao vivo)', rec.operators, 'pacotes recebidos', nowHour, isToday)
       + ritmoTable('Separação (Sorting / classificação assistida) — ritmo por operador', 'pedidos separados, por hora', (d.sorting && d.sorting.operators) || [], 'pedidos separados', nowHour, isToday)
       + ritmoTable('Carregamento (criação de TOs / alocação) — ritmo por operador', 'TOs com pacotes, por hora', pk.operators, 'pacotes alocados em TOs', nowHour, isToday);
   }
@@ -685,7 +722,7 @@
     if (o.sel && !o.unsubDay) opsBindDay();
     const names = Object.entries(o.stations);
     box.innerHTML = `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-      <span><span class="fm-chip ${o.data ? 'on' : 'wait'}">${o.data ? (isToday ? 'Ao vivo' : 'Histórico') : 'Sem dados'}</span> <small style="color:var(--text-muted)">${o.data && o.data.updatedAt ? 'atualizado ' + hhmm(o.data.updatedAt) : ''}</small></span></div>
+      <span>${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
       <div class="fm-row"><select id="fm-rt-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
       <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-rt-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label><button class="btn btn-secondary btn-sm" id="fm-rt-today">Hoje</button></div></div>${ritmoHtml(o.data, day, isToday)}`;
     const a = $('fm-rt-station'); if (a) a.onchange = () => { o.sel = a.value; opsBindDay(); };
