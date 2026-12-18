@@ -192,7 +192,14 @@
     .fm-main{position:relative;border-radius:22px;padding:2px;background:radial-gradient(520px 320px at 12% 0,rgba(56,189,248,.20),transparent 70%),radial-gradient(620px 380px at 92% 85%,rgba(167,139,250,.22),transparent 70%)}
     .fm-svg{display:block;width:100%;height:auto;max-height:340px}
     .fm-gridc2 .fm-glass:last-child .fm-svg{max-height:290px}
-    .fm-zoom .fm-svg{max-height:calc(88vh - 150px)}
+    #fm-zv{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:3vh 3vw;background:rgba(6,14,34,.38);backdrop-filter:blur(9px) saturate(130%);-webkit-backdrop-filter:blur(9px) saturate(130%);animation:fmzin .18s ease}
+    @keyframes fmzin{from{opacity:0}}
+    .fm-zv-card{width:100%;max-width:1500px;height:min(86vh,760px);display:flex;flex-direction:column;border-radius:24px;padding:16px 22px 20px;background:linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.05));border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.4);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);color:#eaf2ff;overflow:hidden}
+    .fm-zv-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}.fm-zv-h b{font-size:20px}
+    .fm-zv-h button{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:#fff;border-radius:12px;width:38px;height:38px;font-size:18px;cursor:pointer}.fm-zv-h button:hover{background:rgba(255,255,255,.25)}
+    .fm-zv-b{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .fm-zv-b .fm-svg{width:100%;height:100%;max-height:none}
+    .fm-zv-b>:not(svg){max-width:100%;max-height:100%}
     .fm-zoom{min-width:0;width:min(1100px,90vw)}
     .fm-modal .box{max-height:94vh;overflow:hidden}
     .fm-glass.fm-zoomable:hover{box-shadow:0 14px 44px rgba(0,0,0,.4),0 0 24px rgba(56,189,248,.22),inset 0 1px 0 rgba(255,255,255,.4)}
@@ -789,6 +796,18 @@
       s += `<text x="${cx}" y="${cy + 8}" text-anchor="middle" fill="#fff" font-size="32" font-weight="800">${has ? Math.round(pct * 100) + '%' : '—'}</text><text x="${cx}" y="${cy + 28}" text-anchor="middle" fill="#9fb3d1" font-size="11">${has ? 'da meta desta hora' : 'defina a meta'}</text><text x="${cx}" y="${cy + 70}" text-anchor="middle" fill="${g.c}" font-size="14" font-weight="700">${esc(g.l)}</text><text x="${cx}" y="${cy + 88}" text-anchor="middle" fill="#9fb3d1" font-size="11">${has ? `${num(g.cur)} de ${num(g.goal)}/h` : `${num(g.cur)} na hora atual`}</text>`; });
     return s + '</svg>';
   }
+  function fmZoomOpen(z) {
+    const old = doc.getElementById('fm-zv'); if (old) old.remove();
+    const ttl = z.querySelector('.fm-gt'), title = ttl ? ttl.textContent.replace('⤢', '').trim() : '';
+    const body = Array.from(z.children).filter((c) => !c.classList.contains('fm-gt')).map((c) => c.outerHTML).join('');
+    const v = doc.createElement('div'); v.id = 'fm-zv';
+    v.innerHTML = `<div class="fm-zv-card"><div class="fm-zv-h"><b>${esc(title)}</b><button type="button" data-close aria-label="Fechar">✕</button></div><div class="fm-zv-b">${body}</div></div>`;
+    doc.body.appendChild(v);
+    const close = () => { v.remove(); doc.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    doc.addEventListener('keydown', onKey);
+    v.addEventListener('click', (e) => { if (e.target === v || e.target.closest('[data-close]')) close(); });
+  }
   const fmChart = (title, inner) => `<div class="fm-glass fm-zoomable" title="Clique para ampliar"><div class="fm-gt">${esc(title)} <span>⤢</span></div>${inner}</div>`;
   const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
   const fmHoursItems = (arr) => { const a = (arr || []).map((v) => Number(v) || 0); const first = a.findIndex((v) => v > 0); if (first < 0) return []; const to = Math.max(fmHourNow(), a.length ? a.reduce((m, v, i) => (v > 0 ? i : m), 0) : 0); const out = []; for (let h = first; h <= to; h++) out.push({ l: h + 'h', v: a[h] || 0 }); return out; };
@@ -933,7 +952,7 @@
     const tb = t.closest('[data-fm-tab]');
     if (tb) { st.ops.tab = tb.dataset.fmTab; fmOpsRender(); return; }
     const z = t.closest('.fm-zoomable');
-    if (z && !t.closest('#gia-fm-tv')) { modal(`<div class="fm-zoom" style="--ch:48vh">${z.innerHTML}</div><div style="text-align:right;margin-top:8px"><button class="btn btn-secondary btn-sm" data-close>Fechar</button></div>`, (m, close) => { m.querySelector('[data-close]').onclick = close; m.addEventListener('click', (e) => { if (e.target === m) close(); }); }); return; }
+    if (z && !t.closest('#gia-fm-tv')) { fmZoomOpen(z); return; }
     const cf = t.closest('[data-fm-conf]');
     if (cf) {
       const o = st.ops, d = o.data; if (!o.sel || !d) return;
