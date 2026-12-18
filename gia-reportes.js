@@ -19,6 +19,7 @@
   async function generate(mode) {
     var url = workerUrl(); if (!url) { S.info = 'Informe o endereço do serviço de reportes (veja "Configurar" abaixo).'; return render(); }
     var prompt = ($('rpt-free') && $('rpt-free').value || '').trim();
+    if (mode === 'livre' && !prompt) mode = 'fechamento';                      // "Gerar reporte" sem texto = Fechamento de Turno (não pede para escrever)
     if ((mode === 'livre' || mode === 'estudo') && !prompt) { S.info = mode === 'estudo' ? 'Descreva o cenário no campo de comando (o que quer mudar e por quê).' : 'Escreva o que você quer no campo de comando.'; return render(); }
     S.busy = true; S.mode = mode; S.info = 'Gerando o reporte…'; S.text = ''; render();
     try {
@@ -26,6 +27,7 @@
       var r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ station: S.sel, period: S.period, mode: mode, prompt: prompt, format: S.format }) });
       var j = await r.json().catch(function () { return {}; });
       if (!r.ok || !j.ok) { S.info = (j && j.erro) || ('Falha (' + r.status + ')'); }
+      else if (!j.texto) { S.info = 'A IA não devolveu texto. Tente de novo.'; }
       else { S.text = j.texto || ''; S.info = 'Dia ' + (j.periodo || '') + ' · gerado às ' + new Date(j.geradoEm || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' }) + ' · números calculados pelo sistema, texto escrito pela IA — confira antes de enviar.'; }
     } catch (e) { S.info = 'Não consegui falar com o serviço de reportes.'; }
     S.busy = false; render();
