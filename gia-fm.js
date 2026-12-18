@@ -128,6 +128,54 @@
     if ($('gia-fm-css')) return;
     const s = doc.createElement('style'); s.id = 'gia-fm-css';
     s.textContent = `
+    /* campos de data/hora legíveis no tema escuro: texto claro e ícone do calendário branco */
+    input[type=date],input[type=time],input[type=datetime-local],input[type=month]{color:#e6f1ff;color-scheme:dark}
+    input[type=date]::-webkit-calendar-picker-indicator,input[type=time]::-webkit-calendar-picker-indicator,input[type=datetime-local]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-calendar-picker-indicator{filter:invert(1) brightness(1.6);opacity:1;cursor:pointer}
+
+    #gia-fm-tv{position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 20% 0,#13203f,#070b17 70%);color:#e6f1ff;display:flex;flex-direction:column;padding:1.4vh 1.6vw;font-family:inherit;overflow:hidden}
+    #gia-fm-tv .tv-top{display:flex;align-items:center;justify-content:space-between;gap:2vw}
+    #gia-fm-tv .tv-title{font-size:3.4vh;font-weight:800}#gia-fm-tv .tv-sub{font-size:1.8vh;color:#9fb3d1}
+    #gia-fm-tv .tv-clock{font-size:5vh;font-weight:800;margin-left:auto;font-variant-numeric:tabular-nums}
+    #gia-fm-tv .tv-x{background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;width:4.4vh;height:4.4vh;font-size:2vh;cursor:pointer;opacity:.5}
+    #gia-fm-tv .tv-alerts{margin:1vh 0;border-radius:14px;padding:1.1vh 1.4vw;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.35);font-size:2.3vh;display:flex;gap:1vw;align-items:center;min-height:5vh}
+    #gia-fm-tv .tv-alerts .ok{color:#6ee7b7;font-weight:700}
+    #gia-fm-tv .tv-alerts.on{background:rgba(239,68,68,.18);border-color:#ef4444;animation:tvp 1.6s ease-in-out infinite}
+    #gia-fm-tv .tv-alerts.on div{display:flex;flex-wrap:wrap;gap:.6vh 2vw}#gia-fm-tv .tv-alerts.on span{font-size:3.2vh}
+    @keyframes tvp{50%{background:rgba(239,68,68,.34)}}
+    #gia-fm-tv .tv-body{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vw}
+    #gia-fm-tv .tv-col{display:flex;flex-direction:column;min-height:0;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.1);border-top:.6vh solid var(--c);border-radius:18px;padding:1.4vh 1vw;backdrop-filter:blur(8px)}
+    #gia-fm-tv .tv-s-warn{border-color:#f59e0b;border-top-color:#f59e0b}#gia-fm-tv .tv-s-bad{border-color:#ef4444;border-top-color:#ef4444}
+    #gia-fm-tv .tv-col header{display:flex;justify-content:space-between;align-items:center}
+    #gia-fm-tv h2{margin:0;font-size:3vh;color:var(--c)}
+    #gia-fm-tv .tv-flag{background:#ef4444;color:#fff;border-radius:8px;padding:.3vh .8vw;font-size:1.6vh;font-weight:800}.tv-s-warn .tv-flag{background:#f59e0b;color:#111}
+    #gia-fm-tv .tv-big b{display:block;font-size:8.5vh;line-height:1;font-variant-numeric:tabular-nums}
+    #gia-fm-tv .tv-big span{font-size:1.9vh;color:#9fb3d1}#gia-fm-tv .neg{color:#fb7185;text-decoration:none;font-weight:800}#gia-fm-tv .pos{color:#6ee7b7;text-decoration:none;font-weight:800}
+    #gia-fm-tv .tv-chart{display:flex;align-items:flex-end;gap:.4vw;height:11vh;margin:1vh 0}
+    #gia-fm-tv .tv-b{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+    #gia-fm-tv .tv-b i{width:100%;background:var(--c);opacity:.45;border-radius:4px 4px 0 0}#gia-fm-tv .tv-b.now i{opacity:1}
+    #gia-fm-tv .tv-b small{font-size:1.3vh;color:#9fb3d1}
+    #gia-fm-tv .tv-r{position:relative;display:flex;justify-content:space-between;align-items:center;gap:.6vw;padding:.9vh .7vw;margin-bottom:.6vh;border-radius:10px;background:rgba(255,255,255,.05);overflow:hidden;font-size:2.3vh}
+    #gia-fm-tv .tv-r i{position:absolute;left:0;bottom:0;height:.5vh;background:var(--c);opacity:.8}
+    #gia-fm-tv .tv-n{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#gia-fm-tv .tv-n em{font-style:normal;font-size:1.5vh;font-weight:800;margin-left:.4vw}
+    #gia-fm-tv .tv-v{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}#gia-fm-tv .tv-v small{font-size:1.4vh;color:#9fb3d1;margin-left:.5vw;font-weight:600}
+    #gia-fm-tv .tv-warn{background:rgba(245,158,11,.22)}#gia-fm-tv .tv-warn em{color:#fbbf24}
+    #gia-fm-tv .tv-bad{background:rgba(239,68,68,.28)}#gia-fm-tv .tv-bad em{color:#fecaca}
+    #gia-fm-tv .tv-list{flex:1;min-height:0;overflow-y:auto;margin-top:.4vh;scrollbar-width:thin}
+    #gia-fm-tv .tv-empty{color:#9fb3d1;font-size:2vh}
+    #gia-fm-tv .tv-chart{position:relative}
+    #gia-fm-tv .tv-goal{position:absolute;left:0;right:0;border-top:2px dashed #fde047;z-index:2;pointer-events:none}#gia-fm-tv .tv-goal em{position:absolute;right:0;top:-2.2vh;font-style:normal;font-size:1.4vh;color:#fde047;font-weight:800}
+    #gia-fm-tv .tv-end{display:block}
+    #gia-fm-tv .tv-alerts:empty{display:none}
+    #gia-fm-tv .tv-thanks{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh;padding:0 6vw;animation:tvin 1s ease}
+    #gia-fm-tv .tv-emoji{font-size:9vh}#gia-fm-tv .tv-thanks h1{margin:0;font-size:9vh;background:linear-gradient(90deg,#38bdf8,#a78bfa,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent}
+    #gia-fm-tv .tv-thanks p{margin:0;font-size:3.6vh;max-width:70vw;line-height:1.35;color:#dbeafe}#gia-fm-tv .tv-thanks h3{margin:0;font-size:4vh}
+    #gia-fm-tv .tv-kcs{display:flex;gap:2vw;flex-wrap:wrap;justify-content:center}
+    #gia-fm-tv .tv-kc{background:rgba(17,25,46,.85);border:1px solid rgba(255,255,255,.12);border-top:.6vh solid var(--c);border-radius:16px;padding:1.6vh 2.4vw;min-width:16vw}
+    #gia-fm-tv .tv-kc small{display:block;font-size:2vh;color:#9fb3d1}#gia-fm-tv .tv-kc b{font-size:7vh;color:var(--c);font-variant-numeric:tabular-nums}
+    #gia-fm-tv .tv-dur{font-size:2.4vh;color:#9fb3d1}
+    @keyframes tvin{from{opacity:0;transform:scale(.96)}}
+    @media (orientation:portrait){#gia-fm-tv .tv-body{grid-template-columns:1fr;grid-template-rows:repeat(3,1fr)}#gia-fm-tv .tv-chart{display:none}#gia-fm-tv .tv-big b{font-size:6vh}#gia-fm-tv .tv-r{font-size:1.9vh;padding:.5vh .7vw}}
+    #gia-fm-tv .tv-big,#gia-fm-tv .tv-col header,#gia-fm-tv .tv-chart,#gia-fm-tv .tv-head{flex:none}
     .fm-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
     .fm-kpi{background:rgba(17,25,46,.9);border:1px solid var(--border);border-radius:14px;padding:14px}
     .fm-kpi small{display:block;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
@@ -581,7 +629,9 @@
       const h = ref.on('value', (sn) => { o.data = sn.val() || null; fmOpsRender(); try { ritmoRender(); } catch (_) {}
         /* cartões de conferência (fora do bloco SPX) acompanham a descarga do SPX; só redesenha quando esses números mudam */
         try { const hv = o.data && o.data.handovers, sig = hv ? [hv.drivers, hv.open, hv.recv, hv.qty, hv.hold, (hv.items || []).filter((x) => x.st === 3).length].join('|') : ''; if (sig !== o.kSig) { o.kSig = sig; const root = $('fm-ops'); if (root && typeof fmRender === 'function') fmRender(true); } } catch (_) {} });
-      o.unsubDay = () => ref.off('value', h);
+      const mref = d.ref(`giaFm/cfg_${o.sel}/meta`);
+      const mh = mref.on('value', (sn) => { o.meta = sn.val() || null; try { if (TV.open) tvRender(); } catch (_) {} });
+      o.unsubDay = () => { ref.off('value', h); mref.off('value', mh); };
     } catch (_) { o.data = null; }
   }
   setInterval(() => { try { const o = st.ops; if (o && o.sel && !o.date && o.lastDay && o.lastDay !== todayStr()) { o.lastDay = todayStr(); o.data = null; opsBindDay(); } else if (o) o.lastDay = o.lastDay || todayStr(); } catch (_) {} }, 60000);
@@ -722,13 +772,164 @@
     if (o.sel && !o.unsubDay) opsBindDay();
     const names = Object.entries(o.stations);
     box.innerHTML = `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-      <span>${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
+      <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
       <div class="fm-row"><select id="fm-rt-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
       <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-rt-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label><button class="btn btn-secondary btn-sm" id="fm-rt-today">Hoje</button></div></div>${ritmoHtml(o.data, day, isToday)}`;
     const a = $('fm-rt-station'); if (a) a.onchange = () => { o.sel = a.value; opsBindDay(); };
     const b = $('fm-rt-date'); if (b) b.onchange = () => { o.date = b.value && b.value !== todayStr() ? b.value : ''; o.data = null; opsBindDay(); ritmoRender(); };
     const c = $('fm-rt-today'); if (c) c.onclick = () => { o.date = ''; o.data = null; opsBindDay(); ritmoRender(); };
   }
+
+
+  /* ================= MODO TV: 3 processos numa tela, ranking com rolagem automática e alertas de queda/parada ================= */
+  const TV = { open: false, timer: 0, raf: 0, scroll: {}, cfg: { drop: 0.3, idleMin: 10, minElapsedMin: 15 } };
+  function tvShort(n) {
+    const p = String(n || '').trim().toLowerCase().split(/\s+/).filter((x) => x && !['da', 'de', 'do', 'das', 'dos', 'e'].includes(x));
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    return p.length <= 1 ? cap(p[0] || '—') : cap(p[0]) + ' ' + cap(p[p.length - 1]);
+  }
+  function tvProc(title, color, total, teamByHour, ops, nowHour, minInHour, live, goal) {
+    const hrs = (teamByHour || []).map((v) => Number(v) || 0);
+    const cur = hrs[nowHour] || 0;
+    const prevH = []; for (let h = nowHour - 1; h >= 0 && prevH.length < 3; h--) if (hrs[h] > 0) prevH.push(hrs[h]);
+    const base = prevH.length ? prevH.reduce((a, b) => a + b, 0) / prevH.length : 0;
+    const proj = minInHour >= 5 ? cur / (minInHour / 60) : cur;
+    const alerts = [];
+    let teamLast = 0; (ops || []).forEach((r) => { teamLast = Math.max(teamLast, Number(r.lastAt) || 0); });
+    const now = Date.now(), idleMs = TV.cfg.idleMin * 60000;
+    let status = 'ok', delta = null;
+    goal = Number(goal) || 0;
+    const hit = goal > 0 && cur >= goal;
+    if (live && goal > 0 && minInHour >= TV.cfg.minElapsedMin) {
+      delta = Math.round((proj / goal - 1) * 100);
+      if (proj < goal * (1 - TV.cfg.drop)) { status = 'warn'; alerts.push(`${title}: no ritmo atual fecha a hora em ${num(Math.round(proj))}, meta ${num(goal)}/h`); }
+    } else if (live && !goal && base > 0 && minInHour >= TV.cfg.minElapsedMin) {
+      delta = Math.round((proj / base - 1) * 100);
+      if (proj < base * (1 - TV.cfg.drop)) { status = 'warn'; alerts.push(`${title}: ritmo ${Math.abs(delta)}% abaixo da média das últimas horas`); }
+    }
+    if (live && total > 0 && teamLast && now - teamLast >= idleMs) { status = 'bad'; alerts.push(`${title} parado há ${Math.round((now - teamLast) / 60000)} min`); }
+    const rows = (ops || []).map((r) => {
+      const h = r.h || {}, avgH = Object.entries(h).filter(([k, v]) => Number(k) < nowHour && Number(v) > 0).map(([, v]) => Number(v));
+      const avg = avgH.length ? avgH.reduce((a, b) => a + b, 0) / avgH.length : 0, c = Number(h[nowHour] || h[String(nowHour)]) || 0;
+      const rp = minInHour >= 5 ? c / (minInHour / 60) : c;
+      const idle = r.lastAt ? now - r.lastAt : 0;
+      let st = 'ok', tag = '';
+      if (live && r.lastAt && idle >= idleMs && idle < 90 * 60000) { st = 'bad'; tag = `sem bipar há ${Math.round(idle / 60000)} min`; alerts.push(`${tvShort(r.n)} (${title}) sem bipar há ${Math.round(idle / 60000)} min`); }
+      else if (live && avg > 0 && minInHour >= TV.cfg.minElapsedMin && rp < avg * (1 - TV.cfg.drop)) { st = 'warn'; tag = `ritmo ↓ ${Math.round((1 - rp / avg) * 100)}%`; }
+      return { n: tvShort(r.n), total: Number(r.total) || 0, cur: c, st, tag };
+    });
+    const max = Math.max(1, ...rows.map((r) => r.total));
+    const sev = (s) => (s === 'bad' ? 2 : s === 'warn' ? 1 : 0);
+    const top3 = rows.slice(0, 3), warnRows = rows.slice(3).filter((r) => sev(r.st) > 0).sort((a, b) => sev(b.st) - sev(a.st) || b.total - a.total).slice(0, 3);
+    const head = [...top3, ...warnRows].sort((a, b) => b.total - a.total);
+    const headSet = new Set(head);
+    const tail = rows.filter((r) => !headSet.has(r));
+    const line = (r) => `<div class="tv-r tv-${r.st}"><span class="tv-n">${esc(r.n)}${r.tag ? ` <em>${esc(r.tag)}</em>` : ''}</span><span class="tv-v">${num(r.total)}<small>${num(r.cur)}/h</small></span><i style="width:${Math.round(r.total / max * 100)}%"></i></div>`;
+    const first = hrs.findIndex((v) => v > 0), from = first < 0 ? Math.max(0, nowHour - 7) : Math.max(first, nowHour - 11);
+    const bars = []; for (let h = from; h <= nowHour; h++) bars.push([h, hrs[h] || 0]);
+    const mh = Math.max(1, goal, ...bars.map((b) => b[1]));
+    const chart = bars.map(([h, v]) => `<div class="tv-b${h === nowHour ? ' now' : ''}"><i style="height:${Math.max(3, Math.round(v / mh * 100))}%"></i><small>${h}h</small></div>`).join('');
+    const key = title.replace(/\W/g, '');
+    const html = `<section class="tv-col tv-s-${status}" style="--c:${color}"><header><h2>${esc(title)}</h2>${status !== 'ok' ? `<span class="tv-flag">${status === 'bad' ? 'PARADO' : 'ABAIXO DA META'}</span>` : (hit ? '<span class="tv-flag" style="background:#10b981">META BATIDA ✔</span>' : '')}</header>
+      <div class="tv-big"><b>${num(total)}</b><span>${num(cur)} na hora atual${goal > 0 ? ` · meta ${num(goal)}/h${delta != null ? ` · <u class="${delta < 0 ? 'neg' : 'pos'}">${delta > 0 ? '+' : ''}${delta}%</u>` : ''}` : (delta != null ? ` · <u class="${delta < 0 ? 'neg' : 'pos'}">${delta > 0 ? '+' : ''}${delta}%</u> vs média` : '')}</span></div>
+      <div class="tv-chart">${goal > 0 ? `<div class="tv-goal" style="bottom:calc(${Math.round(goal / mh * 100)}% * .82 + 1.6vh)"><em>meta ${num(goal)}/h</em></div>` : ''}${chart}</div>
+      <div class="tv-head">${head.map(line).join('') || '<p class="tv-empty">Sem produção ainda</p>'}</div>
+      <div class="tv-list" data-k="${key}">${tail.map(line).join('')}</div></section>`;
+    return { html, alerts };
+  }
+  function tvRender() {
+    const root = document.getElementById('gia-fm-tv'); if (!root) return;
+    const o = st.ops, d = o.data, today = !o.date || o.date === todayStr();
+    const keep = {}; root.querySelectorAll('.tv-list').forEach((l) => { keep[l.dataset.k] = l.scrollTop; });
+    if (!d) { root.querySelector('.tv-body').innerHTML = '<p class="tv-empty" style="font-size:3vh;text-align:center;padding-top:20vh">Sem dados do FM ainda. Abra o SPX do FM no PC com a extensão.</p>'; return; }
+    const nowHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
+    const minInHour = new Date().getMinutes() + new Date().getSeconds() / 60;
+    const live = today && !d.closed;
+    const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
+    if (d.closed) { root.querySelector('.tv-alerts').className = 'tv-alerts'; root.querySelector('.tv-alerts').innerHTML = ''; root.querySelector('.tv-body').innerHTML = tvThanks(d, rec, so, pk); root.querySelector('.tv-body').className = 'tv-body tv-end'; root.querySelector('.tv-sub').innerHTML = `Turno finalizado ${esc(hhmm(d.closed.at))}`; root.querySelector('.tv-title').textContent = `${(d.station && d.station.name) || 'FM'} · ${d.day || ''}`; return; }
+    root.querySelector('.tv-body').className = 'tv-body';
+    const mt = o.meta || {};
+    const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, live, mt.rec),
+      tvProc('Separação', '#a78bfa', so.orders, so.teamByHour, so.operators, nowHour, minInHour, live, mt.sep),
+      tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, live, mt.car)];
+    const al = P.flatMap((p) => p.alerts);
+    const age = d.updatedAt ? Date.now() - Date.parse(d.updatedAt) : Infinity;
+    const stale = today && !d.closed && age > 4 * 60000;
+    root.querySelector('.tv-title').textContent = `${(d.station && d.station.name) || 'FM'} · ${d.day || ''}`;
+    root.querySelector('.tv-clock').textContent = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }).format(new Date());
+    root.querySelector('.tv-sub').innerHTML = d.closed ? 'Turno finalizado' : (stale ? `<b class="neg">Dados sem atualizar há ${Math.round(age / 60000)} min</b>` : `Ao vivo · atualizado ${esc(hhmm(d.updatedAt))}`) + (d.opStart ? ` · operação desde ${esc(hhmm(d.opStart))}` : '');
+    const ab = root.querySelector('.tv-alerts');
+    ab.className = 'tv-alerts' + (al.length ? ' on' : '');
+    ab.innerHTML = al.length ? `<span>⚠</span><div>${al.slice(0, 4).map((a) => `<b>${esc(a)}</b>`).join('')}${al.length > 4 ? `<b>+${al.length - 4} alertas</b>` : ''}</div>` : '<span class="ok">✔ Operação dentro do ritmo</span>';
+    root.querySelector('.tv-body').innerHTML = P.map((p) => p.html).join('');
+    root.querySelectorAll('.tv-list').forEach((l) => { if (keep[l.dataset.k] != null) l.scrollTop = keep[l.dataset.k]; });
+  }
+  function tvAuto() {
+    if (!TV.open) return;
+    const t = performance.now();
+    document.querySelectorAll('#gia-fm-tv .tv-list').forEach((l) => {
+      const k = l.dataset.k, s = TV.scroll[k] || (TV.scroll[k] = { w: t + 3000, last: t, hover: false });
+      if (!l._tvBound) { l._tvBound = 1; l.addEventListener('mouseenter', () => { TV.scroll[k].hover = true; }); l.addEventListener('mouseleave', () => { TV.scroll[k].hover = false; }); }
+      const dt = Math.min(100, t - s.last); s.last = t;
+      const max = l.scrollHeight - l.clientHeight; if (max <= 2 || s.hover || t < s.w) return;
+      if (l.scrollTop >= max - 1) { s.w = t + 3000; if (!s.back) { s.back = true; } l.scrollTop = 0; s.w = t + 2500; s.back = false; return; }
+      l.scrollTop = Math.min(max, l.scrollTop + dt * 0.025);
+    });
+    TV.raf = requestAnimationFrame(tvAuto);
+  }
+  function tvClose() {
+    TV.open = false; clearInterval(TV.timer); cancelAnimationFrame(TV.raf);
+    const r = document.getElementById('gia-fm-tv'); if (r) r.remove();
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) {}
+  }
+  function tvOpen() {
+    if (TV.open) return; injectCss();
+    const o = st.ops; if (o.date) { o.date = ''; o.data = null; opsBindDay(); }
+    const root = document.createElement('div'); root.id = 'gia-fm-tv';
+    root.innerHTML = `<div class="tv-top"><div><div class="tv-title">FM</div><div class="tv-sub"></div></div><div class="tv-clock"></div><button class="tv-x" title="Fechar (Esc)">✕</button></div><div class="tv-alerts"></div><div class="tv-body"></div>`;
+    document.body.appendChild(root); TV.open = true; TV.scroll = {};
+    root.querySelector('.tv-x').onclick = tvClose;
+    document.addEventListener('keydown', function esc1(e) { if (!TV.open) { document.removeEventListener('keydown', esc1); return; } if (e.key === 'Escape') { tvClose(); document.removeEventListener('keydown', esc1); } });
+    try { if (root.requestFullscreen) root.requestFullscreen().catch(() => {}); } catch (_) {}
+    tvRender(); TV.timer = setInterval(tvRender, 3000); TV.raf = requestAnimationFrame(tvAuto);
+  }
+  document.addEventListener('click', (ev) => { if (ev.target && ev.target.closest && ev.target.closest('#fm-tv-open')) tvOpen(); });
+
+
+  const TV_MSGS = [
+    'Cada pacote que passou pelas suas mãos hoje chegou ao destino por causa de vocês. Obrigado, equipe!',
+    'Turno cumprido com garra! O cliente vai receber no prazo porque vocês não pararam. Descansem com orgulho!',
+    'Vocês fizeram a diferença hoje. Equipe unida, operação forte. Muito obrigado por cada bipada!',
+    'Resultado de quem joga junto: cada um fez a sua parte e o time inteiro venceu. Parabéns, equipe!',
+    'Missão dada é missão cumprida. Obrigado pela dedicação, pelo ritmo e pelo cuidado com cada pacote!',
+  ];
+  function tvThanks(d, rec, so, pk) {
+    const t0 = d.opStart ? Date.parse(d.opStart) : 0, t1 = Date.parse(d.closed.at), dur = t0 && t1 > t0 ? fmDur(t1 - t0) : '';
+    const idx = (Number(String(d.day || '').replace(/\D/g, '')) || 0) % TV_MSGS.length;
+    const card = (t, v, c) => `<div class="tv-kc" style="--c:${c}"><small>${t}</small><b>${num(v)}</b></div>`;
+    return `<div class="tv-thanks"><div class="tv-emoji">👏🚚📦</div><h1>Turno finalizado!</h1><p>${esc(TV_MSGS[idx])}</p>
+      <div class="tv-kcs">${card('Pacotes recebidos', rec.total, '#38bdf8')}${card('Pedidos separados', so.orders, '#a78bfa')}${card('Pacotes carregados', pk.total, '#34d399')}</div>
+      ${dur ? `<div class="tv-dur">Operação de ${esc(hhmm(t0))} às ${esc(hhmm(t1))} · ${esc(dur)}</div>` : ''}<h3>Obrigado, equipe FM! 💙</h3></div>`;
+  }
+  function metaDialog() {
+    const o = st.ops; if (!o.sel) return; const m = o.meta || {};
+    const w = document.createElement('div'); w.id = 'fm-meta-dlg';
+    w.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center';
+    w.innerHTML = `<div class="panel-box" style="min-width:320px;max-width:92vw"><div class="panel-title"><span>🎯 Meta por hora (equipe)</span></div>
+      <p style="font-size:12px;color:var(--text-muted)">Usada no Modo TV: alerta quando o ritmo da hora ficar abaixo da meta. Deixe em branco para comparar só com a média do dia.</p>
+      <label style="display:block;margin:6px 0">Recebimento (pacotes/h)<input id="mt-rec" type="number" min="0" class="form-control" value="${esc(m.rec || '')}"></label>
+      <label style="display:block;margin:6px 0">Separação (pedidos/h)<input id="mt-sep" type="number" min="0" class="form-control" value="${esc(m.sep || '')}"></label>
+      <label style="display:block;margin:6px 0">Carregamento (pacotes/h)<input id="mt-car" type="number" min="0" class="form-control" value="${esc(m.car || '')}"></label>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn btn-secondary btn-sm" id="mt-no">Cancelar</button><button class="btn btn-sm" id="mt-ok">Salvar</button></div></div>`;
+    document.body.appendChild(w);
+    w.querySelector('#mt-no').onclick = () => w.remove();
+    w.querySelector('#mt-ok').onclick = async () => {
+      const g = (i) => Math.max(0, Math.round(Number(w.querySelector(i).value) || 0));
+      const v = { rec: g('#mt-rec'), sep: g('#mt-sep'), car: g('#mt-car'), by: String((user() || {}).name || (user() || {}).id || ''), at: nowIso() };
+      try { await fbSet(`giaFm/cfg_${o.sel}/meta`, v); o.meta = v; w.remove(); try { ritmoRender(); } catch (_) {} } catch (e) { alert('Não foi possível salvar a meta: ' + (e && e.message || e)); }
+    };
+  }
+  document.addEventListener('click', (ev) => { if (ev.target && ev.target.closest && ev.target.closest('#fm-meta-open')) metaDialog(); });
 
   /* bipagem BR */
   async function fmScan(raw) {
