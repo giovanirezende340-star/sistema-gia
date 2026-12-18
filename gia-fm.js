@@ -187,6 +187,23 @@
     .fm-glass{background:rgba(17,25,46,.62);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:12px 14px;backdrop-filter:blur(12px);box-shadow:0 6px 24px rgba(0,0,0,.25)}
     .fm-gt{font-weight:700;font-size:13px;display:flex;justify-content:space-between;gap:8px}.fm-gt span{opacity:.5}
     .fm-gridk{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:12px}
+    /*visual*/
+    .fm-glass{background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.2);border-radius:20px;padding:14px 16px;backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);box-shadow:0 10px 36px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.32)}
+    .fm-main{position:relative;border-radius:22px;padding:2px;background:radial-gradient(520px 320px at 12% 0,rgba(56,189,248,.20),transparent 70%),radial-gradient(620px 380px at 92% 85%,rgba(167,139,250,.22),transparent 70%)}
+    .fm-svg{display:block;width:100%;height:auto;max-height:340px}
+    .fm-gridc2 .fm-glass:last-child .fm-svg{max-height:290px}
+    .fm-zoom .fm-svg{max-height:calc(88vh - 150px)}
+    .fm-zoom{min-width:0;width:min(1100px,90vw)}
+    .fm-modal .box{max-height:94vh;overflow:hidden}
+    .fm-glass.fm-zoomable:hover{box-shadow:0 14px 44px rgba(0,0,0,.4),0 0 24px rgba(56,189,248,.22),inset 0 1px 0 rgba(255,255,255,.4)}
+    #fm-toasts{position:fixed;top:14px;right:14px;z-index:99990;display:flex;flex-direction:column;gap:14px;width:min(380px,92vw);pointer-events:none}
+    .fm-toast{pointer-events:auto;position:relative;color:#eaf2ff;animation:fmtin .35s ease;cursor:pointer}
+    @keyframes fmtin{from{opacity:0;transform:translateX(40px)}}
+    .fm-toast b{display:block;font-size:15px;margin-bottom:3px}.fm-toast span{font-size:13px;opacity:.92}.fm-toast small{position:absolute;right:12px;top:10px;opacity:.6;font-size:11px}
+    .fm-toast.m1{padding:12px 16px 12px 20px;border-radius:18px;background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.22);border-left:6px solid #f59e0b;backdrop-filter:blur(16px);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+    .fm-toast.m2{padding:15px 16px;border-radius:22px;background:linear-gradient(145deg,rgba(52,211,153,.45),rgba(14,116,144,.38));border:1px solid rgba(255,255,255,.4);backdrop-filter:blur(16px);box-shadow:0 22px 38px rgba(0,0,0,.5),0 0 26px rgba(52,211,153,.4),inset 0 2px 0 rgba(255,255,255,.5);transform:perspective(600px) rotateX(3deg)}
+    .fm-toast.m3{padding:15px 16px;border-radius:20px;background:linear-gradient(135deg,rgba(239,68,68,.42),rgba(127,29,29,.34));border:1.5px solid #f87171;backdrop-filter:blur(14px);box-shadow:0 0 0 5px rgba(239,68,68,.15),0 0 32px rgba(239,68,68,.55);animation:fmtin .35s ease,fmtp 1.6s ease-in-out infinite .4s}
+    @keyframes fmtp{50%{box-shadow:0 0 0 9px rgba(239,68,68,.25),0 0 44px rgba(239,68,68,.75)}}
     .fm-gk small{display:block;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}.fm-gk b{display:block;font-size:28px;margin:4px 0;color:#38bdf8}.fm-gk span{font-size:12px;color:var(--text-muted)}
     .fm-gk.ok b{color:#10b981}.fm-gk.warn b{color:#f59e0b}
     .fm-gridc{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.fm-gridc2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
@@ -721,10 +738,56 @@
   const FM_TABS = [['geral', 'Visão geral'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
   const fbKey = (s) => String(s || '').replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 80);
   const fmHourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
+  let fmUid = 0;
+  const fmShade = (hex, k) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, bl = n & 255, m = (x) => Math.max(0, Math.min(255, Math.round(x * k))); return `rgb(${m(r)},${m(g)},${m(bl)})`; };
   function fmBars(items, color, unit) {
     if (!items || !items.length) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
-    const mx = Math.max(1, ...items.map((i) => Number(i.v) || 0));
-    return `<div class="fm-bars">${items.map((i) => `<div class="fm-bar" title="${esc(i.l)}: ${num(i.v)}${unit ? ' ' + unit : ''}"><em>${num(i.v)}</em><div style="height:calc(var(--ch,70px) * ${Math.max(0.03, (Number(i.v) || 0) / mx)});background:${i.c || color || 'var(--primary,#2563eb)'}"></div><small>${esc(i.l)}</small></div>`).join('')}</div>`;
+    const id = 'fb' + (++fmUid), col = color && color[0] === '#' ? color : '#38bdf8';
+    const n = items.length, bw = 38, gap = 16, W = Math.max(340, n * (bw + gap) + 50), H = 230, T = 22, B = 34, L = 34;
+    const mx = Math.max(1, ...items.map((i) => Number(i.v) || 0)), nice = Math.pow(10, Math.floor(Math.log10(mx))), top = Math.ceil(mx / nice) * nice;
+    const Y = (v) => T + (H - T - B) * (1 - v / top);
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="fm-svg" role="img"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${fmShade(col, 1.25)}"/><stop offset="1" stop-color="${col}"/></linearGradient></defs>`;
+    for (let k = 0; k <= 4; k++) { const v = top * k / 4, y = Y(v); s += `<line x1="${L}" x2="${W - 6}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.1)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end" fill="#9fb3d1" font-size="10">${num(Math.round(v))}</text>`; }
+    items.forEach((it, i) => { const v = Number(it.v) || 0, x = L + 10 + i * (bw + gap), y = Y(v), h = Math.max(2, H - B - y); const lab = String(it.l || '').slice(0, 11);
+      s += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="8" fill="${it.c || `url(#${id})`}"><title>${esc(it.l)}: ${num(v)}${unit ? ' ' + unit : ''}</title></rect><text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${num(v)}</text><text x="${x + bw / 2}" y="${H - 14}" text-anchor="middle" fill="#9fb3d1" font-size="10">${esc(lab)}</text>`; });
+    return s + '</svg>';
+  }
+  function fmLine(items, color, unit, goal) {
+    if (!items || items.length < 1) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
+    const id = 'fl' + (++fmUid), col = color && color[0] === '#' ? color : '#38bdf8';
+    const n = items.length, W = 560, H = 240, L = 44, R = 16, T = 26, B = 32;
+    goal = Number(goal) || 0;
+    const mx0 = Math.max(1, goal, ...items.map((i) => Number(i.v) || 0)), nice = Math.pow(10, Math.floor(Math.log10(mx0))), top = Math.ceil(mx0 * 1.1 / (nice / 2)) * (nice / 2);
+    const X = (i) => (n === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (n - 1)), Y = (v) => T + (H - T - B) * (1 - v / top);
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="fm-svg" role="img"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".5"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>`;
+    for (let k = 0; k <= 4; k++) { const v = top * k / 4, y = Y(v); s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.1)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end" fill="#9fb3d1" font-size="10">${num(Math.round(v))}</text>`; }
+    const step = n > 12 ? 2 : 1; items.forEach((it, i) => { if (i % step === 0) s += `<text x="${X(i)}" y="${H - 10}" text-anchor="middle" fill="#9fb3d1" font-size="10">${esc(it.l)}</text>`; });
+    const pts = items.map((it, i) => [X(i), Y(Number(it.v) || 0)]), path = pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ',' + p[1]).join(' ');
+    s += `<path d="${path} L${pts[n - 1][0]},${H - B} L${pts[0][0]},${H - B}Z" fill="url(#${id})"/>`;
+    if (goal > 0) s += `<line x1="${L}" x2="${W - R}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="#fde047" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - R}" y="${Y(goal) - 5}" text-anchor="end" fill="#fde047" font-size="10" font-weight="700">meta ${num(goal)}</text>`;
+    s += `<path d="${path}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+    items.forEach((it, i) => { const v = Number(it.v) || 0, prev = i ? Number(items[i - 1].v) || 0 : 0, down = i && prev > 0 && v < prev, last = i === n - 1;
+      s += `<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="${last ? 6 : 4.5}" fill="${down ? '#fb7185' : col}" stroke="#0b1230" stroke-width="2"><title>${esc(it.l)}: ${num(v)}${unit ? ' ' + unit : ''}${i && prev > 0 ? ' (' + (v >= prev ? '+' : '') + Math.round((v / prev - 1) * 100) + '% vs hora anterior)' : ''}</title></circle>`;
+      if (down) s += `<text x="${pts[i][0]}" y="${pts[i][1] - 11}" text-anchor="middle" fill="#fb7185" font-size="10" font-weight="800">▼ ${Math.abs(Math.round((v / prev - 1) * 100))}%</text>`; });
+    return s + '</svg>';
+  }
+  function fmDonut(parts, centerLabel) {
+    const tot = parts.reduce((s, p) => s + (Number(p.v) || 0), 0);
+    if (!tot) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
+    const cx = 150, cy = 118, r = 82, w = 28; let a = -Math.PI / 2, s = `<svg viewBox="0 0 300 ${Math.max(250, 215 + parts.length * 22)}" class="fm-svg" role="img"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${w}"/>`;
+    parts.filter((p) => p.v > 0).forEach((p) => { const sweep = p.v / tot * 2 * Math.PI, gap = parts.filter((x) => x.v > 0).length > 1 ? 0.07 : 0, a2 = a + sweep - gap, x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a), x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
+      s += `<path d="M${x1},${y1} A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${x2},${y2}" fill="none" stroke="${p.c}" stroke-width="${w}" stroke-linecap="round"><title>${esc(p.l)}: ${num(p.v)}</title></path>`; a += sweep; });
+    s += `<text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#fff" font-size="34" font-weight="800">${num(tot)}</text><text x="${cx}" y="${cy + 26}" text-anchor="middle" fill="#9fb3d1" font-size="11">${esc(centerLabel || '')}</text>`;
+    parts.forEach((p, i) => { const y = 222 + i * 22; s += `<rect x="60" y="${y - 10}" width="12" height="12" rx="3" fill="${p.c}"/><text x="80" y="${y}" fill="#dbeafe" font-size="12">${esc(p.l)} · ${num(p.v)}</text>`; });
+    return s + '</svg>';
+  }
+  function fmGauges(list) {
+    const W = 300 * list.length; let s = `<svg viewBox="0 0 ${W} 250" class="fm-svg" role="img">`;
+    list.forEach((g, i) => { const cx = 150 + i * 300, cy = 120, r = 78, a0 = Math.PI * 0.8, a1 = Math.PI * 2.2, has = g.goal > 0, pct = has ? Math.min(1.2, g.cur / g.goal) : 0, col = !has ? '#64748b' : pct >= 1 ? '#34d399' : pct >= 0.7 ? '#fbbf24' : '#fb7185';
+      const P = (ang) => [cx + r * Math.cos(ang), cy + r * Math.sin(ang)], arc = (x, y, c) => { const [x1, y1] = P(x), [x2, y2] = P(y); return `<path d="M${x1},${y1} A${r},${r} 0 ${y - x > Math.PI ? 1 : 0} 1 ${x2},${y2}" fill="none" stroke="${c}" stroke-width="22" stroke-linecap="round"/>`; };
+      s += arc(a0, a1, 'rgba(255,255,255,.1)') + (pct > 0.01 ? arc(a0, a0 + (a1 - a0) * Math.min(1, pct), col) : '');
+      s += `<text x="${cx}" y="${cy + 8}" text-anchor="middle" fill="#fff" font-size="32" font-weight="800">${has ? Math.round(pct * 100) + '%' : '—'}</text><text x="${cx}" y="${cy + 28}" text-anchor="middle" fill="#9fb3d1" font-size="11">${has ? 'da meta desta hora' : 'defina a meta'}</text><text x="${cx}" y="${cy + 70}" text-anchor="middle" fill="${g.c}" font-size="14" font-weight="700">${esc(g.l)}</text><text x="${cx}" y="${cy + 88}" text-anchor="middle" fill="#9fb3d1" font-size="11">${has ? `${num(g.cur)} de ${num(g.goal)}/h` : `${num(g.cur)} na hora atual`}</text>`; });
+    return s + '</svg>';
   }
   const fmChart = (title, inner) => `<div class="fm-glass fm-zoomable" title="Clique para ampliar"><div class="fm-gt">${esc(title)} <span>⤢</span></div>${inner}</div>`;
   const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
@@ -773,7 +836,7 @@
     else {
       const rec = d.receiving || {}, hv = d.handovers || null, so = d.sorting || null, pkg = d.packing || {}, pk = d.pickup || null;
       const loads = Object.values(d.loads || {}).sort((a, b) => (b.lastDone || b.firstCreate || 0) - (a.lastDone || a.firstCreate || 0));
-      const nowHour = fmHourNow(), q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0));
+      const mt = o.meta || {}, nowHour = fmHourNow(), q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0));
       const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
       const loadedQty = loads.reduce((s, l) => s + (l.qty || 0), 0), saiu = loads.filter((l) => l.status === 'SAIU');
       const notLoaded = Math.max(0, (pkg.total || 0) - loadedQty);
@@ -789,7 +852,8 @@
           ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
           ${fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
           ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
-        <div class="fm-gridc">${fmChart('Recebimento por hora', fmBars(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes'))}${fmChart('Separação por hora', fmBars(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos'))}${fmChart('Carregamento por hora', fmBars(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes'))}</div>`;
+        <div class="fm-gridc">${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}${fmChart('Separação por hora', fmLine(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos', mt.sep))}${fmChart('Carregamento por hora', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}</div>
+        <div class="fm-gridc2" style="margin-top:12px">${fmChart('Meta da hora atual', fmGauges([{ l: 'Recebimento', c: '#38bdf8', cur: (rec.teamByHour || [])[nowHour] || 0, goal: Number(mt.rec) || 0 }, { l: 'Separação', c: '#a78bfa', cur: ((so && so.teamByHour) || [])[nowHour] || 0, goal: Number(mt.sep) || 0 }, { l: 'Carregamento', c: '#34d399', cur: (pkg.teamByHour || [])[nowHour] || 0, goal: Number(mt.car) || 0 }]))}${fmChart('Cargas por situação', fmDonut([{ l: 'Saíram', v: saiu.length, c: '#34d399' }, { l: 'Aguardando saída', v: loads.filter((l) => fmLoadStatus(l, d, now)[1] === 'Carregado, aguardando saída').length, c: '#fbbf24' }, { l: 'Carregando', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Carregando').length, c: '#38bdf8' }, { l: 'Finalizadas', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Finalizado').length, c: '#94a3b8' }], 'cargas no dia'))}</div>`;
       } else if (tab === 'descarga') {
         const its = (hv && hv.items) || [], fin = its.filter((x) => x.st === 3 && x.end && x.at), opn = its.filter((x) => x.st !== 3);
         const avg = fin.length ? fin.reduce((s, x) => s + (x.end - x.at), 0) / fin.length : 0;
@@ -801,7 +865,7 @@
           ${fmCard('Ritmo da descarga', pace ? num(Math.round(pace)) + '/h' : '—', 'pacotes recebidos por hora')}
           ${fmCard('Previsão de término', eta ? hm(eta) : (opn.length ? '—' : 'Sem descarga aberta'), eta ? `${num(rest)} pacotes restantes (só motoristas já em descarga)` : '')}
           ${fmCard('Na fila agora', num(q.length), 'motoristas aguardando')}</div>
-        <div class="fm-gridc2">${fmChart('Duração da descarga por motorista (min)', fmBars(fin.slice(-14).map((x) => ({ l: tvShort(x.driver), v: Math.round((x.end - x.at) / 60000) })), '#38bdf8', 'min'))}${fmChart('Recebimento por hora', fmBars(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes'))}</div>
+        <div class="fm-gridc2">${fmChart('Duração da descarga por motorista (min)', fmBars(fin.slice(-14).map((x) => ({ l: tvShort(x.driver), v: Math.round((x.end - x.at) / 60000) })), '#38bdf8', 'min'))}${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}</div>
         ${q.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Fila de motoristas (chegada no hub)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Veículo</th><th>Viagem</th><th>Chegada</th><th>Esperando</th></tr></thead><tbody>${q.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.veh)}</td><td>${esc(x.lh || '—')}</td><td>${hm(x.at)}</td><td>${dur(now - x.at)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
         ${its.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Descarga por motorista (hoje)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Pacotes</th><th>Recebidos</th><th>Retidos</th><th>Início</th><th>Fim</th><th>Duração</th><th>Quem recebeu</th><th>Status</th></tr></thead><tbody>${its.map((x) => `<tr><td>${esc(x.driver)}</td><td>${num(x.qty)}</td><td>${num(x.act)}</td><td>${x.hold ? `<b style="color:#f59e0b">${num(x.hold)}</b>` : '0'}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td>${dur((x.end || now) - x.at)}</td><td>${esc(x.n)}</td><td><span class="fm-chip ${x.st === 3 ? 'on' : 'wait'}">${x.st === 3 ? 'Concluída' : 'Em andamento'}</span></td></tr>`).join('')}</tbody></table></div></div>` : ''}
         ${ritmoTable('Recebimento — ritmo por operador', 'pacotes por hora', rec.operators, 'pacotes recebidos', nowHour, isToday)}`;
@@ -823,7 +887,7 @@
           ${fmCard('2ª etapa (montagem de TOs)', so && so.stage2 ? num(so.stage2.orders) : '—', so && so.stage2 ? `${num(so.stage2.tasks)} tarefas · ${num(so.stage2.tos)} TOs` : '')}
           ${fmCard('Tarefas abertas', so ? num(so.open) : '—', so ? `${num(so.tasks)} tarefas no dia` : '')}
           ${fmCard('Tempo médio por tarefa', avg ? mm(avg / 60000) : '—', `das últimas ${num(fin.length)} concluídas`)}</div>
-        <div class="fm-gridc2">${fmChart('Separação por hora (pedidos)', fmBars(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos'))}${fmChart('Tempo por tarefa (min) — últimas', fmBars(fin.slice(0, 12).reverse().map((x) => ({ l: String(x.id).slice(-4), v: Math.round((x.end - x.at) / 60000) })), '#a78bfa', 'min'))}</div>
+        <div class="fm-gridc2">${fmChart('Separação por hora (pedidos)', fmLine(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos', mt.sep))}${fmChart('Tempo por tarefa (min) — últimas', fmBars(fin.slice(0, 12).reverse().map((x) => ({ l: String(x.id).slice(-4), v: Math.round((x.end - x.at) / 60000) })), '#a78bfa', 'min'))}</div>
         ${rc.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Últimas tarefas de separação</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Tarefa</th><th>Operador</th><th>TOs</th><th>Pedidos</th><th>Destinos</th><th>Início</th><th>Fim</th><th>Tempo</th><th>Status</th></tr></thead><tbody>${rc.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.n)}</td><td>${num(x.to)}</td><td>${num(x.ord)}</td><td>${num(x.dest)}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td>${x.end ? dur(x.end - x.at) : dur(now - x.at)}</td><td><span class="fm-chip ${x.end ? 'on' : 'wait'}">${esc(x.st || '—')}</span></td></tr>`).join('')}</tbody></table></div></div>` : ''}
         ${ritmoTable('Separação — ritmo por operador', 'pedidos por hora', (so && so.operators) || [], 'pedidos separados', nowHour, isToday)}`;
       } else if (tab === 'carregamento') {
@@ -837,7 +901,7 @@
           ${fmCard('Tempo médio de carregamento', avgLoad == null ? '—' : mm(avgLoad), 'do 1.º ao último TO (cargas que saíram)')}
           ${fmCard('Pacotes carregados', num(loadedQty), `${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs`)}
           ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}</div>
-        <div class="fm-gridc2">${fmChart('Carregamento por hora (pacotes)', fmBars(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes'))}${fmChart('Tempo de carregamento por destino (min)', fmBars(withMin.slice(0, 14).map((l) => ({ l: String(l.dest || l.lh || '').slice(0, 10), v: Math.round(l.loadingMin) })), '#34d399', 'min'))}</div>
+        <div class="fm-gridc2">${fmChart('Carregamento por hora (pacotes)', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}${fmChart('Tempo de carregamento por destino (min)', fmBars(withMin.slice(0, 14).map((l) => ({ l: String(l.dest || l.lh || '').slice(0, 10), v: Math.round(l.loadingMin) })), '#34d399', 'min'))}</div>
         ${dest.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Carregado por destino (TOs)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${dest.map(([k, v]) => `<span class="fm-chip on">${esc(k)}: ${num(v)}</span>`).join('')}</div></div>` : ''}
         <div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Cargas por destino / doca</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>
           ${loads.length ? loads.map((l) => { const s = fmLoadStatus(l, d, now); return `<tr><td>${esc(l.lh || '—')}</td><td>${esc(l.dest)}</td><td>${num(l.tos)}</td><td>${num(l.qty)}</td><td>${hm(l.firstDone || l.firstCreate)}</td><td>${hm(l.lastDone)}</td><td>${l.loadingMin ? mm(l.loadingMin) : '—'}</td><td>${hm(l.departAt)}</td><td><span class="fm-chip ${s[0]}">${s[1]}</span></td></tr>`; }).join('') : '<tr><td colspan="9" style="color:var(--text-muted)">Sem cargas ainda.</td></tr>'}</tbody></table></div></div>
@@ -859,6 +923,7 @@
         <button class="btn btn-secondary btn-sm" id="fm-ops-today">Hoje</button>
         <small style="color:var(--text-muted)">Cada dia fica salvo por data (não zera no SPX).</small></div></div>
       <div class="fm-main">${body}</div>`;
+    fmNotifyCheck(d, o);
     const s2 = $('fm-ops-station'); if (s2) s2.onchange = () => { o.sel = s2.value; opsBindDay(); };
     const dt = $('fm-ops-date'); if (dt) dt.onchange = () => { o.date = dt.value && dt.value !== todayStr() ? dt.value : ''; o.data = null; opsBindDay(); fmOpsRender(); };
     const bt = $('fm-ops-today'); if (bt) bt.onclick = () => { o.date = ''; o.data = null; opsBindDay(); fmOpsRender(); };
@@ -972,7 +1037,7 @@
       <div class="tv-chart">${goal > 0 ? `<div class="tv-goal" style="bottom:calc(${Math.round(goal / mh * 100)}% * .82 + 1.6vh)"><em>meta ${num(goal)}/h</em></div>` : ''}${chart}</div>
       <div class="tv-head">${head.map(line).join('') || '<p class="tv-empty">Sem produção ainda</p>'}</div>
       <div class="tv-list" data-k="${key}">${tail.map(line).join('')}</div></section>`;
-    return { html, alerts };
+    return { html, alerts, hit, status, title };
   }
   function tvRender() {
     const root = document.getElementById('gia-fm-tv'); if (!root) return;
@@ -1067,6 +1132,35 @@
     };
   }
   document.addEventListener('click', (ev) => { if (ev.target && ev.target.closest && ev.target.closest('#fm-meta-open')) metaDialog(); });
+
+
+  /* ================= Notificações em vidro/3D (3 modelos) ================= */
+  const FM_TOAST_SEEN = {};
+  function giaFmToast(model, title, msg, ms) {
+    try {
+      let box = document.getElementById('fm-toasts'); if (!box) { box = document.createElement('div'); box.id = 'fm-toasts'; document.body.appendChild(box); }
+      const t = document.createElement('div'); t.className = 'fm-toast ' + (model || 'm1');
+      t.innerHTML = `<b>${esc(title)}</b><span>${esc(msg || '')}</span><small>${esc(hhmm(new Date().toISOString()))}</small>`;
+      box.appendChild(t); const kill = () => { try { t.remove(); } catch (_) {} };
+      t.onclick = kill; setTimeout(kill, ms || (model === 'm3' ? 20000 : 12000));
+      while (box.children.length > 4) box.removeChild(box.firstChild);
+    } catch (_) {}
+  }
+  global.giaFmToast = giaFmToast;
+  function fmNotifyCheck(d, o) {
+    try {
+      const isToday = !o.date || o.date === todayStr(); if (!d || !isToday || d.closed || document.hidden || TV.open) return;
+      const box = $('fm-ops'); if (!box || !box.offsetParent) return;
+      const nowHour = fmHourNow(), minIn = new Date().getMinutes() + new Date().getSeconds() / 60, mt = o.meta || {};
+      const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
+      const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, true, mt.rec), tvProc('Separação', '', so.orders, so.teamByHour, so.operators, nowHour, minIn, true, mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, true, mt.car)];
+      const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
+      P.forEach((p) => {
+        p.alerts.forEach((a) => { const parado = /parado|sem bipar/.test(a); fire((parado ? 'p' : 'w') + a.replace(/\d+/g, '#'), parado ? 15 * 60000 : 30 * 60000, () => giaFmToast(parado ? 'm3' : 'm1', parado ? 'Atenção: processo parado' : 'Ritmo abaixo da meta', a)); });
+        if (p.hit) fire('hit' + p.title + nowHour, 60 * 60000, () => giaFmToast('m2', 'Meta batida · ' + p.title, 'Parabéns, equipe! Meta da hora alcançada.'));
+      });
+    } catch (_) {}
+  }
 
   /* bipagem BR */
   async function fmScan(raw) {
