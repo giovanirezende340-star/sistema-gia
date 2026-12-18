@@ -130,7 +130,7 @@
     s.textContent = `
     /* campos de data/hora legíveis no tema escuro: texto claro e ícone do calendário branco */
     input[type=date],input[type=time],input[type=datetime-local],input[type=month]{color:#e6f1ff;color-scheme:dark}
-    input[type=date]::-webkit-calendar-picker-indicator,input[type=time]::-webkit-calendar-picker-indicator,input[type=datetime-local]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-calendar-picker-indicator{filter:invert(1) brightness(1.6);opacity:1;cursor:pointer}
+    input[type=date]::-webkit-calendar-picker-indicator,input[type=time]::-webkit-calendar-picker-indicator,input[type=datetime-local]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-calendar-picker-indicator{opacity:1;cursor:pointer}
 
     #gia-fm-tv{position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 20% 0,#13203f,#070b17 70%);color:#e6f1ff;display:flex;flex-direction:column;padding:1.4vh 1.6vw;font-family:inherit;overflow:hidden}
     #gia-fm-tv .tv-top{display:flex;align-items:center;justify-content:space-between;gap:2vw}
@@ -176,6 +176,24 @@
     @keyframes tvin{from{opacity:0;transform:scale(.96)}}
     @media (orientation:portrait){#gia-fm-tv .tv-body{grid-template-columns:1fr;grid-template-rows:repeat(3,1fr)}#gia-fm-tv .tv-chart{display:none}#gia-fm-tv .tv-big b{font-size:6vh}#gia-fm-tv .tv-r{font-size:1.9vh;padding:.5vh .7vw}}
     #gia-fm-tv .tv-big,#gia-fm-tv .tv-col header,#gia-fm-tv .tv-chart,#gia-fm-tv .tv-head{flex:none}
+
+    .fm-layout{display:grid;grid-template-columns:200px 1fr;gap:14px;align-items:start}
+    .fm-side{display:flex;flex-direction:column;gap:8px;position:sticky;top:8px}
+    .fm-tabbtn{display:flex;align-items:center;gap:10px;text-align:left;padding:11px 12px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);backdrop-filter:blur(10px);color:inherit;cursor:pointer;position:relative}
+    .fm-tabbtn:hover{background:rgba(255,255,255,.12)}.fm-tabbtn.on{background:linear-gradient(135deg,rgba(56,189,248,.28),rgba(167,139,250,.28));border-color:rgba(125,211,252,.6);box-shadow:0 0 18px rgba(56,189,248,.25)}
+    .fm-tabbtn b{font-size:13px}.fm-tabbtn i{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;font-style:normal;font-size:11px;padding:1px 7px;font-weight:800}
+    .fm-main{min-width:0}
+    .fm-glass{background:rgba(17,25,46,.62);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:12px 14px;backdrop-filter:blur(12px);box-shadow:0 6px 24px rgba(0,0,0,.25)}
+    .fm-gt{font-weight:700;font-size:13px;display:flex;justify-content:space-between;gap:8px}.fm-gt span{opacity:.5}
+    .fm-gridk{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:12px}
+    .fm-gk small{display:block;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}.fm-gk b{display:block;font-size:28px;margin:4px 0;color:#38bdf8}.fm-gk span{font-size:12px;color:var(--text-muted)}
+    .fm-gk.ok b{color:#10b981}.fm-gk.warn b{color:#f59e0b}
+    .fm-gridc{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.fm-gridc2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+    .fm-zoomable{cursor:zoom-in;transition:transform .15s}.fm-zoomable:hover{transform:translateY(-2px);border-color:rgba(125,211,252,.5)}
+    .fm-bars{display:flex;gap:4px;align-items:flex-end;margin-top:8px}.fm-bar{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;text-align:center}
+    .fm-bar div{width:100%;border-radius:4px 4px 0 0;min-height:2px}.fm-bar em{font-style:normal;font-size:10px;color:var(--text-muted)}.fm-bar small{font-size:10px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+    .fm-zoom{min-width:min(900px,86vw)}.fm-zoom .fm-bar em{font-size:14px}.fm-zoom .fm-bar small{font-size:13px}
+    @media (max-width:820px){.fm-layout{grid-template-columns:1fr}.fm-side{flex-direction:row;overflow:auto;position:static}.fm-tabbtn{white-space:nowrap}}
     .fm-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
     .fm-kpi{background:rgba(17,25,46,.9);border:1px solid var(--border);border-radius:14px;padding:14px}
     .fm-kpi small{display:block;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
@@ -697,49 +715,164 @@
         ${d.history.slice(-24).reverse().map((p) => `<tr><td>${hm(p.t)}</td><td>${p.pkT == null ? '—' : num(p.pkT)}</td><td>${p.hv == null ? '—' : num(p.hv)}</td><td>${p.ss == null ? '—' : num(p.ss)}</td><td>${num(p.rc)}</td><td>${num(p.pack)}</td><td>${p.q == null ? '—' : p.q}</td><td>${p.dk == null ? '—' : p.dk}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     </div>`;
   }
+  /* ================= Painel FM em abas (menu lateral estilo vidro) ================= */
+  const FM_TABS = [['geral', '📊', 'Visão geral'], ['descarga', '🚚', 'Descarga e fila'], ['docas', '🅿️', 'Docas'], ['separacao', '🧩', 'Separação'], ['carregamento', '📦', 'Carregamento'], ['pendencias', '📌', 'Pendências'], ['detalhes', '🗂️', 'Detalhes']];
+  const fbKey = (s) => String(s || '').replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 80);
+  const fmHourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
+  function fmBars(items, color, unit) {
+    if (!items || !items.length) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
+    const mx = Math.max(1, ...items.map((i) => Number(i.v) || 0));
+    return `<div class="fm-bars">${items.map((i) => `<div class="fm-bar" title="${esc(i.l)}: ${num(i.v)}${unit ? ' ' + unit : ''}"><em>${num(i.v)}</em><div style="height:calc(var(--ch,70px) * ${Math.max(0.03, (Number(i.v) || 0) / mx)});background:${i.c || color || 'var(--primary,#2563eb)'}"></div><small>${esc(i.l)}</small></div>`).join('')}</div>`;
+  }
+  const fmChart = (title, inner) => `<div class="fm-glass fm-zoomable" title="Clique para ampliar"><div class="fm-gt">${esc(title)} <span>⤢</span></div>${inner}</div>`;
+  const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
+  const fmHoursItems = (arr) => { const a = (arr || []).map((v) => Number(v) || 0); const first = a.findIndex((v) => v > 0); if (first < 0) return []; const to = Math.max(fmHourNow(), a.length ? a.reduce((m, v, i) => (v > 0 ? i : m), 0) : 0); const out = []; for (let h = first; h <= to; h++) out.push({ l: h + 'h', v: a[h] || 0 }); return out; };
+  function fmPending(d) {
+    const out = []; if (!d) return out;
+    const start = d.shiftStart || 0, dayId = d.day ? String(d.day).replace(/-/g, '') : '';
+    const conf = d.confirm || {};
+    const push = (key, kind, label, when) => { const c = conf[key]; out.push({ key, kind, label, when, v: c ? c.v : '' }); };
+    (d.queue || []).forEach((x) => { if (start && x.at < start - 3 * 3600000) push('q' + fbKey(x.at + '_' + x.name), 'fila', `Fila de motoristas: ${x.name || '—'} · veículo ${x.veh || '—'}${x.lh ? ' · viagem ' + x.lh : ''}`, x.at); });
+    (d.trips || []).forEach((t) => { const m = /^(\d{8})/.exec(String(t.name || '')); const td = m ? m[1] : ''; if (td && dayId && td < dayId && t.status !== 50) push('t' + fbKey(t.trip), 'viagem', `Viagem ${t.trip || t.name} (${t.dir === 'CARREGAMENTO' ? 'carregamento' : t.dir === 'DESCARGA' ? 'descarga' : 'viagem'}) de ${td.slice(6, 8)}/${td.slice(4, 6)} ainda sem encerrar`, t.updatedAt ? Date.parse(t.updatedAt) || 0 : 0); });
+    ((d.handovers && d.handovers.items) || []).forEach((x) => { if (x.st !== 3 && start && x.at < start - 3 * 3600000) push('h' + fbKey(x.driver + '_' + x.at), 'descarga', `Descarga em aberto: ${x.driver || '—'} · ${num(x.qty)} pacotes (${num(x.act)} recebidos)`, x.at); });
+    return out;
+  }
+  function fmSecPend(d, day, isToday) {
+    const p = fmPending(d), todo = p.filter((x) => !x.v), ok = p.filter((x) => x.v === 'ok'), no = p.filter((x) => x.v === 'no');
+    const row = (x, acts) => `<tr><td><span class="fm-chip wait">${esc(x.kind)}</span></td><td>${esc(x.label)}</td><td>${x.when ? esc(new Date(x.when).toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : '—'}</td><td style="white-space:nowrap">${acts}</td></tr>`;
+    const btn = (k, v, tx, cls) => `<button class="btn btn-sm ${cls || 'btn-secondary'}" data-fm-conf="${esc(k)}" data-v="${v}">${tx}</button>`;
+    return `<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt">O que ficou de outro dia</div>
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 8px"><b>Confirmar</b> = realmente ficou pendente de outro dia (entra no reporte). <b>Descartar</b> = dado velho ou lixo do SPX (é ignorado). Enquanto não for confirmado, o item não entra em nenhum número.</p>
+      ${todo.length ? `<div style="overflow:auto"><table class="data-table"><thead><tr><th>Tipo</th><th>Item</th><th>Data/hora</th><th>Ação</th></tr></thead><tbody>${todo.map((x) => row(x, btn(x.key, 'ok', 'Confirmar', 'btn-primary') + ' ' + btn(x.key, 'no', 'Descartar'))).join('')}</tbody></table></div>` : '<p style="color:var(--text-muted)">✔ Nada aguardando sua confirmação.</p>'}</div>
+      ${ok.length ? `<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt">Confirmadas (vão no reporte)</div><div style="overflow:auto"><table class="data-table"><tbody>${ok.map((x) => row(x, btn(x.key, '', 'Desfazer'))).join('')}</tbody></table></div></div>` : ''}
+      ${no.length ? `<details><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">${no.length} descartada(s)</summary><div style="overflow:auto"><table class="data-table"><tbody>${no.map((x) => row(x, btn(x.key, '', 'Desfazer'))).join('')}</tbody></table></div></details>` : ''}`;
+  }
+  function fmLoadStatus(l, d, now) {
+    if (l.status === 'SAIU') return ['on', 'Saiu'];
+    if (d.closed) return ['wait', 'Finalizado'];
+    if (l.lastDone && now - l.lastDone >= 30 * 60000) return ['wait', 'Carregado, aguardando saída'];
+    return ['wait', 'Carregando'];
+  }
   function fmOpsRender() {
     const box = $('fm-ops'); if (!box) return;
     opsListen();
     const o = st.ops, names = Object.entries(o.stations);
     const day = o.date || todayStr(), d = o.data, isToday = day === todayStr();
-    const rec = (d && d.receiving) || null;
-    const loads = Object.values((d && d.loads) || {}).sort((a, b) => (b.lastDone || b.firstCreate || 0) - (a.lastDone || a.firstCreate || 0));
-    const stale = d && d.updatedAt && isToday && (Date.now() - Date.parse(d.updatedAt) > 5 * 60000);
-    const done = loads.filter((l) => l.status === 'SAIU'), open = loads.filter((l) => l.status !== 'SAIU');
-    const avgLoad = done.length ? Math.round(done.reduce((s, l) => s + (l.loadingMin || 0), 0) / done.length) : null;
-    const hours = (rec && rec.teamByHour) || [];
-    const maxH = Math.max(1, ...hours);
     const sel = $('fm-ops-station');
     if (sel && document.activeElement === sel) return;
-    box.innerHTML = `<div class="panel-box" style="margin-bottom:12px">
+    const tab = o.tab && FM_TABS.some((t) => t[0] === o.tab) ? o.tab : 'geral';
+    const now = d && d.closed && d.closed.at ? Date.parse(d.closed.at) : Date.now();
+    const pend = d ? fmPending(d).filter((x) => !x.v).length : 0;
+    let body = '';
+    if (!d) body = `<p style="color:var(--text-muted);margin:8px 0">${names.length ? 'Sem dados salvos para esta data.' : 'A extensão grava aqui quando o SPX estiver na estação FM Hub.'}</p>`;
+    else {
+      const rec = d.receiving || {}, hv = d.handovers || null, so = d.sorting || null, pkg = d.packing || {}, pk = d.pickup || null;
+      const loads = Object.values(d.loads || {}).sort((a, b) => (b.lastDone || b.firstCreate || 0) - (a.lastDone || a.firstCreate || 0));
+      const nowHour = fmHourNow(), q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0));
+      const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
+      const loadedQty = loads.reduce((s, l) => s + (l.qty || 0), 0), saiu = loads.filter((l) => l.status === 'SAIU');
+      const notLoaded = Math.max(0, (pkg.total || 0) - loadedQty);
+      if (tab === 'geral') {
+        const tt = d.totals || {};
+        body = `<div class="fm-gridk">
+          ${fmCard('1 · Coleta (pedidos criados hoje)', pk ? num(pk.total) : '—', 'pedidos de coleta')}
+          ${fmCard('2 · Descarga dos motoristas', hv ? num(hv.drivers) : '—', hv ? `${num(hv.recv)} recebidos de ${num(hv.qty)} · ${num(hv.hold)} retidos` : 'sem dado')}
+          ${fmCard('3 · Recebimento (ao vivo)', num(rec.total || 0), `${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}`)}
+          ${fmCard('4 · Separação', so ? num(so.stage1 ? so.stage1.orders : so.orders) : '—', so && so.stage2 ? `2ª etapa: ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tos)} TOs` : '1ª etapa')}
+          ${fmCard('5 · Carregamento (TOs)', num(pkg.total || 0), `${num(pkg.tos || 0)} TOs com pacotes`)}
+          ${fmCard('Total descarregado', hv ? num(hv.recv) : '—', 'recebido na descarga dos motoristas')}
+          ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
+          ${fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
+          ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
+        <div class="fm-gridc">${fmChart('Recebimento por hora', fmBars(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes'))}${fmChart('Separação por hora', fmBars(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos'))}${fmChart('Carregamento por hora', fmBars(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes'))}</div>`;
+      } else if (tab === 'descarga') {
+        const its = (hv && hv.items) || [], fin = its.filter((x) => x.st === 3 && x.end && x.at), opn = its.filter((x) => x.st !== 3);
+        const avg = fin.length ? fin.reduce((s, x) => s + (x.end - x.at), 0) / fin.length : 0;
+        const first = its.reduce((m, x) => (x.at && (!m || x.at < m) ? x.at : m), 0), hrs = first ? Math.max(0.25, (now - first) / 3600000) : 0, pace = hrs && hv ? hv.recv / hrs : 0;
+        const rest = opn.reduce((s, x) => s + Math.max(0, (x.qty || 0) - (x.act || 0)), 0), eta = pace > 0 && rest > 0 ? now + rest / pace * 3600000 : 0;
+        body = `<div class="fm-gridk">
+          ${fmCard('Motoristas', hv ? `${num(fin.length)} / ${num(hv.drivers)}` : '—', 'concluídos / total')}
+          ${fmCard('Tempo médio de descarga', avg ? mm(avg / 60000) : '—', 'por motorista concluído')}
+          ${fmCard('Ritmo da descarga', pace ? num(Math.round(pace)) + '/h' : '—', 'pacotes recebidos por hora')}
+          ${fmCard('Previsão de término', eta ? hm(eta) : (opn.length ? '—' : 'Sem descarga aberta'), eta ? `${num(rest)} pacotes restantes (só motoristas já em descarga)` : '')}
+          ${fmCard('Na fila agora', num(q.length), 'motoristas aguardando')}</div>
+        <div class="fm-gridc2">${fmChart('Duração da descarga por motorista (min)', fmBars(fin.slice(-14).map((x) => ({ l: tvShort(x.driver), v: Math.round((x.end - x.at) / 60000) })), '#38bdf8', 'min'))}${fmChart('Recebimento por hora', fmBars(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes'))}</div>
+        ${q.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Fila de motoristas (chegada no hub)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Veículo</th><th>Viagem</th><th>Chegada</th><th>Esperando</th></tr></thead><tbody>${q.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.veh)}</td><td>${esc(x.lh || '—')}</td><td>${hm(x.at)}</td><td>${dur(now - x.at)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+        ${its.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Descarga por motorista (hoje)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Pacotes</th><th>Recebidos</th><th>Retidos</th><th>Início</th><th>Fim</th><th>Duração</th><th>Quem recebeu</th><th>Status</th></tr></thead><tbody>${its.map((x) => `<tr><td>${esc(x.driver)}</td><td>${num(x.qty)}</td><td>${num(x.act)}</td><td>${x.hold ? `<b style="color:#f59e0b">${num(x.hold)}</b>` : '0'}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td>${dur((x.end || now) - x.at)}</td><td>${esc(x.n)}</td><td><span class="fm-chip ${x.st === 3 ? 'on' : 'wait'}">${x.st === 3 ? 'Concluída' : 'Em andamento'}</span></td></tr>`).join('')}</tbody></table></div></div>` : ''}
+        ${ritmoTable('Recebimento — ritmo por operador', 'pacotes por hora', rec.operators, 'pacotes recebidos', nowHour, isToday)}`;
+      } else if (tab === 'docas') {
+        const dk = d.docksOps || [], used = dk.filter((x) => x.status !== 2), free = dk.filter((x) => x.status === 2);
+        const avgOcc = used.length ? used.reduce((s, x) => s + (x.occSec || 0), 0) / used.length : 0;
+        body = `<div class="fm-gridk">
+          ${fmCard('Docas em uso', `${num(used.length)} / ${num(dk.length)}`, `${num(free.length)} livres`)}
+          ${fmCard('Tempo médio de ocupação', avgOcc ? mm(avgOcc / 60) : '—', 'das docas ocupadas agora')}
+          ${fmCard('Maior ocupação', used.length ? mm(Math.max(...used.map((x) => x.occSec || 0)) / 60) : '—', 'doca ocupada há mais tempo')}
+          ${fmCard('Esperando vaga', num(dk.reduce((s, x) => s + (x.waiting || 0), 0)), 'veículos aguardando doca')}</div>
+        <div class="fm-gridc2">${fmChart('Tempo ocupada por doca (min)', fmBars(used.map((x) => ({ l: x.name, v: Math.round((x.occSec || 0) / 60) })), '#f59e0b', 'min'))}${fmChart('Tempo ociosa por doca (min)', fmBars(free.map((x) => ({ l: x.name, v: Math.round((x.idleSec || 0) / 60) })), '#94a3b8', 'min'))}</div>
+        ${dk.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Docas (operação)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Doca</th><th>Status</th><th>Veículo</th><th>Motorista</th><th>Ocupada há</th><th>Ociosa há</th><th>Esperando</th></tr></thead><tbody>${dk.map((x) => `<tr><td>${esc(x.name)}</td><td>${x.status === 2 ? '<span class="fm-chip on">Vazia</span>' : `<span class="fm-chip wait">Ocupada (cód. ${x.status})</span>`}</td><td>${esc(x.vehicle || '—')}</td><td>${esc(x.driver || '—')}</td><td>${x.status === 2 ? '—' : dur((x.occSec || 0) * 1000)}</td><td>${x.status === 2 ? dur((x.idleSec || 0) * 1000) : '—'}</td><td>${num(x.waiting)}</td></tr>`).join('')}</tbody></table></div></div>` : '<p style="color:var(--text-muted)">Sem dados de docas ainda.</p>'}`;
+      } else if (tab === 'separacao') {
+        const rc = (so && so.recent) || [], fin = rc.filter((x) => x.end && x.at);
+        const avg = fin.length ? fin.reduce((s, x) => s + (x.end - x.at), 0) / fin.length : 0;
+        body = `<div class="fm-gridk">
+          ${fmCard('Pedidos separados', so ? num(so.stage1 ? so.stage1.orders : so.orders) : '—', '1ª etapa (por destino)')}
+          ${fmCard('2ª etapa (montagem de TOs)', so && so.stage2 ? num(so.stage2.orders) : '—', so && so.stage2 ? `${num(so.stage2.tasks)} tarefas · ${num(so.stage2.tos)} TOs` : '')}
+          ${fmCard('Tarefas abertas', so ? num(so.open) : '—', so ? `${num(so.tasks)} tarefas no dia` : '')}
+          ${fmCard('Tempo médio por tarefa', avg ? mm(avg / 60000) : '—', `das últimas ${num(fin.length)} concluídas`)}</div>
+        <div class="fm-gridc2">${fmChart('Separação por hora (pedidos)', fmBars(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos'))}${fmChart('Tempo por tarefa (min) — últimas', fmBars(fin.slice(0, 12).reverse().map((x) => ({ l: String(x.id).slice(-4), v: Math.round((x.end - x.at) / 60000) })), '#a78bfa', 'min'))}</div>
+        ${rc.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Últimas tarefas de separação</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Tarefa</th><th>Operador</th><th>TOs</th><th>Pedidos</th><th>Destinos</th><th>Início</th><th>Fim</th><th>Tempo</th><th>Status</th></tr></thead><tbody>${rc.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.n)}</td><td>${num(x.to)}</td><td>${num(x.ord)}</td><td>${num(x.dest)}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td>${x.end ? dur(x.end - x.at) : dur(now - x.at)}</td><td><span class="fm-chip ${x.end ? 'on' : 'wait'}">${esc(x.st || '—')}</span></td></tr>`).join('')}</tbody></table></div></div>` : ''}
+        ${ritmoTable('Separação — ritmo por operador', 'pedidos por hora', (so && so.operators) || [], 'pedidos separados', nowHour, isToday)}`;
+      } else if (tab === 'carregamento') {
+        const done = saiu, avgLoad = done.length ? Math.round(done.reduce((s, l) => s + (l.loadingMin || 0), 0) / done.length) : null;
+        const wait = loads.filter((l) => fmLoadStatus(l, d, now)[1] === 'Carregado, aguardando saída').length;
+        const dest = d.totals && d.totals.byDest ? Object.entries(d.totals.byDest).sort((a, b) => b[1] - a[1]) : [];
+        const withMin = loads.filter((l) => l.loadingMin);
+        body = `<div class="fm-gridk">
+          ${fmCard('Cargas', `${num(done.length)} / ${num(loads.length)}`, 'saíram / com pacotes')}
+          ${fmCard('Aguardando saída', num(wait), 'sem TO novo há 30 min', wait ? 'warn' : '')}
+          ${fmCard('Tempo médio de carregamento', avgLoad == null ? '—' : mm(avgLoad), 'do 1.º ao último TO (cargas que saíram)')}
+          ${fmCard('Pacotes carregados', num(loadedQty), `${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs`)}
+          ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}</div>
+        <div class="fm-gridc2">${fmChart('Carregamento por hora (pacotes)', fmBars(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes'))}${fmChart('Tempo de carregamento por destino (min)', fmBars(withMin.slice(0, 14).map((l) => ({ l: String(l.dest || l.lh || '').slice(0, 10), v: Math.round(l.loadingMin) })), '#34d399', 'min'))}</div>
+        ${dest.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Carregado por destino (TOs)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${dest.map(([k, v]) => `<span class="fm-chip on">${esc(k)}: ${num(v)}</span>`).join('')}</div></div>` : ''}
+        <div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Cargas por destino / doca</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>
+          ${loads.length ? loads.map((l) => { const s = fmLoadStatus(l, d, now); return `<tr><td>${esc(l.lh || '—')}</td><td>${esc(l.dest)}</td><td>${num(l.tos)}</td><td>${num(l.qty)}</td><td>${hm(l.firstDone || l.firstCreate)}</td><td>${hm(l.lastDone)}</td><td>${l.loadingMin ? mm(l.loadingMin) : '—'}</td><td>${hm(l.departAt)}</td><td><span class="fm-chip ${s[0]}">${s[1]}</span></td></tr>`; }).join('') : '<tr><td colspan="9" style="color:var(--text-muted)">Sem cargas ainda.</td></tr>'}</tbody></table></div></div>
+        ${ritmoTable('Carregamento — ritmo por operador', 'pacotes por hora', pkg.operators, 'pacotes alocados em TOs', nowHour, isToday)}`;
+      } else if (tab === 'pendencias') {
+        body = fmSecPend(d, day, isToday);
+      } else {
+        body = `${fmTripsBlock(d)}
+          ${d.history && d.history.length > 1 ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Linha do tempo (a cada ~5 min)</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Hora</th><th>Coleta (total)</th><th>Descarga (pacotes)</th><th>Separados</th><th>Recebido</th><th>TOs</th><th>Fila</th><th>Docas</th></tr></thead><tbody>${d.history.slice(-24).reverse().map((p) => `<tr><td>${hm(p.t)}</td><td>${p.pkT == null ? '—' : num(p.pkT)}</td><td>${p.hv == null ? '—' : num(p.hv)}</td><td>${p.ss == null ? '—' : num(p.ss)}</td><td>${num(p.rc)}</td><td>${num(p.pack)}</td><td>${p.q == null ? '—' : p.q}</td><td>${p.dk == null ? '—' : p.dk}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+          <details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Pedidos de coleta por status do SPX</summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">status ${esc(k)}: ${num(v)}</span>`).join('') : '—'}</div></details>`;
+      }
+    }
+    box.innerHTML = `<div class="fm-glass" style="margin-bottom:12px">
       <div class="panel-title"><span>Operação FM no SPX · ${esc(d && d.station ? d.station.name : (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-        <span>${opStatusHtml(d, isToday)} ${opCloseBtn(d, isToday)}</span></div>
+        <span><button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(d, isToday)} ${opCloseBtn(d, isToday)}</span></div>
       <div class="fm-row">
         <select id="fm-ops-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
         <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-ops-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label>
         <button class="btn btn-secondary btn-sm" id="fm-ops-today">Hoje</button>
-        <small style="color:var(--text-muted)">Cada dia fica salvo por data (não zera no SPX). Dados do Last Mile não entram aqui.</small>
-      </div>
-      ${d ? `<div class="fm-kpis">
-        <div class="fm-kpi"><small>Recebido no dia</small><b>${num(rec ? rec.total : 0)}</b><span>${num(rec ? rec.done : 0)} RTs concluídas${rec && rec.doing ? ` · ${num(rec.doing)} em andamento (${num(rec.doingQty)})` : ''}</span></div>
-        <div class="fm-kpi"><small>Cargas carregadas</small><b>${num(done.length)} / ${num(loads.length)}</b><span>saíram vs com pacotes no dia</span></div>
-        <div class="fm-kpi"><small>Tempo médio de carregamento</small><b>${avgLoad == null ? '—' : mm(avgLoad)}</b><span>do 1.º ao último TO fechado</span></div>
-        <div class="fm-kpi"><small>Pacotes expedidos</small><b>${num(loads.reduce((s, l) => s + (l.qty || 0), 0))}</b><span>${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs</span></div></div>
-      ${fmFlowBlock(d)}
-      ${fmTripsBlock(d)}
-      <div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Recebimento por hora (concluídas)</div>
-      <div style="display:flex;gap:3px;align-items:flex-end;height:70px">${SHIFT_HOURS.map((h) => { const v = Number(hours[h] || 0); return `<div title="${h}h: ${num(v)}" style="flex:1;text-align:center"><div style="height:${Math.round(v / maxH * 56)}px;background:var(--primary,#2563eb);border-radius:3px 3px 0 0"></div><small style="font-size:9px;color:var(--text-muted)">${h}</small></div>`; }).join('')}</div>
-      <div style="overflow:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>
-        ${loads.length ? loads.map((l) => `<tr><td>${esc(l.lh || '—')}</td><td>${esc(l.dest)}</td><td>${num(l.tos)}</td><td>${num(l.qty)}</td><td>${hm(l.firstDone || l.firstCreate)}</td><td>${hm(l.lastDone)}</td><td>${l.loadingMin ? mm(l.loadingMin) : '—'}</td><td>${hm(l.departAt)}</td><td><span class="fm-chip ${l.status === 'SAIU' ? 'on' : 'wait'}">${l.status === 'SAIU' ? 'Saiu' : 'Carregando'}</span></td></tr>`).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--text-muted)">Nenhuma carga com pacotes neste dia.</td></tr>'}
-      </tbody></table></div>
-      ${rec && rec.operators && rec.operators.length ? `<div style="overflow:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Operador</th><th>RTs</th><th>Total</th></tr></thead><tbody>${rec.operators.slice(0, 15).map((p) => `<tr><td>${esc(p.n)} <small>${esc(p.o)}</small></td><td>${num(p.rts)}</td><td>${num(p.total)}</td></tr>`).join('')}</tbody></table></div>` : ''}`
-      : `<p style="color:var(--text-muted);margin:8px 0">${names.length ? 'Sem dados salvos para esta data.' : 'A extensão grava aqui quando o SPX estiver na estação FM Hub.'}</p>`}
-    </div>`;
+        <small style="color:var(--text-muted)">Cada dia fica salvo por data (não zera no SPX).</small></div></div>
+      <div class="fm-layout"><nav class="fm-side">${FM_TABS.map((t) => `<button class="fm-tabbtn${t[0] === tab ? ' on' : ''}" data-fm-tab="${t[0]}"><span>${t[1]}</span><b>${t[2]}</b>${t[0] === 'pendencias' && pend ? `<i>${pend}</i>` : ''}</button>`).join('')}</nav>
+      <div class="fm-main">${body}</div></div>`;
     const s2 = $('fm-ops-station'); if (s2) s2.onchange = () => { o.sel = s2.value; opsBindDay(); };
     const dt = $('fm-ops-date'); if (dt) dt.onchange = () => { o.date = dt.value && dt.value !== todayStr() ? dt.value : ''; o.data = null; opsBindDay(); fmOpsRender(); };
     const bt = $('fm-ops-today'); if (bt) bt.onclick = () => { o.date = ''; o.data = null; opsBindDay(); fmOpsRender(); };
   }
-
+  document.addEventListener('click', async (ev) => {
+    const t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
+    const tb = t.closest('[data-fm-tab]');
+    if (tb) { st.ops.tab = tb.dataset.fmTab; fmOpsRender(); return; }
+    const z = t.closest('.fm-zoomable');
+    if (z && !t.closest('#gia-fm-tv')) { modal(`<div class="fm-zoom" style="--ch:48vh">${z.innerHTML}</div><div style="text-align:right;margin-top:8px"><button class="btn btn-secondary btn-sm" data-close>Fechar</button></div>`, (m, close) => { m.querySelector('[data-close]').onclick = close; m.addEventListener('click', (e) => { if (e.target === m) close(); }); }); return; }
+    const cf = t.closest('[data-fm-conf]');
+    if (cf) {
+      const o = st.ops, d = o.data; if (!o.sel || !d) return;
+      const p = fmPending(d).find((x) => x.key === cf.dataset.fmConf); if (!p) return;
+      const day = o.date || todayStr(), v = cf.dataset.v, by = String((user() || {}).name || (user() || {}).id || '');
+      try { await fbSet(`giaFmDay/${o.sel}/${day}/confirm/${p.key}`, v ? { v, kind: p.kind, label: p.label, by, at: nowIso() } : null); } catch (e) { alert('Não foi possível salvar: ' + (e && e.message || e)); }
+    }
+  });
 
   /* ================= Ritmo FM: ranking por operador (recebimento e carregamento), do que mais bipou ao que menos ================= */
   function ritmoTable(title, sub, rows, unit, nowHour, isToday) {
@@ -996,7 +1129,8 @@
     const spx = '';   // dados do Last Mile (giaLive) NUNCA aparecem aqui
     const focus = keepFocus && doc.activeElement && doc.activeElement.id === 'fm-scan';
     const prevScan = ($('fm-scan') || {}).value || '', prevSel = ($('fm-scan-lh') || {}).value || '';
-    root.innerHTML = `
+    root.innerHTML = `<div id="fm-ops"></div>
+      <details class="fm-glass" style="margin-top:14px"${st.manualOpen ? ' open' : ''} id="fm-manual"><summary style="cursor:pointer;font-weight:700">Conferência manual por romaneio (bipagem BR) — opcional</summary>
       <div class="panel-box"><div class="panel-title"><span>FM (First Mile) — ${esc(st.consolidated ? 'Consolidado de todos os hubs' : (hubsList.find((h) => h.key === activeHub()) || {}).name || myHubName())} · ${esc(dayKey())}</span>
         <span><span id="fm-live-chip" class="fm-chip wait">Aguardando</span> <small id="fm-live-last" style="color:var(--text-muted)"></small></span></div>
         <div class="fm-row">
@@ -1010,7 +1144,6 @@
           <textarea id="fm-api-headers" class="form-control" rows="2" placeholder="Cabeçalhos (um por linha: Nome: valor)">${esc(c.apiHeaders)}</textarea>
           <div class="fm-row"><button class="btn btn-primary btn-sm" id="fm-cfg-save">Salvar</button><small style="color:var(--text-muted)">Limite de descarga e meta em minutos. A extensão também pode enviar cargas por postMessage (FM_DATA).</small></div>
         </div>
-        <div id="fm-ops"></div>
         <div class="fm-kpis">
           <div class="fm-kpi"><small>Cargas / LHs recebidas</small><b>${num(K.doneLh)} / ${num(K.totalLh)}</b><span>concluídas vs previstas</span></div>
           <div class="fm-kpi"><small>Pacotes (BR) conferidos</small><b>${num(K.rec)} / ${num(K.exp)}</b><span>${K.exp ? Math.round(K.rec * 100 / K.exp) : 0}% do previsto</span></div>
@@ -1030,8 +1163,9 @@
         <div class="fm-scroll"><table><thead><tr><th>LH</th><th>Hub</th><th>Onda</th><th>Doca</th><th>Prev.</th><th>Receb.</th><th>Status</th><th>Descarga</th><th>Ação</th></tr></thead><tbody>
         ${list.length ? list.map((l) => rowHtml(l, c)).join('') : `<tr><td colspan="9" style="color:var(--text-muted)">Sem cargas ainda. Importe o romaneio da onda (LH Trip) ou aguarde dados ao vivo.</td></tr>`}
         </tbody></table></div></div>
-      <div class="panel-box"><div class="panel-title"><span>Divergências e leituras recentes</span></div><div class="fm-scroll">${scansHtml()}</div></div>`}`;
+      <div class="panel-box"><div class="panel-title"><span>Divergências e leituras recentes</span></div><div class="fm-scroll">${scansHtml()}</div></div>`}</details>`;
     try { fmOpsRender(); } catch (e2) { console.warn('[GIA-FM] ops', e2); }
+    { const mdt = $('fm-manual'); if (mdt) mdt.ontoggle = () => { st.manualOpen = mdt.open; }; }
     paintLive(); bindFm(root);
     if (focus || (keepFocus && lastScanFocus)) { const s = $('fm-scan'); if (s) { s.value = ''; s.focus(); } }
   }
