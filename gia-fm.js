@@ -202,6 +202,7 @@
     .fm-zv-b>:not(svg){max-width:100%;max-height:100%}
     .fm-zoom{min-width:0;width:min(1100px,90vw)}
     .fm-modal .box{max-height:94vh;overflow:hidden}
+    .fm-extbar{margin:0 0 12px;padding:11px 16px;border-radius:14px;background:linear-gradient(135deg,rgba(239,68,68,.45),rgba(127,29,29,.4));border:1.5px solid #f87171;color:#fff;font-weight:700;font-size:14px;box-shadow:0 0 0 4px rgba(239,68,68,.14),0 0 24px rgba(239,68,68,.35)}
     .fm-glass.fm-zoomable:hover{box-shadow:0 14px 44px rgba(0,0,0,.4),0 0 24px rgba(56,189,248,.22),inset 0 1px 0 rgba(255,255,255,.4)}
     #fm-toasts{position:fixed;top:14px;right:14px;z-index:99990;display:flex;flex-direction:column;gap:14px;width:min(380px,92vw);pointer-events:none}
     .fm-toast{pointer-events:auto;position:relative;color:#eaf2ff;animation:fmtin .35s ease;cursor:pointer}
@@ -629,6 +630,15 @@
   }
   /* Status da operação FM: Ao vivo / Desatualizado (dados pararam) / Finalizada (botão do usuário). Nunca mostra "Ao vivo" com dado congelado. */
   const fmDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
+  /* Aviso de extensão parada: lê o diagnóstico que a extensão publica a cada ~1 min (giaFmStations/<estação>/diag) */
+  function fmExtProblem(o) {
+    const g = o && o.diag; if (!g) return '';
+    const age = g.at ? Date.now() - Date.parse(g.at) : Infinity;
+    if (age > 4 * 60000) return `Extensão sem sinal há ${Math.round(age / 60000)} min — confira se o PC do FM está ligado, com o Chrome aberto`;
+    const a = g.guarda; if (a && a.estado && a.estado !== 'ok' && a.estado !== 'iniciando') return `Leitura parada: ${a.motivo || a.estado}${a.acao ? ' → ' + a.acao : ''}`;
+    return '';
+  }
+  const fmExtBanner = (o, isToday) => { const t = isToday ? fmExtProblem(o) : ''; return t ? `<div class="fm-extbar">⚠ ${esc(t)}</div>` : ''; };
   function opStatusHtml(d, isToday) {
     if (!d) return '<span class="fm-chip wait">Sem dados</span>';
     const t0 = d.opStart ? Date.parse(d.opStart) : 0;                   // início = 1ª atividade do dia no SPX (nada digitado)
@@ -675,10 +685,13 @@
         try { const hv = o.data && o.data.handovers, sig = hv ? [hv.drivers, hv.open, hv.recv, hv.qty, hv.hold, (hv.items || []).filter((x) => x.st === 3).length].join('|') : ''; if (sig !== o.kSig) { o.kSig = sig; const root = $('fm-ops'); if (root && typeof fmRender === 'function') fmRender(true); } } catch (_) {} });
       const mref = d.ref(`giaFm/cfg_${o.sel}/meta`);
       const mh = mref.on('value', (sn) => { o.meta = sn.val() || null; try { if (TV.open) tvRender(); } catch (_) {} });
-      o.unsubDay = () => { ref.off('value', h); mref.off('value', mh); };
+      const dref = d.ref(`giaFmStations/${o.sel}/diag`);
+      const dh = dref.on('value', (sn) => { o.diag = sn.val() || null; try { fmOpsRender(); if (TV.open) tvRender(); } catch (_) {} });
+      o.unsubDay = () => { ref.off('value', h); mref.off('value', mh); dref.off('value', dh); };
     } catch (_) { o.data = null; }
   }
   setInterval(() => { try { const o = st.ops; if (o && o.sel && !o.date && o.lastDay && o.lastDay !== todayStr()) { o.lastDay = todayStr(); o.data = null; opsBindDay(); } else if (o) o.lastDay = o.lastDay || todayStr(); } catch (_) {} }, 60000);
+  setInterval(() => { try { const o = st.ops; if (o && o.diag && !o.date && o.diag.at && Date.now() - Date.parse(o.diag.at) > 4 * 60000) fmOpsRender(); } catch (_) {} }, 30000);
   const mm = (min) => { const m = Math.round(Number(min) || 0); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`; };
   const hm = (ms) => (ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' }) : '—');
 
@@ -933,7 +946,7 @@
           <details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Pedidos de coleta por status do SPX</summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">status ${esc(k)}: ${num(v)}</span>`).join('') : '—'}</div></details>`;
       }
     }
-    box.innerHTML = `<div class="fm-glass" style="margin-bottom:12px">
+    box.innerHTML = fmExtBanner(o, isToday) + `<div class="fm-glass" style="margin-bottom:12px">
       <div class="panel-title"><span>Operação FM no SPX · ${esc(d && d.station ? d.station.name : (o.stations[o.sel] || {}).name || 'sem estação')}</span>
         <span><button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(d, isToday)} ${opCloseBtn(d, isToday)}</span></div>
       <div class="fm-row">
@@ -992,7 +1005,7 @@
     const o = st.ops, day = o.date || todayStr(), isToday = day === todayStr();
     if (o.sel && !o.unsubDay) opsBindDay();
     const names = Object.entries(o.stations);
-    box.innerHTML = `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
+    box.innerHTML = fmExtBanner(o, isToday) + `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
       <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
       <div class="fm-row"><select id="fm-rt-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
       <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-rt-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label><button class="btn btn-secondary btn-sm" id="fm-rt-today">Hoje</button></div></div>${ritmoHtml(o.data, day, isToday)}`;
@@ -1074,6 +1087,7 @@
       tvProc('Separação', '#a78bfa', so.orders, so.teamByHour, so.operators, nowHour, minInHour, live, mt.sep),
       tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, live, mt.car)];
     const al = P.flatMap((p) => p.alerts);
+    { const ex = today ? fmExtProblem(o) : ''; if (ex) al.unshift(ex); }
     const age = d.updatedAt ? Date.now() - Date.parse(d.updatedAt) : Infinity;
     const stale = today && !d.closed && age > 4 * 60000;
     root.querySelector('.tv-title').textContent = `${(d.station && d.station.name) || 'FM'} · ${d.day || ''}`;
