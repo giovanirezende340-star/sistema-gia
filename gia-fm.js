@@ -639,6 +639,13 @@
     return '';
   }
   const fmExtBanner = (o, isToday) => { const t = isToday ? fmExtProblem(o) : ''; return t ? `<div class="fm-extbar">⚠ ${esc(t)}</div>` : ''; };
+  /* Piso (estimativa que tem de bater com os números da tela): falta descarregar = previsto − recebido; aguardando separação = descarregado − separado (1ª etapa). Nunca soma as 2 etapas da separação. */
+  function fmFloor(d) {
+    const hv = (d && d.handovers) || {}, so = (d && d.sorting) || {}, rec = Number(hv.recv) || 0, prev = Number(hv.qty) || 0, s1 = Number(so.stage1 ? so.stage1.orders : so.orders) || 0;
+    const pkg = (d && d.packing) || {}, loaded = Object.values((d && d.loads) || {}).reduce((x, l) => x + (l.qty || 0), 0);
+    return { previsto: prev, recebido: rec, falta: Math.max(0, prev - rec), separado: s1, aguardando: Math.max(0, rec - s1), embalado: Number(pkg.total) || 0, carregado: loaded, naoCarregado: Math.max(0, (Number(pkg.total) || 0) - loaded) };
+  }
+  const soPk = (so) => (so ? Number(so.stage1 ? so.stage1.orders : so.orders) || 0 : 0);
   function opStatusHtml(d, isToday) {
     if (!d) return '<span class="fm-chip wait">Sem dados</span>';
     const t0 = d.opStart ? Date.parse(d.opStart) : 0;                   // início = 1ª atividade do dia no SPX (nada digitado)
@@ -666,7 +673,7 @@
     try {
       if (t.id === 'fm-op-close') {
         if (!confirm('Finalizar o turno agora? Os números ficam congelados até você reabrir, mesmo passando da 00h.')) return;
-        await fbSet(`${base}/closed`, { at: nowIso(), by });
+        await fbSet(`${base}/closed`, { at: nowIso(), by, fechamento: fmFloor(o.data) });                  // o que ficou no piso fica registrado
       } else {
         if (!confirm('Reabrir o turno? A leitura volta a atualizar os números.')) return;
         await fbSet(`${base}/closed`, null);
@@ -739,7 +746,7 @@
         <div class="fm-kpi"><small>1 · Coleta (pedidos criados hoje)</small><b>${pk ? num(pk.total) : '—'}</b><span>pedidos de coleta; pacotes por pedido não vêm do SPX</span></div>
         <div class="fm-kpi"><small>2 · Descarga dos motoristas</small><b>${hv ? num(hv.drivers) + ' motoristas' : '—'}</b><span>${hv ? `${num(hv.qty)} pacotes · ${num(hv.recv)} recebidos · ${num(hv.hold)} retidos${hv.open ? ` · ${num(hv.open)} em andamento` : ''}` : 'sem dado'}</span></div>
         <div class="fm-kpi"><small>3 · Recebimento (ao vivo)</small><b>${num(rec.total || 0)}</b><span>${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}</span></div>
-        <div class="fm-kpi"><small>4 · Separação (1ª etapa)</small><b>${so ? num(so.stage1 ? so.stage1.orders : so.orders) : '—'}</b><span>${so ? (so.stage1 ? `1ª etapa (por destino) · ${num(so.stage1.tasks)} tarefas, ${num(so.stage1.open)} abertas<br>2ª etapa (montagem de TOs): ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tasks)} tarefas, ${num(so.stage2.open)} abertas · ${num(so.stage2.tos)} TOs` : `${num(so.tasks)} tarefas · ${num(so.open)} abertas · ${num(so.tos)} TOs`) : 'sem dado'}</span></div>
+        <div class="fm-kpi"><small>4 · Separação (1ª etapa)</small><b>${so ? num(soPk(so)) : '—'}</b><span>${so ? (so.stage1 ? `1ª etapa (por destino) · ${num(so.stage1.tasks)} tarefas, ${num(so.stage1.open)} abertas<br>2ª etapa (montagem de TOs): ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tasks)} tarefas, ${num(so.stage2.open)} abertas · ${num(so.stage2.tos)} TOs` : `${num(so.tasks)} tarefas · ${num(so.open)} abertas · ${num(so.tos)} TOs`) : 'sem dado'}</span></div>
         <div class="fm-kpi"><small>5 · Carregamento (TOs)</small><b>${num(pkg.total || 0)}</b><span>${num(pkg.tos || 0)} TOs com pacotes</span></div></div>
       ${pkChips ? `<div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Pedidos de coleta por status do SPX (significado dos códigos a confirmar)</div><div style="display:flex;flex-wrap:wrap;gap:6px">${pkChips}</div>` : ''}
       ${q.length ? `<div style="font-size:12px;color:var(--text-muted);margin:10px 0 2px">Fila de motoristas (chegada no hub)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Veículo</th><th>Viagem</th><th>Chegada</th><th>Esperando</th></tr></thead><tbody>
@@ -828,19 +835,30 @@
     const out = []; if (!d) return out;
     const start = d.shiftStart || 0, dayId = d.day ? String(d.day).replace(/-/g, '') : '';
     const conf = d.confirm || {};
-    const push = (key, kind, label, when) => { const c = conf[key]; out.push({ key, kind, label, when, v: c ? c.v : '' }); };
+    const push = (key, kind, label, when, qty) => { const c = conf[key]; out.push({ key, kind, label, when, qty: qty || 0, cq: c && c.qty != null ? c.qty : null, v: c ? c.v : '' }); };
     (d.queue || []).forEach((x) => { if (start && x.at < start - 3 * 3600000) push('q' + fbKey(x.at + '_' + x.name), 'fila', `Fila de motoristas: ${x.name || '—'} · veículo ${x.veh || '—'}${x.lh ? ' · viagem ' + x.lh : ''}`, x.at); });
     (d.trips || []).forEach((t) => { const m = /^(\d{8})/.exec(String(t.name || '')); const td = m ? m[1] : ''; if (td && dayId && td < dayId && t.status !== 50) push('t' + fbKey(t.trip), 'viagem', `Viagem ${t.trip || t.name} (${t.dir === 'CARREGAMENTO' ? 'carregamento' : t.dir === 'DESCARGA' ? 'descarga' : 'viagem'}) de ${td.slice(6, 8)}/${td.slice(4, 6)} ainda sem encerrar`, t.updatedAt ? Date.parse(t.updatedAt) || 0 : 0); });
     ((d.handovers && d.handovers.items) || []).forEach((x) => { if (x.st !== 3 && start && x.at < start - 3 * 3600000) push('h' + fbKey(x.driver + '_' + x.at), 'descarga', `Descarga em aberto: ${x.driver || '—'} · ${num(x.qty)} pacotes (${num(x.act)} recebidos)`, x.at); });
+    const fz = d.closed && d.closed.fechamento;                          // sobras do fechamento: o líder confere no físico e confirma, ou descarta (erro do sistema)
+    if (fz) {
+      const at = Date.parse(d.closed.at) || 0;
+      if (fz.falta > 0) push('piso_desc', 'piso', `${num(fz.falta)} pacotes sem descarregar (previstos ${num(fz.previsto)} − recebidos ${num(fz.recebido)})`, at, fz.falta);
+      if (fz.aguardando > 0) push('piso_sep', 'piso', `${num(fz.aguardando)} pacotes descarregados sem separar (descarregados ${num(fz.recebido)} − separados ${num(fz.separado)})`, at, fz.aguardando);
+      if (fz.naoCarregado > 0) push('piso_car', 'piso', `${num(fz.naoCarregado)} pacotes embalados sem carregar (embalados ${num(fz.embalado)} − carregados ${num(fz.carregado)})`, at, fz.naoCarregado);
+    }
     return out;
   }
   function fmSecPend(d, day, isToday) {
-    const p = fmPending(d), todo = p.filter((x) => !x.v), ok = p.filter((x) => x.v === 'ok'), no = p.filter((x) => x.v === 'no');
+    const all = fmPending(d), piso = all.filter((x) => x.kind === 'piso'), p = all.filter((x) => x.kind !== 'piso'), todo = p.filter((x) => !x.v), ok = p.filter((x) => x.v === 'ok'), no = p.filter((x) => x.v === 'no');
     const row = (x, acts) => `<tr><td><span class="fm-chip wait">${esc(x.kind)}</span></td><td>${esc(x.label)}</td><td>${x.when ? esc(new Date(x.when).toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : '—'}</td><td style="white-space:nowrap">${acts}</td></tr>`;
     const btn = (k, v, tx, cls) => `<button class="btn btn-sm ${cls || 'btn-secondary'}" data-fm-conf="${esc(k)}" data-v="${v}">${tx}</button>`;
-    return `<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt">O que ficou de outro dia</div>
+    const pisoHtml = piso.length ? `<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt">Ficou para trás ao finalizar o turno</div>
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">Confira no físico. <b>Confirmar</b> = realmente ficou (entra no reporte e na visão geral). <b>Descartar</b> = erro do sistema (é ignorado). Sem confirmação, não entra em nenhum número.</p>
+      ${piso.some((x) => !x.v) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button class="btn btn-sm btn-primary" data-fm-bulk="piso" data-v="ok">✔ Confirmar tudo (${num(piso.filter((x) => !x.v).reduce((n, x) => n + (x.qty || 0), 0))} pacotes)</button><button class="btn btn-sm btn-secondary" data-fm-bulk="piso" data-v="no">Descartar tudo (erro do sistema)</button><span style="font-size:12px;color:var(--text-muted);align-self:center">ou decida item por item abaixo</span></div>` : ''}
+      <div style="overflow:auto"><table class="data-table"><thead><tr><th>Situação</th><th>Item</th><th>Estado</th><th>Ação</th></tr></thead><tbody>${piso.map((x) => `<tr><td><span class="fm-chip wait">piso</span></td><td>${esc(x.label)}</td><td>${x.v === 'ok' ? `<b style="color:#10b981">Confirmado${x.cq != null && x.cq !== x.qty ? ' · ' + num(x.cq) + ' pacotes (contados)' : ''}</b>` : x.v === 'no' ? '<span style="color:var(--text-muted)">Descartado</span>' : '<b style="color:#f59e0b">Aguardando você</b>'}</td><td style="white-space:nowrap">${x.v ? btn(x.key, '', 'Desfazer') : btn(x.key, 'ok', 'Confirmar', 'btn-primary') + ' ' + `<button class="btn btn-sm btn-secondary" data-fm-qty="${esc(x.key)}">Outra quantidade</button> ` + btn(x.key, 'no', 'Descartar')}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    return pisoHtml + `<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt">O que ficou de outro dia</div>
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0 8px"><b>Confirmar</b> = realmente ficou pendente de outro dia (entra no reporte). <b>Descartar</b> = dado velho ou lixo do SPX (é ignorado). Enquanto não for confirmado, o item não entra em nenhum número.</p>
-      ${todo.length ? `<div style="overflow:auto"><table class="data-table"><thead><tr><th>Tipo</th><th>Item</th><th>Data/hora</th><th>Ação</th></tr></thead><tbody>${todo.map((x) => row(x, btn(x.key, 'ok', 'Confirmar', 'btn-primary') + ' ' + btn(x.key, 'no', 'Descartar'))).join('')}</tbody></table></div>` : '<p style="color:var(--text-muted)">✔ Nada aguardando sua confirmação.</p>'}</div>
+      ${todo.length > 1 ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button class="btn btn-sm btn-primary" data-fm-bulk="out" data-v="ok">✔ Confirmar todas (${todo.length})</button><button class="btn btn-sm btn-secondary" data-fm-bulk="out" data-v="no">Descartar todas</button></div>` : ''}${todo.length ? `<div style="overflow:auto"><table class="data-table"><thead><tr><th>Tipo</th><th>Item</th><th>Data/hora</th><th>Ação</th></tr></thead><tbody>${todo.map((x) => row(x, btn(x.key, 'ok', 'Confirmar', 'btn-primary') + ' ' + btn(x.key, 'no', 'Descartar'))).join('')}</tbody></table></div>` : '<p style="color:var(--text-muted)">✔ Nada aguardando sua confirmação.</p>'}</div>
       ${ok.length ? `<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt">Confirmadas (vão no reporte)</div><div style="overflow:auto"><table class="data-table"><tbody>${ok.map((x) => row(x, btn(x.key, '', 'Desfazer'))).join('')}</tbody></table></div></div>` : ''}
       ${no.length ? `<details><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">${no.length} descartada(s)</summary><div style="overflow:auto"><table class="data-table"><tbody>${no.map((x) => row(x, btn(x.key, '', 'Desfazer'))).join('')}</tbody></table></div></details>` : ''}`;
   }
@@ -878,9 +896,11 @@
           ${fmCard('1 · Coleta (pedidos criados hoje)', pk ? num(pk.total) : '—', 'pedidos de coleta')}
           ${fmCard('2 · Descarga dos motoristas', hv ? num(hv.drivers) : '—', hv ? `${num(hv.recv)} recebidos de ${num(hv.qty)} · ${num(hv.hold)} retidos` : 'sem dado')}
           ${fmCard('3 · Recebimento (ao vivo)', num(rec.total || 0), `${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}`)}
-          ${fmCard('4 · Separação', so ? num(so.stage1 ? so.stage1.orders : so.orders) : '—', so && so.stage2 ? `2ª etapa: ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tos)} TOs` : '1ª etapa')}
+          ${fmCard('4 · Separação', so ? num(soPk(so)) : '—', so && so.stage2 ? `2ª etapa: ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tos)} TOs` : '1ª etapa')}
           ${fmCard('5 · Carregamento (TOs)', num(pkg.total || 0), `${num(pkg.tos || 0)} TOs com pacotes`)}
           ${fmCard('Total descarregado', hv ? num(hv.recv) : '—', 'recebido na descarga dos motoristas')}
+          ${(() => { const f = fmFloor(d); return hv ? fmCard('Falta descarregar', num(f.falta), `${num(f.previsto)} previstos − ${num(f.recebido)} recebidos`, f.falta > 0 ? 'warn' : 'ok') + fmCard('Descarregado aguardando separação', num(f.aguardando), `${num(f.recebido)} descarregados − ${num(f.separado)} separados (1ª etapa)`, f.aguardando > 0 ? 'warn' : 'ok') : ''; })()}
+          ${d.closed && d.closed.fechamento ? (() => { const ps = fmPending(d).filter((x) => x.kind === 'piso'), okq = ps.filter((x) => x.v === 'ok').reduce((n, x) => n + (x.cq != null ? x.cq : (x.qty || 0)), 0), wait = ps.filter((x) => !x.v).length; return fmCard('Ficou para trás (confirmado)', num(okq), wait ? `${wait} item(ns) aguardando sua confirmação na aba Pendências` : (ps.length ? 'conferido no físico' : 'nada ficou'), wait ? 'warn' : (okq > 0 ? 'warn' : 'ok')); })() : ''}
           ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
           ${fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
           ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
@@ -915,7 +935,7 @@
         const rc = (so && so.recent) || [], fin = rc.filter((x) => x.end && x.at);
         const avg = fin.length ? fin.reduce((s, x) => s + (x.end - x.at), 0) / fin.length : 0;
         body = `<div class="fm-gridk">
-          ${fmCard('Pedidos separados', so ? num(so.stage1 ? so.stage1.orders : so.orders) : '—', '1ª etapa (por destino)')}
+          ${fmCard('Pedidos separados', so ? num(soPk(so)) : '—', '1ª etapa (por destino)')}
           ${fmCard('2ª etapa (montagem de TOs)', so && so.stage2 ? num(so.stage2.orders) : '—', so && so.stage2 ? `${num(so.stage2.tasks)} tarefas · ${num(so.stage2.tos)} TOs` : '')}
           ${fmCard('Tarefas abertas', so ? num(so.open) : '—', so ? `${num(so.tasks)} tarefas no dia` : '')}
           ${fmCard('Tempo médio por tarefa', avg ? mm(avg / 60000) : '—', `das últimas ${num(fin.length)} concluídas`)}</div>
@@ -966,12 +986,37 @@
     if (tb) { st.ops.tab = tb.dataset.fmTab; fmOpsRender(); return; }
     const z = t.closest('.fm-zoomable');
     if (z && !t.closest('#gia-fm-tv')) { fmZoomOpen(z); return; }
+    const bk = t.closest('[data-fm-bulk]');
+    if (bk) {
+      const o = st.ops, d = o.data; if (!o.sel || !d) return;
+      const grp = bk.dataset.fmBulk, v = bk.dataset.v, list = fmPending(d).filter((x) => !x.v && (grp === 'piso' ? x.kind === 'piso' : x.kind !== 'piso'));
+      if (!list.length) return;
+      const qtd = list.reduce((n, x) => n + (x.qty || 0), 0);
+      if (!confirm(v === 'ok' ? `Confirmar ${list.length} item(ns)${qtd ? ' — ' + num(qtd) + ' pacotes' : ''}? Você conferiu no físico?` : `Descartar ${list.length} item(ns) como erro do sistema? Eles serão ignorados.`)) return;
+      const day = o.date || todayStr(), by = String((user() || {}).name || (user() || {}).id || '');
+      try { await Promise.all(list.map((p) => fbSet(`giaFmDay/${o.sel}/${day}/confirm/${p.key}`, { v, kind: p.kind, label: p.label, qty: p.qty || 0, by, at: nowIso(), bulk: true }))); } catch (e) { alert('Não foi possível salvar: ' + (e && e.message || e)); }
+      return;
+    }
+    const qb = t.closest('[data-fm-qty]');
+    if (qb) {
+      const o = st.ops, d = o.data; if (!o.sel || !d) return;
+      const p = fmPending(d).find((x) => x.key === qb.dataset.fmQty); if (!p) return;
+      const day = o.date || todayStr(), by = String((user() || {}).name || (user() || {}).id || '');
+      const m = modal(`<h3>Quantidade confirmada</h3><p style="font-size:13px;color:var(--text-muted)">${esc(p.label)}</p><label>Quantos pacotes você contou no físico?</label><input id="fm-qty-in" type="number" min="0" step="1" value="${p.qty || 0}" style="width:100%"><div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-secondary btn-sm" data-close>Cancelar</button><button class="btn btn-primary btn-sm" id="fm-qty-ok">Confirmar</button></div>`, (mm2, close) => {
+        mm2.querySelector('[data-close]').onclick = close;
+        mm2.querySelector('#fm-qty-ok').onclick = async () => {
+          const q = Math.max(0, Math.round(Number(mm2.querySelector('#fm-qty-in').value) || 0));
+          try { await fbSet(`giaFmDay/${o.sel}/${day}/confirm/${p.key}`, { v: 'ok', kind: p.kind, label: p.label, qty: q, qtyOriginal: p.qty || 0, by, at: nowIso() }); close(); } catch (e) { alert('Não foi possível salvar: ' + (e && e.message || e)); }
+        };
+      });
+      return;
+    }
     const cf = t.closest('[data-fm-conf]');
     if (cf) {
       const o = st.ops, d = o.data; if (!o.sel || !d) return;
       const p = fmPending(d).find((x) => x.key === cf.dataset.fmConf); if (!p) return;
       const day = o.date || todayStr(), v = cf.dataset.v, by = String((user() || {}).name || (user() || {}).id || '');
-      try { await fbSet(`giaFmDay/${o.sel}/${day}/confirm/${p.key}`, v ? { v, kind: p.kind, label: p.label, by, at: nowIso() } : null); } catch (e) { alert('Não foi possível salvar: ' + (e && e.message || e)); }
+      try { await fbSet(`giaFmDay/${o.sel}/${day}/confirm/${p.key}`, v ? { v, kind: p.kind, label: p.label, qty: p.qty || 0, by, at: nowIso() } : null); } catch (e) { alert('Não foi possível salvar: ' + (e && e.message || e)); }
     }
   });
 
@@ -1084,7 +1129,7 @@
     root.querySelector('.tv-body').className = 'tv-body';
     const mt = o.meta || {};
     const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, live, mt.rec),
-      tvProc('Separação', '#a78bfa', so.orders, so.teamByHour, so.operators, nowHour, minInHour, live, mt.sep),
+      tvProc('Separação', '#a78bfa', soPk(so), so.teamByHour, so.operators, nowHour, minInHour, live, mt.sep),
       tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, live, mt.car)];
     const al = P.flatMap((p) => p.alerts);
     { const ex = today ? fmExtProblem(o) : ''; if (ex) al.unshift(ex); }
@@ -1143,7 +1188,7 @@
     const idx = (Number(String(d.day || '').replace(/\D/g, '')) || 0) % TV_MSGS.length;
     const card = (t, v, c) => `<div class="tv-kc" style="--c:${c}"><small>${t}</small><b>${num(v)}</b></div>`;
     return `<div class="tv-thanks"><div class="tv-emoji">👏🚚📦</div><h1>Turno finalizado!</h1><p>${esc(TV_MSGS[idx])}</p>
-      <div class="tv-kcs">${card('Pacotes recebidos', rec.total, '#38bdf8')}${card('Pedidos separados', so.orders, '#a78bfa')}${card('Pacotes carregados', pk.total, '#34d399')}</div>
+      <div class="tv-kcs">${card('Pacotes recebidos', rec.total, '#38bdf8')}${card('Pedidos separados', soPk(so), '#a78bfa')}${card('Pacotes carregados', pk.total, '#34d399')}</div>
       ${dur ? `<div class="tv-dur">Operação de ${esc(hhmm(t0))} às ${esc(hhmm(t1))} · ${esc(dur)}</div>` : ''}<h3>Obrigado, equipe FM! 💙</h3></div>`;
   }
   function metaDialog() {
@@ -1186,7 +1231,7 @@
       const box = $('fm-ops'); if (!box || !box.offsetParent) return;
       const nowHour = fmHourNow(), minIn = new Date().getMinutes() + new Date().getSeconds() / 60, mt = o.meta || {};
       const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
-      const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, true, mt.rec), tvProc('Separação', '', so.orders, so.teamByHour, so.operators, nowHour, minIn, true, mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, true, mt.car)];
+      const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, true, mt.rec), tvProc('Separação', '', soPk(so), so.teamByHour, so.operators, nowHour, minIn, true, mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, true, mt.car)];
       const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
       P.forEach((p) => {
         p.alerts.forEach((a) => { const parado = /parado|sem bipar/.test(a); fire((parado ? 'p' : 'w') + a.replace(/\d+/g, '#'), parado ? 15 * 60000 : 30 * 60000, () => giaFmToast(parado ? 'm3' : 'm1', parado ? 'Atenção: processo parado' : 'Ritmo abaixo da meta', a)); });
