@@ -2415,13 +2415,17 @@ function salvarMetaRecebimento() {
   const val = Number(document.getElementById('dailyGoalInput').value);
   if (val > 0) {
     db.config.dailyGoal = val;
+    db.config.dailyGoalDay = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' });
     saveDB(true);
     renderRecebimento();
   }
 }
 
 function renderRecebimento() {
-  const goal = Math.max(1, Number(db.config.dailyGoal || 29000));
+  /* meta padrão = previsto dos romaneios carregados hoje; se o líder salvou uma meta hoje, vale a dele */
+  let prevDia = 0; try { prevDia = Number(window.GIA_CENTRAL && window.GIA_CENTRAL.overviewModel ? window.GIA_CENTRAL.overviewModel().base.daily.expected : 0) || 0; } catch (_) {}
+  const hojeCG = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' });
+  const goal = Math.max(1, db.config.dailyGoalDay === hojeCG ? Number(db.config.dailyGoal || 29000) : (prevDia || Number(db.config.dailyGoal || 29000)));
   const done = Number(db.receive?.totalRecebido || 0);
   const left = Math.max(0, goal - done);
   const pctDone = Math.min(100, (done / goal) * 100);
@@ -6150,6 +6154,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=2"></script>
+  <script src="gia-central.js?v=3"></script>
 </body>
 </html>

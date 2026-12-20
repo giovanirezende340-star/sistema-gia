@@ -61,7 +61,15 @@
   /* ---------- carreta ---------- */
   /* onda: só pelo fim do Nome da viagem (_HUB_AM01 → AM1, _HUB_AM02 → AM2, _HUB_PM101 → PM1, _PM2 → PM2); sem isso, "Ad-hoc / XPT / LH interno" */
   var OUTRAS = 'Ad-hoc / XPT / LH interno';
-  function onda(v) {
+  /* onda do ROMANEIO (mesma regra da Visão Geral): LH prevista no romaneio importado manda; o nome da viagem do SPX vira só etiqueta */
+  var ROM = { at: 0, map: {} };
+  function ondaRomaneio(v) {
+    var agora = Date.now();
+    if (agora - ROM.at > 10000) { ROM.at = agora; ROM.map = {}; try { var C = global.GIA_CENTRAL; if (C && C.overviewModel) C.overviewModel().waves.forEach(function (w) { if (w.loaded) (w.lhs || []).forEach(function (lh) { ROM.map[String(lh.id || '').toUpperCase().replace(/\s/g, '')] = w.id; }); }); } catch (_) {} }
+    return ROM.map[String(v.n || '').toUpperCase().replace(/\s/g, '')] || '';
+  }
+  function onda(v) { var r = ondaRomaneio(v); return r || ondaSpx(v); }
+  function ondaSpx(v) {
     var n = v.nome || '';
     if (/_HUB_AM0?1\b|_AM01/i.test(n)) return 'AM1';
     if (/_HUB_AM0?2\b|_AM02/i.test(n)) return 'AM2';
@@ -69,7 +77,7 @@
     if (/PM101|_PM1\b|_HUB_PM1/i.test(n)) return 'PM1';
     return OUTRAS;
   }
-  var ORD = ['AM1', 'AM2', 'PM1', 'PM2', OUTRAS];
+  var ORD = ['AM1', 'AM2', 'PM', 'PM1', 'PM2', OUTRAS];
   /* dia operacional da carreta = data no começo do nome da viagem (20261220F0_… = dia 20; a AM1 chega na noite anterior) */
   function opdia(v) { var m = /^(\d{4})(\d{2})(\d{2})/.exec(v.nome || ''); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
   function carreta(v, agora) {
@@ -93,7 +101,7 @@
   var live = function (t0) { return '<b class="gia-live" data-t0="' + t0 + '">' + clock(Math.floor(Date.now() / 1000) - t0) + '</b>'; };
   var tabela = function (cols, rows, vazio) { return rows.length ? '<div style="overflow:auto"><table class="data-table"><thead><tr>' + cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' : '<div style="padding:10px;color:var(--text-muted)">' + vazio + '</div>'; };
   var tag = function (c) { return c.dia && c.dia < (S.day || opDayNow()) ? ' <span style="font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(148,163,184,.2)">herdada de ' + c.dia.slice(8) + '/' + c.dia.slice(5, 7) + '</span>' : ''; };
-  var cab = function (c) { return '<b>' + esc(c.lh) + '</b>' + tag(c) + '<br><small>' + esc(c.onda) + ' · ' + esc(c.v.orig || '—') + '</small>'; };
+  var cab = function (c) { var sx = ondaSpx(c.v), rom = ondaRomaneio(c.v); return '<b>' + esc(c.lh) + '</b>' + tag(c) + '<br><small>' + esc(c.onda) + (rom ? ' (romaneio)' + (sx !== OUTRAS && sx !== rom ? ' · SPX ' + esc(sx) : '') : ' · sem romaneio') + ' · ' + esc(c.v.orig || '—') + '</small>'; };
   var vol = function (v) { return esc(v.vol || '—'); };
   var curto = function (n) { var p = String(n || '').trim().split(/\s+/); return p.length <= 3 ? p.join(' ') : p[0] + ' ' + p.slice(1, -1).map(function (x) { return x[0] + '.'; }).join(' ') + ' ' + p[p.length - 1]; };
   var opTxt = function (o) { return o ? esc(o.o) + ' · ' + esc(curto(o.n)) : ''; };
@@ -148,12 +156,17 @@
     var semOp = fins.filter(function (c) { return !(c.v.fn || c.v.ab); }).length;
     var bRank = tabela(['#', 'Operador', 'Carretas descarregadas', 'Tempo médio de descarga'], rank.map(function (r, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.o) + ' · ' + esc(curto(r.n)) + '</td><td><b>' + r.q + '</b></td><td>' + (r.nt ? dur(r.t / r.nt) : '—') + '</td></tr>'; }), 'Sem operador registrado ainda.') + (semOp ? '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">' + semOp + ' carreta(s) sem operador registrado (a extensão não viu a mudança). Cada carreta conta uma vez.</div>' : '');
     /* por onda (esperadas, descarregadas, tempo da onda) — cada onda conta só as suas carretas */
-    var doDia = all.filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }), ondas = {};
+    /* carretas do dia = as que aparecem nos blocos (descarregadas no dia + descarregando + pátio + estrada + SoC), inclusive herdadas */
+    var doDia = fins.concat(desc, patio, estrada, soc), ondas = {};
     doDia.forEach(function (c) { (ondas[c.onda] = ondas[c.onda] || []).push(c); });
     var porOnda = ORD.filter(function (o) { return ondas[o]; }).map(function (nm) { var r = resumo(ondas[nm]);
       return '<div style="flex:1;min-width:230px;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.05)"><b>' + esc(nm) + '</b> <small style="color:var(--text-muted)">' + r.n + (r.n === 1 ? ' carreta' : ' carretas') + ' · ' + (r.andamento ? 'em andamento' : 'concluída') + '</small><div style="font-size:12px;line-height:1.6">TOs: <b>' + r.desc + '</b> descarregados de <b>' + r.esp + '</b> esperados<br>Primeiro lacre: <b>' + dm(r.inicio) + '</b> · Tempo da onda: <b>' + (r.total ? dur(r.total) : (r.inicio ? 'em andamento' : '—')) + '</b></div></div>'; }).join('');
 
-    var Z = global.GIA_VIZ, tosDesc = 0, tosEsp = 0; doDia.forEach(function (c) { tosDesc += c.v.desc || 0; tosEsp += c.v.esp || 0; });
+    var Z = global.GIA_VIZ, tosDesc = 0, tosEsp = 0; doDia.forEach(function (c) { tosDesc += c.fim ? (c.v.esp || c.v.desc || 0) : (c.v.desc || 0); tosEsp += c.v.esp || 0; });
+    /* alerta: pátio parado (carreta esperando e ninguém descarregando há mais de 15 min) */
+    var ultFim = fins.reduce(function (a, c) { return Math.max(a, c.fim || 0); }, 0), parado = patio.length && !desc.length && ultFim && agora - ultFim > 900;
+    var pedPatio = patio.reduce(function (a, c) { return a + (c.v.ped || 0); }, 0);
+    var alerta = parado ? '<div style="padding:10px 12px;border-radius:10px;margin-bottom:10px;background:rgba(239,68,68,.22);color:#fecaca;font-weight:700">⚠ Pátio parado: nenhum lacre aberto há ' + dur(agora - ultFim) + ' · ' + patio.length + ' carreta(s) aguardando · ' + nf(pedPatio) + ' pedidos · mais antiga esperando há ' + dur(patio[0].espera) + '</div>' : '';
     var durBars = fins.filter(function (c) { return c.dec > 0; }).slice(0, 14).reverse().map(function (c) { return { l: c.lh.slice(-6), v: Math.round(c.dec / 60) }; });
     var rkBars = rank.slice(0, 10).map(function (r) { return { l: String(r.o), v: r.q }; });
     var charts = '<div class="fm-gridc2">' +
@@ -165,7 +178,7 @@
       '<div class="fm-main"><div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span style="font-size:20px">Descarregamento</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="font-size:12px">Dia <input type="date" value="' + esc(day) + '" onchange="GIA_DESC.setDay(this.value)" class="form-control" style="width:auto;display:inline-block"></label>' +
       '<button class="btn btn-secondary btn-sm" onclick="GIA_DESC.csvDesc()">Exportar CSV</button></span></div></div>' +
       '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:' + (h.ok ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.16)') + ';color:' + (h.ok ? '#86efac' : '#fca5a5') + '">' + esc(h.ok ? h.msg : (h.msg.indexOf('Dados parados') === 0 ? 'Extensão sem leitura. ' : '') + h.msg) + '</div>' +
-      '<div' + (h.parado ? ' style="opacity:.45"' : '') + '>' + faixa + charts +
+      alerta + '<div' + (h.parado ? ' style="opacity:.45"' : '') + '>' + faixa + charts +
       (porOnda ? '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Por onda</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">' + porOnda + '</div></div>' : '') +
       box('1. Descarregadas no dia', fins.length, b1) + box('2. Descarregando agora', desc.length, b2) + box('3. Aguardando descarga (pátio)', patio.length, b3, b3x) + box('4. Na estrada', estrada.length, b4) + box('5. Carregando no SoC', soc.length, b5) + box('Ranking do dia · quem descarregou', rank.length, bRank) +
       '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Só Inbound com destino neste hub; canceladas nunca aparecem. Horários de Campo Grande (a tela do SPX mostra UTC). Dia operacional de ' + dm(w[0]) + ' até ' + dm(w[1]) + '. Cada bloco conta só as suas carretas.</div></div></div></div>';
