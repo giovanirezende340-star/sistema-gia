@@ -47,11 +47,13 @@
   function guardarTotal(k, n) {
     var db = fbdb(); if (!db || !canSee() || isMesa()) return; var agora = Date.now();
     if (agora - (S.totW[k] || 0) < 60000) return; S.totW[k] = agora;
-    try { db.ref('giaFm/lhTotais/' + k).transaction(function (cur) { return cur && cur.n >= n ? undefined : { n: n, at: Math.floor(agora / 1000) }; }); } catch (_) {}
+    var ym = new Date().toLocaleDateString('en-CA', { timeZone: TZ }).slice(0, 7);
+    try { db.ref('giaFm/lhTotais/' + ym + '/' + k).transaction(function (cur) { return cur && cur.n >= n ? undefined : { n: n, at: Math.floor(agora / 1000) }; }); } catch (_) {}
   }
   function bindTotais() {
     var db = fbdb(); if (!db || !canSee() || S.totBound) return; S.totBound = true;
-    db.ref('giaFm/lhTotais').on('value', function (sn) { var x = sn.val() || {}; Object.keys(x).forEach(function (k) { var n = x[k] && x[k].n; if (n > (S.tot[k] || 0)) S.tot[k] = n; }); }, function () { S.totBound = false; });
+    var hoje = new Date(), ym = hoje.toLocaleDateString('en-CA', { timeZone: TZ }).slice(0, 7), y = +ym.slice(0, 4), m = +ym.slice(5, 7), ant = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0');
+    [ym, ant].forEach(function (mes) { db.ref('giaFm/lhTotais/' + mes).on('value', function (sn) { var x = sn.val() || {}; Object.keys(x).forEach(function (k) { var n = x[k] && x[k].n; if (n > (S.tot[k] || 0)) S.tot[k] = n; }); }, function () {}); });
   }
 
   function lhInfo(v, agora, prev) {
