@@ -82,38 +82,49 @@
   var somaK = function (o, re) { var t = 0; Object.keys(o || {}).forEach(function (k) { if (re.test(k)) t += Number(o[k]) || 0; }); return t; };
   var CAT = {
     backlog: { t: 'Backlog na pool (esperando roteirizar)', f: function (p) { return p.total; } },
-    atrasados: { t: 'Atrasados (coleta antes de hoje)', f: function (p) { return p.atrasados != null ? p.atrasados : null; } },
-    retidos: { t: 'Retidos (on hold)', f: function (p) { return somaK(p.status, /onhold/i); } },
-    outrohub: { t: 'De outra estação (outro hub / XPT)', f: function (p) { var t = 0; Object.keys(p.estacao || {}).forEach(function (k) { if (!/^LM Hub_MS_Campo Grande$/i.test(k)) t += p.estacao[k] || 0; }); return t; } },
-    reversa: { t: 'Reversa', f: function (p) { return somaK(p.status, /^Return_/i) + ((p.endereco || {})['Return to Seller'] || 0) + ((p.tipo || {})['RR Pickup'] || 0); } },
-    endereco: { t: 'Endereço suspeito (etiqueta Low / Unknown)', f: function (p) { return ((p.etiqueta || {}).Low || 0) + ((p.etiqueta || {}).Unknown || 0); } },
-    off: { t: 'OFF — endereço comercial (Office)', f: function (p) { return (p.endereco || {}).Office || 0; } }
+    atrasados: { t: 'Atrasados (coleta antes de hoje)', f: function (p) { return p.atrasados != null ? p.atrasados : null; }, br: 'atrasados' },
+    retidos: { t: 'Não recebidos no hub (status ≠ LMHub_Received)', f: function (p) { if (!p.status) return null; var t = 0; Object.keys(p.status).forEach(function (k) { if (k !== 'LMHub_Received') t += p.status[k] || 0; }); return t; }, br: 'naoRecebido' },
+    outrohub: { t: 'De outra estação (XPT / outro hub)', f: function (p) { var t = 0; Object.keys(p.estacao || {}).forEach(function (k) { if (!/^LM Hub_MS_Campo Grande$/i.test(k)) t += p.estacao[k] || 0; }); return t; }, br: 'outrohub' },
+    reversa: { t: 'Reversa', f: function (p) { return null; }, nota: 'O código de reversa da API da pool ainda não foi confirmado na tela do SPX; fica "—" até confirmar (nunca número errado).' },
+    endereco: { t: 'Endereço sem tipo (Unknown)', f: function (p) { return p.endereco ? (p.endereco.Unknown || 0) : null; }, br: 'semEndereco' },
+    off: { t: 'OFF — endereço comercial (Office)', f: function (p) { return p.endereco ? (p.endereco.Office || 0) : null; }, br: 'off' }
   };
   function poolDiag() {
     var hm = function (iso) { var t = Date.parse(iso || 0); if (!t) return '—'; var m = Math.round((Date.now() - t) / 60000); return new Date(t).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) + ' (há ' + m + ' min)'; };
-    var a = S.apiEst, e = S.poolEst, l = [], vn = function (x) { return String(x || '0').split('.').reduce(function (t, n) { return t * 1000 + (Number(n) || 0); }, 0); }, NOVA = vn('1.9.38');
+    var a = S.apiEst, e = S.poolEst, l = [], vn = function (x) { return String(x || '0').split('.').reduce(function (t, n) { return t * 1000 + (Number(n) || 0); }, 0); }, NOVA = vn('1.9.40');
     if (!a) l.push('<b style="color:#f87171">Extensão LM sem enviar dados hoje</b> — confira se o PC do LM está ligado com o SPX aberto.');
-    else { var ver = String(a.ver || '?'); l.push('Extensão no PC do LM: <b>versão ' + esc(ver) + '</b> · última leitura ' + hm(a.at)); if (vn(ver) < NOVA) l.push('<b style="color:#f87171">Essa versão não lê a pool.</b> Instale a 1.9.38 (remova a antiga em chrome://extensions e carregue a pasta nova).'); }
-    if (e) l.push('Pool: ' + (e.ok ? 'lendo ✓' : '<b style="color:#fbbf24">' + esc(e.msg || 'erro') + '</b>') + ' · ' + hm(e.at));
+    else { var ver = String(a.ver || '?'); l.push('Extensão no PC do LM: <b>versão ' + esc(ver) + '</b> · última leitura ' + hm(a.at)); if (vn(ver) < NOVA) l.push('<b style="color:#f87171">Essa versão não lê a pool.</b> Instale a 1.9.40 (copie os arquivos por cima da pasta da extensão e clique ↻ em chrome://extensions).'); }
+    if (e) l.push('Pool: ' + (e.ok ? 'lida ✓ ' + (e.lidos != null ? nf(e.lidos) + ' de ' + nf(e.total) + ' BRs' : '') : '<b style="color:#fbbf24">' + esc(e.msg || 'erro') + '</b>') + ' · ' + hm(e.at));
     if (e && e.aprendido) l.push('Filtros aprendidos: ' + esc([].concat(e.aprendido).join(' · ') || 'nenhum ainda'));
     if (e && e.errMsg && e.errMsg.length) l.push('Erros: ' + esc([].concat(e.errMsg).join(' · ')));
-    if (e && /sem resposta|lenta|sessão/i.test(e.msg || '') && vn(a && a.ver) < vn('1.9.39')) l.push('<b>Instale a 1.9.39</b>: a pool inteira demora 20–30 s no SPX e a 1.9.38 desistia antes (aparecia "SPX sem sessão").');
-    else if (a && vn(a.ver) >= NOVA) l.push('<b style="color:#fbbf24">Pool ainda sem estado</b> — recarregue a aba do SPX (F5) depois de instalar.');
+    else if (a && vn(a.ver) >= NOVA) l.push('<b style="color:#fbbf24">Pool: 1ª leitura em andamento</b> (leva uns 6 min).');
     return '<div style="font-size:13px;margin-bottom:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.05);line-height:1.6">' + l.join('<br>') + '</div>';
+  }
+  function loadBR(dia, cat) {
+    var d = fbdb(), k = dia + '/' + cat; S.br = S.br || {}; if (!d || S.br[k] && Date.now() - S.br[k].t < 120000) return; S.br[k] = { t: Date.now(), v: S.br[k] && S.br[k].v };
+    d.ref('giaFm/lmPoolBR/' + k).once('value').then(function (sn) { S.br[k] = { t: Date.now(), v: sn.val() || 0 }; render(); }).catch(function () {});
+  }
+  function listaBR(dia, cat) {
+    loadBR(dia, cat); var x = S.br && S.br[dia + '/' + cat] && S.br[dia + '/' + cat].v;
+    if (x == null) return '<div style="color:var(--text-muted);font-size:12px;margin-top:10px">Carregando lista de BRs…</div>';
+    if (!x || !x.br) return '<div style="color:var(--text-muted);font-size:12px;margin-top:10px">Sem lista de BRs neste dia.</div>';
+    var it = String(x.br).split(',').filter(Boolean), q = (S.brq || '').toUpperCase().trim(), f = q ? it.filter(function (b) { return b.toUpperCase().indexOf(q) >= 0; }) : it;
+    var linhas = f.slice(0, 300).map(function (b) { var a = b.split('|'), extra = a[1] || ''; if (cat === 'atrasados' && /^\d+$/.test(extra)) extra = new Date(Number(extra) * 1000).toLocaleDateString('pt-BR', { timeZone: 'America/Campo_Grande' }); return '<tr><td style="font-family:monospace">' + esc(a[0]) + '</td><td>' + esc(extra) + '</td></tr>'; }).join('');
+    return '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">BRs desta aba (' + nf(x.n) + (x.cortado ? ', lista cortada' : '') + ')</div><input class="form-control" placeholder="Procurar BR" value="' + esc(S.brq || '') + '" oninput="GIA_INV.brq(this.value)" style="max-width:260px;margin:6px 0"> <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'' + f.map(function (b) { return b.split('|')[0]; }).join('\\n').slice(0, 400000) + '\')">Copiar BRs</button><div style="max-height:360px;overflow:auto"><table class="data-table"><thead><tr><th>BR</th><th>' + (cat === 'atrasados' ? 'Data de coleta' : cat === 'outrohub' ? 'Estação' : cat === 'naoRecebido' ? 'Status' : '') + '</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' + (f.length > 300 ? '<div style="font-size:12px;color:var(--text-muted)">Mostrando 300 de ' + nf(f.length) + '. Use a busca ou "Copiar BRs".</div>' : '') + '</div>';
   }
   function poolSub(id) {
     var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : (ym === nowYm() ? hoje : ym + '-01');
     var temAlgum = Object.keys(S.pool).some(function (k) { return S.pool[k]; }), p = S.pool[dia];
     if (!S.poolAt) return '<div style="padding:12px;color:var(--text-muted)">Carregando a pool do SPX…</div>';
-    if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Aguardando a extensão ler a pool do SPX (extensão 1.9.38).</div>' + poolDiag() + '<div style="font-size:13px;margin-bottom:6px"><b>Para ligar:</b> no PC do LM, abra no SPX <b>Roteirizar › Pedidos para roteirizar</b> e clique <b>Pesquisar</b> uma vez sem filtro. Depois, para cada filtro que quiser no G.ia, escolha um valor e clique Pesquisar: Tipo de Endereço (Office, Return to Seller…), Etiqueta de Sucesso, Tipo de Pedido, Status (LMHub_Received, os Onhold, os Return_), Nome da estação, LH ID (qualquer uma) e Data de coleta (qualquer período). A extensão aprende o formato e passa a repetir sozinha a cada 3 min.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>Roteirizar › Pedidos para roteirizar</b> (#/lmRouteCollectionPool), só a pesquisa com filtros, a cada 2 min. Grava em <b>giaFm/lmPool/&lt;dia&gt;</b>. Até chegar o primeiro dado, esta sub-aba mostra "—" (nunca zero).</div></div></div>';
+    if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Aguardando a 1ª leitura da pool pela extensão 1.9.40.</div>' + poolDiag() + '<div style="font-size:13px;line-height:1.7"><b>Não precisa ensinar nada.</b> A extensão 1.9.40 lê a pool inteira direto pela API do SPX (Roteirizar › Pedidos para roteirizar, só pesquisa) a cada 15 min, classifica cada BR e grava em <b>giaFm/lmPool</b> e <b>giaFm/lmPoolBR</b>. A 1ª leitura leva uns 6 min. Até lá esta sub-aba mostra "—" (nunca zero).</div></div></div>';
     var vals = dias.map(function (d) { var x = S.pool[d]; if (d > hoje || !x) return null; var v = c.f(x); return v == null ? null : v; });
     var v = p ? c.f(p) : null, tot = p ? p.total : null;
     var tabela = function (titulo, obj, filtro) { var it = Object.keys(obj || {}).filter(filtro || function () { return true; }).map(function (k) { return [k, obj[k]]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }); return it.length ? V().chart(titulo, hbars(it.slice(0, 12), COR[id === 'outrohub' ? 'outroHub' : id === 'retidos' ? 'retido' : id === 'reversa' ? 'sumido' : 'atraso'] || COR.atraso)) : ''; };
     var det = '';
-    if (id === 'retidos') det = tabela('On hold por status', p && p.status, function (k) { return /onhold/i.test(k); });
+    if (id === 'retidos') det = tabela('Por status (código do SPX)', p && p.status, function (k) { return k !== 'LMHub_Received'; });
     else if (id === 'outrohub') det = tabela('Por estação de destino', p && p.estacao, function (k) { return !/^LM Hub_MS_Campo Grande$/i.test(k); });
-    else if (id === 'reversa') det = tabela('Reversa por status', p && p.status, function (k) { return /^Return_/i.test(k); }) + tabela('Por tipo de endereço / pedido', Object.assign({}, { 'Return to Seller': (p && p.endereco || {})['Return to Seller'] || 0, 'RR Pickup': (p && p.tipo || {})['RR Pickup'] || 0 }));
-    else if (id === 'endereco') det = tabela('Etiqueta de sucesso de endereço', p && p.etiqueta);
+    else if (id === 'reversa') det = '<p style="font-size:12px;color:var(--text-muted)">' + esc(c.nota) + '</p>' + tabela('Tipo de endereço (todos)', p && p.endereco) + tabela('Fluxo do pedido', p && p.fluxo);
+    else if (id === 'endereco') det = tabela('Rótulo de sucesso de endereço (código)', p && p.etiqueta);
     else if (id === 'off') det = tabela('Tipo de endereço (todos)', p && p.endereco);
     else if (id === 'backlog' || id === 'atrasados') det = tabela('Por idade da coleta', p && p.idade) + tabela('Por status', p && p.status);
     var porLH = p && p.lh ? Object.keys(p.lh).map(function (k) { return [k, p.lh[k]]; }).sort(function (a, b) { return (b[1].t || 0) - (a[1].t || 0); }).slice(0, 20) : [];
@@ -122,7 +133,7 @@
       (p && p.falta && p.falta.length ? '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:rgba(245,158,11,.12);color:#fcd34d;font-size:12px">Filtros que a extensão ainda não aprendeu: <b>' + esc(p.falta.join(', ')) + '</b>. No SPX do PC do LM, abra a pool, escolha um valor desse filtro e clique Pesquisar uma vez.</div>' : '') +
       '<div class="fm-kpis">' + kpi(c.t, v == null ? '—' : nf(v), p ? 'pedidos na pool agora · ' + (tot ? (v / tot * 100).toFixed(1).replace('.', ',') + '% da pool' : '') : 'sem dados neste dia', COR.atraso) + kpi('Pool total', tot == null ? '—' : nf(tot), 'esperando roteirização (todos os dias)', '#64748b') + (p && p.recHoje != null ? kpi('Recebidos hoje na pool', nf(p.recHoje), 'LMHub_Received com chegada hoje', COR.bipe) : '') + '</div>' +
       '<div class="fm-gridc2">' + V().chart(c.t + ' por dia (última leitura do dia)', vals.some(function (x) { return x != null; }) ? barsDia(dias, vals, COR.atraso, 'pedidos') : '<p style="color:var(--text-muted);font-size:12px">Sem dados no mês.</p>') + det + '</div>' + tLH +
-      '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">A pool só tem pacotes que ainda não entraram em rota nem em TO de XPT. Um pacote pode aparecer em mais de uma sub-aba (ex.: Office e atrasado); nunca some sub-abas. Endereço "Low/Unknown" é suspeita, não confirmação de endereço errado. Sem nome, endereço ou CEP de cliente.</div>';
+      '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">A pool só tem pacotes que ainda não entraram em rota nem em TO de XPT. Um pacote pode aparecer em mais de uma sub-aba (ex.: Office e atrasado); nunca some sub-abas. Endereço "Low/Unknown" é suspeita, não confirmação de endereço errado. Sem nome, endereço ou CEP de cliente.</div>' + (c.br && p ? listaBR(dia, c.br) : '');
   }
 
   /* mês: melhor leitura de recebidos por dia (a mais recente entre PCs); dia ausente = null (sem dado, nunca 0) */
@@ -231,6 +242,7 @@
   global.GIA_INV = {
     sub: function (id) { S.sub = id; render(); },
     dia: function (v) { if (v) { S.dia = v; render(); } },
+    brq: function (v) { S.brq = v; clearTimeout(S.brqT); S.brqT = setTimeout(render, 300); },
     mes: function (v) { if (v) { S.ym = v; S.bound = ''; S.miss = {}; S.missAt = 0; S.pool = {}; S.poolAt = 0; bind(); render(); } },
     state: S, invViagens: invViagens, recMes: recMes, missMes: missMes, daysOf: daysOf
   };

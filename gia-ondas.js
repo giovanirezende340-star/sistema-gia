@@ -234,8 +234,20 @@
       '<div class="fm-kpi warn"><small>Fora do romaneio</small><b>' + (fora == null ? '—' : '≈ ' + nf(fora)) + '</b><span>recebido real − do romaneio</span></div>' +
       '<div class="fm-kpi"><small>▸ XPT (real)</small><b>' + nf(xr.v) + '</b><span>' + esc(xr.txt) + '</span></div>' +
       '<div class="fm-kpi"><small>▸ OFF / próxima onda / sem rota</small><b>' + (off == null ? '—' : '≈ ' + nf(off)) + '</b><span>comercial fechado, agendados, sem rota, missort</span></div></div>' +
+      poolKpis() +
       '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>Romaneio</th><th>Recebido real</th><th>Do romaneio</th><th>Fora do romaneio (XPT + OFF + outros)</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
       '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Conta: recebido real = do romaneio + XPT + OFF/próxima onda/sem rota. XPT vem das TOs de XPT (exato); o resto é a diferença (≈). ' + (outros != null ? 'Recebido sem onda (carretas sem romaneio, devoluções, FM/LM): ≈ ' + nf(outros) + '. ' : '') + 'XPT de ontem que saiu hoje (' + nf(x.ontem) + ') não entra nessa conta.</div></div>';
+  }
+  function poolKpis() {
+    var db = fbdb(), day = S.day; if (db && day && S.poolDay !== day) { S.poolDay = day; if (S.poolOff) { try { S.poolOff(); } catch (_) {} } var r = db.ref('giaFm/lmPool/' + day), f = function (sn) { var o = sn.val() || {}, b = null; Object.keys(o).forEach(function (k) { if (o[k] && (!b || Date.parse(o[k].at || 0) > Date.parse(b.at || 0))) b = o[k]; }); S.pool = b; }; r.on('value', f, function () {}); S.poolOff = function () { r.off('value', f); }; }
+    var p = S.pool;
+    if (!p) return '<div style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">XPT previsto e OFF na pool: aguardando a 1ª leitura da pool pela extensão 1.9.40 (a cada 15 min).</div>';
+    var xs = Object.keys(p.estacao || {}).filter(function (k) { return /^XPT/i.test(k); }).sort(function (a, b) { return p.estacao[b] - p.estacao[a]; }).map(function (k) { return esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(p.estacao[k]); }).join(' · ');
+    var hora = new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' });
+    return '<div class="fm-kpis" style="margin:0 0 8px">' +
+      '<div class="fm-kpi warn"><small>XPT previsto (ainda no hub, na pool)</small><b>' + nf(p.xpt || 0) + '</b><span>' + (xs || 'nenhum XPT na pool') + '</span></div>' +
+      '<div class="fm-kpi"><small>OFF na pool (endereço comercial)</small><b>' + nf(p.off != null ? p.off : (p.endereco || {}).Office || 0) + '</b><span>BRs na aba Inventário › OFF</span></div>' +
+      '<div class="fm-kpi"><small>Pool total</small><b>' + nf(p.total) + '</b><span>leitura das ' + hora + (p.completo === false ? ' (parcial)' : '') + '</span></div></div>';
   }
   function semRomaneio(M) {
     if (!M.sem.length) return '';
