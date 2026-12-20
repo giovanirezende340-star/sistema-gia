@@ -199,7 +199,7 @@
     var dif = temSai ? tot - (hoje + ontem) : null;
     var cards = Z.kpi('Saiu hoje (total SPX)', nf(saiu), temSai ? 'viagens de saída para XPT (' + sai.length + ') · campo ' + esc(chave) : 'viagens de saída ainda não lidas — usando as TOs' + (m.saiDiag ? ' (' + esc(m.saiDiag) + ')' : ''), temSai ? 'ok' : 'warn') +
       Z.kpi('▸ de ontem (PM)', nf(ontem), 'TOs criadas antes das 00:00 que saíram hoje', '') + Z.kpi('▸ de hoje', nf(hoje), 'TOs criadas desde as 00:00', 'ok') +
-      Z.kpi('Previsto das LHs de hoje', prev == null ? '—' : '≈ ' + nf(prev), 'estimado: pedidos da LH − romaneio (aprox.)', '') + Z.kpi('A separar', prev == null ? '—' : '≈ ' + nf(Math.max(0, prev - hoje)), 'previsto − XPT de hoje (o de ontem não entra)', prev != null && prev - hoje > 0 ? 'warn' : 'ok');
+      Z.kpi('Fora do romaneio (recebido)', prev == null ? '—' : '≈ ' + nf(prev), 'XPT + OFF (comercial fechado) + próxima onda + sem rota', '') + Z.kpi('OFF / próxima onda / sem rota', prev == null ? '—' : '≈ ' + nf(Math.max(0, prev - saiu)), 'fora do romaneio − XPT', '');
     return '<div class="fm-kpis">' + cards + '</div>' + (dif != null && Math.abs(dif) > 0 ? '<div style="font-size:12px;color:#fcd34d;margin:-4px 0 10px">Diferença entre a viagem de saída do SPX e as TOs: ' + nf(dif) + ' pacotes (TOs ainda vazias / de outro dia / paginação).</div>' : '');
   }
   function renderXpt() {
@@ -254,6 +254,7 @@
       merged().xpt.filter(function (t) { return t.c >= w[0] && t.c < w[1]; }).forEach(function (t) { rows.push([cidade(t), t.cod, t.to, t.q, t.stn || t.st, t.op, full(t.c), full(t.f)]); });
       csv('xpt-expedido-' + day + '.csv', rows);
     },
+    xptReal: function () { var m = merged(), day = opDayNow(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, hoje = 0, ontem = 0, n = 0; (m.xpt || []).forEach(function (t) { if (t.c >= ini) { hoje += t.q || 0; if (t.q > 0) n++; } else if (!(t.f > 0) || t.f >= ini) ontem += t.q || 0; }); var sai = (m.saidas || []).filter(function (x) { return x.st !== 100; }), tot = 0, comQ = 0; sai.forEach(function (x) { var q = saidaQ(x); if (q) { tot += q.n; comQ++; } }); return { tos: hoje, ontem: ontem, nTos: n, saidas: sai.length && comQ ? tot : null }; },
     state: S, merged: merged, carreta: carreta, onda: onda, opdia: opdia, resumo: resumo, health: health, win: win, opDayNow: opDayNow
   };
   global.GIA_DESC = API;

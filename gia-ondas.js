@@ -171,14 +171,15 @@
       '<div class="fm-kpi"><small>Falta receber</small><b>' + (semLeitura ? '—' : nf(o.falta)) + '</b><span>' + nf(o.tosFalta) + ' TOs de ' + nf(o.tosEsp) + '</span></div></div>' +
       '<div style="font-size:12px">Recebimento × SPX: <b>' + pctT(o.pctSPX) + '</b></div>' + bar(o.pctSPX, cor) +
       '<div style="font-size:11px;color:var(--text-muted)">vs romaneio (' + nf(o.romaneio) + '): ' + pctT(o.pctRom) + '</div>' + bar(o.pctRom, 'rgba(148,163,184,.6)') +
-      '<div style="font-size:12px;line-height:1.7;margin-top:4px">Excedente além do romaneio: <b style="color:#fcd34d">' + (o.exc == null ? '—' : (o.excParcial ? '≈ ' : '') + nf(o.exc)) + '</b> <small style="color:var(--text-muted)">veio na LH e não está no romaneio (XPT / sem rota / outros)</small><br>' +
-      'XPT previsto <b>≈ ' + (o.exc == null ? '—' : nf(o.exc)) + '</b> (estimado, aprox.' + (o.excParcial ? ', parcial: falta total de alguma LH' : '') + ')<br>' +
+      '<div style="font-size:12px;line-height:1.7;margin-top:4px">Fora do romaneio: <b style="color:#fcd34d">' + (o.exc == null ? '—' : (o.excParcial ? '≈ ' : '') + nf(o.exc)) + '</b> <small style="color:var(--text-muted)">veio na LH e não está no romaneio (XPT / sem rota / outros)</small><br>' +
+      '<small style="color:var(--text-muted)">Fora do romaneio = XPT + OFF (comercial fechado) + próxima onda + sem rota</small><br>' +
       'Ritmo (15 min): <b>' + (o.ritmo ? nf(o.ritmo) + ' pac/h' : '—') + '</b>' + (o.prev ? ' · término previsto <b>' + hm(o.prev) + '</b> (~' + dur(o.prev - M.agora) + ')' : '') + '</div>' +
       '<details style="margin-top:8px"' + (S.ui.open[o.id] ? ' open' : '') + ' ontoggle="GIA_ONDAS.tog(\'' + esc(o.id) + '\',this.open)"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">' + o.lhs.length + ' LHs da onda</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>LH · origem</th><th>Status</th><th>Recebidos/total</th><th>Falta</th><th>Romaneio</th></tr></thead><tbody>' + (linhas || '<tr><td colspan="5">Este romaneio não tem LH identificada.</td></tr>') + '</tbody></table></div></details>' +
       (canManual() && !o.inicio && !o.concluida ? '<div style="margin-top:8px"><button class="btn btn-secondary btn-sm" onclick="GIA_ONDAS.iniciar(\'' + esc(o.id) + '\')">Iniciar onda (manual)</button></div>' : '') + '</div>';
   }
   /* XPT de hoje (TOs criadas desde 00:00 de Campo Grande) — compara só com o excedente das LHs de hoje */
   function xptHoje() { var day = D().opDayNow(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else o += k.q || 0; }); return { hoje: h, ontem: o, ini: ini, tos: n, tosFechadas: fech }; }
+  function xptReal() { var r = D() && D().xptReal ? D().xptReal() : null, x = xptHoje(); if (!r) return { v: x.hoje, txt: x.tos + ' TOs de hoje' }; var v = r.saidas != null ? Math.max(r.saidas, r.tos) : r.tos; return { v: v, txt: r.nTos + ' TOs criadas hoje (' + nf(r.tos) + ' pac.)' + (r.saidas != null ? ' · viagens de saída SPX ' + nf(r.saidas) : '') }; }
   function xptLinha(M) { if (M.excTotal == null) return ''; var h = xptHoje().hoje; return '<br>XPT de hoje separado ' + nf(h) + ' · a separar ≈ ' + nf(Math.max(0, M.excTotal - h)); }
   function xptSeparado(M) { var x = D().merged().xpt || []; return x.reduce(function (t, k) { return t + (k.q || 0); }, 0); }
 
@@ -206,7 +207,7 @@
       '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
       '<div class="fm-kpis"><div class="fm-kpi warn"><small>Pátio total a receber</small><b>' + (M.comLeitura || M.semPed ? nf(patioTot) : '—') + '</b><span>romaneio ' + nf(M.patioRom) + ' + sem romaneio ' + nf(M.semPed) + ' parados · ' + nf(M.emDesc) + ' em descarga</span></div>' +
       '<div class="fm-kpi"><small>Pedidos nas LHs (SPX)</small><b>' + (M.pedTotal == null ? '—' : nf(M.pedTotal)) + '</b><span>previsto romaneio ' + nf(M.romTotal) + '</span></div>' +
-      '<div class="fm-kpi warn"><small>XPT previsto do dia (≈ excedente)</small><b>' + (M.excTotal == null ? '—' : '≈ ' + nf(M.excTotal)) + '</b><span>' + M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return esc(o.id) + ' ≈ ' + (o.exc == null ? '—' : nf(o.exc)) + (o.excParcial && o.exc != null ? ' (parcial)' : ''); }).join(' · ') + xptLinha(M) + '</span></div>' +
+      '<div class="fm-kpi warn"><small>XPT do dia (real, das TOs)</small><b>' + nf(xptReal().v) + '</b><span>' + esc(xptReal().txt) + '</span></div>' +
       '<div class="fm-kpi ok"><small>Recebido hoje × previsto</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>de ' + nf(M.romTotal) + ' previstos (' + (M.rt != null && M.romTotal ? pctT(M.rt / M.romTotal * 100) : '—') + ') · ' + M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return esc(o.id) + ' ' + (o.rec == null ? '—' : (o.est ? '≈' : '') + pctT(o.pctRom)) + ' ' + (o.concluida ? 'concluída' : o.status === 'Em produção' ? 'em produção' : 'aguardando'); }).join(' · ') + '</span></div>' +
       '<div class="fm-kpi ok" style="display:none"><small>Recebido no dia (tarefas RT)</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>' + (M.rt == null ? 'RT não lido' : (M.comLeitura ? 'ondas ' + nf(M.somaOndas) + ' + sem onda ' + nf(Math.max(0, M.rt - M.somaOndas)) + (M.somaOndas > M.rt ? ' · ondas passam o RT em ' + nf(M.somaOndas - M.rt) : '') : 'LHs ainda sem total de pedidos')) + '</span></div></div>' +
       conciliacao(M) +
@@ -218,20 +219,21 @@
   /* conciliação: recebido real (SPX/RT) = do romaneio + fora do romaneio (XPT previsto + outros). XPT feito = pacotes em TOs de XPT criadas hoje. */
   function conciliacao(M) {
     var ld = M.ondas.filter(function (o) { return o.loaded; }); if (!ld.length) return '';
-    var x = xptHoje(), xp = M.excTotal, pct = xp > 0 ? Math.min(100, x.hoje / xp * 100) : null;
+    var xr = xptReal();
     var linhas = ld.map(function (o) {
       return '<tr><td><b>' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + '</small></td><td>' + nf(o.romaneio) + '</td><td><b>' + (o.rec == null ? '—' : (o.est || o.viaRT ? '≈ ' : '') + nf(o.rec)) + '</b></td><td>' + (o.recRom == null ? '—' : nf(o.recRom)) + ' <small>(' + pctT(o.pctRom == null ? null : Math.min(100, o.pctRom)) + ')</small></td><td style="color:#fcd34d">' + (o.exc == null ? '—' : '≈ ' + nf(o.exc)) + '</td></tr>';
     }).join('');
     var somaRec = ld.reduce(function (t, o) { return t + (o.rec || 0); }, 0), somaRom = ld.reduce(function (t, o) { return t + (o.recRom || 0); }, 0);
-    var outros = M.rt != null ? Math.max(0, M.rt - somaRec) : null;
+    var outros = M.rt != null ? Math.max(0, M.rt - somaRec) : null, fora = M.rt != null ? Math.max(0, M.rt - somaRom) : null, off = fora != null ? Math.max(0, fora - xr.v) : null;
     return '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Recebido real × romaneio × XPT</span>' + chip('≈ = estimado', 'wait') + '</div>' +
       '<div class="fm-kpis" style="margin:6px 0">' +
       '<div class="fm-kpi ok"><small>Recebido real (SPX)</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>tudo que foi bipado hoje (tarefas RT)</span></div>' +
       '<div class="fm-kpi"><small>Do romaneio</small><b>' + nf(somaRom) + '</b><span>de ' + nf(M.romTotal) + ' previstos (' + pctT(M.romTotal ? somaRom / M.romTotal * 100 : null) + ')</span></div>' +
-      '<div class="fm-kpi warn"><small>XPT previsto (fora do romaneio)</small><b>' + (xp == null ? '—' : '≈ ' + nf(xp)) + '</b><span>excedente das LHs</span></div>' +
-      '<div class="fm-kpi"><small>XPT feito em TO (hoje)</small><b>' + nf(x.hoje) + '</b><span>' + nf(x.tos) + ' TOs · ' + (pct == null ? '—' : pctT(pct) + ' do previsto') + ' · falta ≈ ' + (xp == null ? '—' : nf(Math.max(0, xp - x.hoje))) + '</span></div></div>' +
-      '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>Romaneio</th><th>Recebido real</th><th>Do romaneio</th><th>Fora do romaneio (≈ XPT)</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
-      '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Conta: recebido real = do romaneio + fora do romaneio (XPT e outros). ' + (outros != null ? 'Recebido sem onda (carretas sem romaneio, devoluções, FM/LM): ≈ ' + nf(outros) + '. ' : '') + 'XPT de ontem que saiu hoje (' + nf(x.ontem) + ') não entra nessa conta.</div></div>';
+      '<div class="fm-kpi warn"><small>Fora do romaneio</small><b>' + (fora == null ? '—' : '≈ ' + nf(fora)) + '</b><span>recebido real − do romaneio</span></div>' +
+      '<div class="fm-kpi"><small>▸ XPT (real)</small><b>' + nf(xr.v) + '</b><span>' + esc(xr.txt) + '</span></div>' +
+      '<div class="fm-kpi"><small>▸ OFF / próxima onda / sem rota</small><b>' + (off == null ? '—' : '≈ ' + nf(off)) + '</b><span>comercial fechado, agendados, sem rota, missort</span></div></div>' +
+      '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>Romaneio</th><th>Recebido real</th><th>Do romaneio</th><th>Fora do romaneio (XPT + OFF + outros)</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
+      '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Conta: recebido real = do romaneio + XPT + OFF/próxima onda/sem rota. XPT vem das TOs de XPT (exato); o resto é a diferença (≈). ' + (outros != null ? 'Recebido sem onda (carretas sem romaneio, devoluções, FM/LM): ≈ ' + nf(outros) + '. ' : '') + 'XPT de ontem que saiu hoje (' + nf(x.ontem) + ') não entra nessa conta.</div></div>';
   }
   function semRomaneio(M) {
     if (!M.sem.length) return '';
@@ -285,6 +287,6 @@
   setInterval(function () { try { inject(); var v = $('view-dashboard'); if (v && v.classList.contains('active') && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = model(); return M && M.excTotal != null ? M.excTotal : null; } };
+  global.GIA_ONDAS = { recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
