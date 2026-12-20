@@ -67,9 +67,14 @@
     var c = String(v.cpt || '').toUpperCase();
     if (c === 'AM') return 'AM';
     if (c.indexOf('PM') === 0) return c === 'PM2' ? 'PM2' : 'PM';
+    var o = String(v.orig || '');
+    if (/^XPT/i.test(o)) return 'XPT (devolução)';
+    if (/^FM\b/i.test(o) || /LH INTERNO/i.test(v.mot || '')) return 'FM → LM (interno)';
     return 'Avulsa';
   }
-  var ORD = ['AM1', 'AM2', 'AM', 'PM', 'PM2', 'Avulsa'];
+  var ORD = ['AM1', 'AM2', 'AM', 'PM', 'PM2', 'FM → LM (interno)', 'XPT (devolução)', 'Avulsa'];
+  /* dia operacional = data no começo do nome da viagem (ex.: 20261220F0_… = dia 20; a AM1 chega na noite anterior) */
+  function opdia(v) { var m = /^(\d{4})(\d{2})(\d{2})/.exec(v.nome || ''); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
   function carreta(v, agora) {
     var cands = [v.fila, v.d0].filter(function (t) { return t > 0; });
     var inicio = cands.length ? Math.min.apply(null, cands) : 0, fim = v.d1 > 0 ? v.d1 : 0;
@@ -79,7 +84,7 @@
     var op = /^\[ops?\s*\d+\]/i.test(v.op || '') ? v.op : (v.op === 'sistema' || !v.op ? 'sistema' : v.op);
     return { v: v, lh: v.n, onda: onda(v), inicio: inicio, fim: fim, dec: dec, ritmo: Math.round(ritmo), prev: prev, ref: ref, op: op,
       espera: inicio && v.ata ? inicio - v.ata : (!inicio && v.ata ? agora - v.ata : 0),
-      sit: fim ? 'Finalizada' : inicio ? 'Descarregando' : v.ata ? 'No pátio' : 'Na estrada' };
+      sit: fim ? 'Finalizada' : (inicio || v.desc > 0) ? 'Descarregando' : v.ata ? 'No pátio' : 'Na estrada', dia: opdia(v) };
   }
   function resumo(cs) {
     var ini = cs.map(function (c) { return c.inicio; }).filter(Boolean), todas = cs.length && cs.every(function (c) { return c.fim; });
@@ -93,8 +98,9 @@
     var root = $('desc-root'); if (!root) return;
     var day = S.day || opDayNow(), w = win(day), agora = Math.floor(Date.now() / 1000), h = health(), m = merged();
     var all = m.trips.map(function (t) { return carreta(t, agora); });
-    var hoje = all.filter(function (c) { return c.ref >= w[0] && c.ref < w[1]; });
-    var outroDia = all.filter(function (c) { return c.ref > 0 && c.ref < w[0] && !c.fim; });
+    var isHoje = function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); };
+    var hoje = all.filter(isHoje);
+    var outroDia = all.filter(function (c) { return !isHoje(c) && !c.fim && (c.dia ? c.dia < day : c.ref < w[0]); });
     var fins = hoje.filter(function (c) { return c.fim && c.dec > 0; }), media = fins.length ? fins.reduce(function (a, c) { return a + c.dec; }, 0) / fins.length : 0;
     var ondas = {}; hoje.forEach(function (c) { (ondas[c.onda] = ondas[c.onda] || []).push(c); });
     var nomes = Object.keys(ondas).sort(function (a, b) { return ORD.indexOf(a) - ORD.indexOf(b); });
@@ -181,7 +187,7 @@
     toggleCity: function (k) { S.openCity[k] = !S.openCity[k]; renderXpt(); },
     csvDesc: function () {
       var day = S.day || opDayNow(), w = win(day), ag = Math.floor(Date.now() / 1000), rows = [['LH', 'Onda', 'Origem', 'Placa', 'Veículo', 'Motorista', 'Registrado por', 'Chegada prevista', 'Chegada real', 'Fila', 'Doca', 'Lacre aberto', 'Fim da descarga', 'TOs descarregados', 'TOs esperados', 'Com problema', 'Pedidos', 'Volume', 'Situação', 'Tempo de descarga', 'Espera no pátio']];
-      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { return c.ref >= w[0] && c.ref < w[1]; }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, v.placa, v.veic, v.mot, c.op, full(v.sta), full(v.ata), full(v.fila), v.doca, full(v.d0), full(v.d1), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.dec), dur(c.espera)]); });
+      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, v.placa, v.veic, v.mot, c.op, full(v.sta), full(v.ata), full(v.fila), v.doca, full(v.d0), full(v.d1), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.dec), dur(c.espera)]); });
       csv('descarregamento-' + day + '.csv', rows);
     },
     csvXpt: function () {
@@ -189,7 +195,7 @@
       merged().xpt.filter(function (t) { return t.c >= w[0] && t.c < w[1]; }).forEach(function (t) { rows.push([cidade(t), t.cod, t.to, t.q, t.stn || t.st, t.op, full(t.c), full(t.f)]); });
       csv('xpt-expedido-' + day + '.csv', rows);
     },
-    state: S, merged: merged, carreta: carreta, onda: onda, resumo: resumo, health: health, win: win, opDayNow: opDayNow
+    state: S, merged: merged, carreta: carreta, onda: onda, opdia: opdia, resumo: resumo, health: health, win: win, opDayNow: opDayNow
   };
   global.GIA_DESC = API;
 
