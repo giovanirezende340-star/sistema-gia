@@ -74,6 +74,9 @@
   function loadPool(ym) {
     var d = fbdb(); if (!d || S.poolBusy || Date.now() - S.poolAt < 120000) return; S.poolBusy = true;
     var hoje = cgDate(Date.now()), dias = daysOf(ym).filter(function (x) { return x <= hoje; }), out = {}, n = 0;
+    var newest = function (o) { var b = null; Object.keys(o || {}).forEach(function (pc) { var v = o[pc]; if (v && (!b || Date.parse(v.at || 0) > Date.parse(b.at || 0))) b = v; }); return b; };
+    d.ref('giaFm/lmPoolEstado/' + hoje).once('value').then(function (sn) { S.poolEst = newest(sn.val()); }).catch(function () {});
+    d.ref('giaFm/lmApiEstado/' + hoje).once('value').then(function (sn) { S.apiEst = newest(sn.val()); render(); }).catch(function () {});
     dias.forEach(function (dia) { d.ref('giaFm/lmPool/' + dia).once('value').then(function (sn) { var devs = sn.val() || null, best = null; if (devs) Object.keys(devs).forEach(function (pc) { var v = devs[pc]; if (v && (!best || Date.parse(v.at || 0) > Date.parse(best.at || 0))) best = v; }); out[dia] = best; }).catch(function () { out[dia] = null; }).then(function () { if (++n === dias.length) { S.pool = out; S.poolAt = Date.now(); S.poolBusy = false; render(); } }); });
   }
   var somaK = function (o, re) { var t = 0; Object.keys(o || {}).forEach(function (k) { if (re.test(k)) t += Number(o[k]) || 0; }); return t; };
@@ -86,11 +89,20 @@
     endereco: { t: 'Endereço suspeito (etiqueta Low / Unknown)', f: function (p) { return ((p.etiqueta || {}).Low || 0) + ((p.etiqueta || {}).Unknown || 0); } },
     off: { t: 'OFF — endereço comercial (Office)', f: function (p) { return (p.endereco || {}).Office || 0; } }
   };
+  function poolDiag() {
+    var hm = function (iso) { var t = Date.parse(iso || 0); if (!t) return '—'; var m = Math.round((Date.now() - t) / 60000); return new Date(t).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) + ' (há ' + m + ' min)'; };
+    var a = S.apiEst, e = S.poolEst, l = [], vn = function (x) { return String(x || '0').split('.').reduce(function (t, n) { return t * 1000 + (Number(n) || 0); }, 0); }, NOVA = vn('1.9.38');
+    if (!a) l.push('<b style="color:#f87171">Extensão LM sem enviar dados hoje</b> — confira se o PC do LM está ligado com o SPX aberto.');
+    else { var ver = String(a.ver || '?'); l.push('Extensão no PC do LM: <b>versão ' + esc(ver) + '</b> · última leitura ' + hm(a.at)); if (vn(ver) < NOVA) l.push('<b style="color:#f87171">Essa versão não lê a pool.</b> Instale a 1.9.38 (remova a antiga em chrome://extensions e carregue a pasta nova).'); }
+    if (e) l.push('Pool: ' + (e.ok ? 'lendo ✓' : '<b style="color:#fbbf24">' + esc(e.msg || 'erro') + '</b>') + ' · ' + hm(e.at));
+    else if (a && vn(a.ver) >= NOVA) l.push('<b style="color:#fbbf24">Pool ainda sem estado</b> — recarregue a aba do SPX (F5) depois de instalar.');
+    return '<div style="font-size:13px;margin-bottom:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.05);line-height:1.6">' + l.join('<br>') + '</div>';
+  }
   function poolSub(id) {
     var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : (ym === nowYm() ? hoje : ym + '-01');
     var temAlgum = Object.keys(S.pool).some(function (k) { return S.pool[k]; }), p = S.pool[dia];
     if (!S.poolAt) return '<div style="padding:12px;color:var(--text-muted)">Carregando a pool do SPX…</div>';
-    if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Aguardando a extensão ler a pool do SPX (extensão 1.9.38).</div><div style="font-size:13px;margin-bottom:6px"><b>Para ligar:</b> no PC do LM, abra no SPX <b>Roteirizar › Pedidos para roteirizar</b> e clique <b>Pesquisar</b> uma vez sem filtro. Depois, para cada filtro que quiser no G.ia, escolha um valor e clique Pesquisar: Tipo de Endereço (Office, Return to Seller…), Etiqueta de Sucesso, Tipo de Pedido, Status (LMHub_Received, os Onhold, os Return_), Nome da estação, LH ID (qualquer uma) e Data de coleta (qualquer período). A extensão aprende o formato e passa a repetir sozinha a cada 3 min.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>Roteirizar › Pedidos para roteirizar</b> (#/lmRouteCollectionPool), só a pesquisa com filtros, a cada 2 min. Grava em <b>giaFm/lmPool/&lt;dia&gt;</b>. Até chegar o primeiro dado, esta sub-aba mostra "—" (nunca zero).</div></div></div>';
+    if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Aguardando a extensão ler a pool do SPX (extensão 1.9.38).</div>' + poolDiag() + '<div style="font-size:13px;margin-bottom:6px"><b>Para ligar:</b> no PC do LM, abra no SPX <b>Roteirizar › Pedidos para roteirizar</b> e clique <b>Pesquisar</b> uma vez sem filtro. Depois, para cada filtro que quiser no G.ia, escolha um valor e clique Pesquisar: Tipo de Endereço (Office, Return to Seller…), Etiqueta de Sucesso, Tipo de Pedido, Status (LMHub_Received, os Onhold, os Return_), Nome da estação, LH ID (qualquer uma) e Data de coleta (qualquer período). A extensão aprende o formato e passa a repetir sozinha a cada 3 min.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>Roteirizar › Pedidos para roteirizar</b> (#/lmRouteCollectionPool), só a pesquisa com filtros, a cada 2 min. Grava em <b>giaFm/lmPool/&lt;dia&gt;</b>. Até chegar o primeiro dado, esta sub-aba mostra "—" (nunca zero).</div></div></div>';
     var vals = dias.map(function (d) { var x = S.pool[d]; if (d > hoje || !x) return null; var v = c.f(x); return v == null ? null : v; });
     var v = p ? c.f(p) : null, tot = p ? p.total : null;
     var tabela = function (titulo, obj, filtro) { var it = Object.keys(obj || {}).filter(filtro || function () { return true; }).map(function (k) { return [k, obj[k]]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }); return it.length ? V().chart(titulo, hbars(it.slice(0, 12), COR[id === 'outrohub' ? 'outroHub' : id === 'retidos' ? 'retido' : id === 'reversa' ? 'sumido' : 'atraso'] || COR.atraso)) : ''; };
