@@ -95,6 +95,9 @@
     if (!a) l.push('<b style="color:#f87171">Extensão LM sem enviar dados hoje</b> — confira se o PC do LM está ligado com o SPX aberto.');
     else { var ver = String(a.ver || '?'); l.push('Extensão no PC do LM: <b>versão ' + esc(ver) + '</b> · última leitura ' + hm(a.at)); if (vn(ver) < NOVA) l.push('<b style="color:#f87171">Essa versão não lê a pool.</b> Instale a 1.9.38 (remova a antiga em chrome://extensions e carregue a pasta nova).'); }
     if (e) l.push('Pool: ' + (e.ok ? 'lendo ✓' : '<b style="color:#fbbf24">' + esc(e.msg || 'erro') + '</b>') + ' · ' + hm(e.at));
+    if (e && e.aprendido) l.push('Filtros aprendidos: ' + esc([].concat(e.aprendido).join(' · ') || 'nenhum ainda'));
+    if (e && e.errMsg && e.errMsg.length) l.push('Erros: ' + esc([].concat(e.errMsg).join(' · ')));
+    if (e && /sem resposta|lenta|sessão/i.test(e.msg || '') && vn(a && a.ver) < vn('1.9.39')) l.push('<b>Instale a 1.9.39</b>: a pool inteira demora 20–30 s no SPX e a 1.9.38 desistia antes (aparecia "SPX sem sessão").');
     else if (a && vn(a.ver) >= NOVA) l.push('<b style="color:#fbbf24">Pool ainda sem estado</b> — recarregue a aba do SPX (F5) depois de instalar.');
     return '<div style="font-size:13px;margin-bottom:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.05);line-height:1.6">' + l.join('<br>') + '</div>';
   }
