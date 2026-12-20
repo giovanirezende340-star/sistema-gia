@@ -58,88 +58,99 @@
   }
 
   /* ---------- carreta ---------- */
+  /* onda: só pelo fim do Nome da viagem (_HUB_AM01 → AM1, _HUB_AM02 → AM2, _HUB_PM101 → PM1, _PM2 → PM2); sem isso, "Ad-hoc / XPT / LH interno" */
+  var OUTRAS = 'Ad-hoc / XPT / LH interno';
   function onda(v) {
     var n = v.nome || '';
     if (/_HUB_AM0?1\b|_AM01/i.test(n)) return 'AM1';
     if (/_HUB_AM0?2\b|_AM02/i.test(n)) return 'AM2';
     if (/PM2/i.test(n)) return 'PM2';
-    if (/PM1|PM101/i.test(n)) return 'PM';
-    var c = String(v.cpt || '').toUpperCase();
-    if (c === 'AM') return 'AM';
-    if (c.indexOf('PM') === 0) return c === 'PM2' ? 'PM2' : 'PM';
-    var o = String(v.orig || '');
-    if (/^XPT/i.test(o)) return 'XPT (devolução)';
-    if (/^FM\b/i.test(o) || /LH INTERNO/i.test(v.mot || '')) return 'FM → LM (interno)';
-    return 'Avulsa';
+    if (/PM101|_PM1\b|_HUB_PM1/i.test(n)) return 'PM1';
+    return OUTRAS;
   }
-  var ORD = ['AM1', 'AM2', 'AM', 'PM', 'PM2', 'FM → LM (interno)', 'XPT (devolução)', 'Avulsa'];
-  /* dia operacional = data no começo do nome da viagem (ex.: 20261220F0_… = dia 20; a AM1 chega na noite anterior) */
+  var ORD = ['AM1', 'AM2', 'PM1', 'PM2', OUTRAS];
+  /* dia operacional da carreta = data no começo do nome da viagem (20261220F0_… = dia 20; a AM1 chega na noite anterior) */
   function opdia(v) { var m = /^(\d{4})(\d{2})(\d{2})/.exec(v.nome || ''); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
   function carreta(v, agora) {
-    var cands = [v.fila, v.d0].filter(function (t) { return t > 0; });
-    var inicio = cands.length ? Math.min.apply(null, cands) : 0, fim = v.d1 > 0 ? v.d1 : 0;
-    var dec = inicio ? (fim || agora) - inicio : 0, ritmo = inicio && v.desc && dec > 0 ? v.desc / (dec / 3600) : 0;
-    var prev = !fim && ritmo && v.esp > v.desc ? agora + ((v.esp - v.desc) / ritmo) * 3600 : 0;
-    var ref = v.ata || v.sta || v.eta || inicio || 0;
-    var op = /^\[ops?\s*\d+\]/i.test(v.op || '') ? v.op : (v.op === 'sistema' || !v.op ? 'sistema' : v.op);
-    return { v: v, lh: v.n, onda: onda(v), inicio: inicio, fim: fim, dec: dec, ritmo: Math.round(ritmo), prev: prev, ref: ref, op: op,
-      espera: inicio && v.ata ? inicio - v.ata : (!inicio && v.ata ? agora - v.ata : 0),
-      sit: fim ? 'Finalizada' : (inicio || v.desc > 0) ? 'Descarregando' : v.ata ? 'No pátio' : 'Na estrada', dia: opdia(v) };
+    var fim = v.d1 > 0 ? v.d1 : 0, lacre = v.d0 > 0 ? v.d0 : 0, cheg = v.ata > 0 ? v.ata : 0;
+    var sit = fim ? 'Finalizada' : (lacre || v.st === 60) ? 'Descarregando' : (cheg || v.st === 50) ? 'Aguardando' : (v.st >= 40 || v.o_atd > 0) ? 'Na estrada' : 'Carregando no SoC';
+    var dec = lacre ? (fim || agora) - lacre : 0;                                   // tempo de descarga (ao vivo enquanto não termina)
+    var ritmo = 0, pg = v.pg || [];                                                   // TOs/h: últimos ~15 min; poucas leituras → TOs ÷ tempo
+    if (sit === 'Descarregando') { var ult = pg[pg.length - 1], base = null; for (var i = 0; i < pg.length; i++) { if (ult && ult[0] - pg[i][0] <= 900) { base = pg[i]; break; } } if (base && ult && ult[0] - base[0] >= 300 && ult[1] > base[1]) ritmo = (ult[1] - base[1]) / ((ult[0] - base[0]) / 3600); else if (dec > 0 && v.desc > 0) ritmo = v.desc / (dec / 3600); }
+    var falta = Math.max(0, (v.esp || 0) - (v.desc || 0)), prev = sit === 'Descarregando' && ritmo > 0 && falta > 0 ? agora + (falta / ritmo) * 3600 : 0;
+    if (sit === 'Finalizada' && dec > 0 && v.desc > 0) ritmo = v.desc / (dec / 3600);
+    return { v: v, lh: v.n, onda: onda(v), dia: opdia(v), sit: sit, lacre: lacre, fim: fim, cheg: cheg, dec: dec, ritmo: Math.round(ritmo), prev: prev, falta: falta,
+      ateLacre: lacre && cheg ? lacre - cheg : 0, total: fim && cheg ? fim - cheg : 0, espera: cheg && !lacre ? agora - cheg : 0, inicio: lacre, ref: cheg || v.sta || v.eta || 0 };
   }
   function resumo(cs) {
-    var ini = cs.map(function (c) { return c.inicio; }).filter(Boolean), todas = cs.length && cs.every(function (c) { return c.fim; });
+    var ini = cs.map(function (c) { return c.lacre; }).filter(Boolean), todas = cs.length && cs.every(function (c) { return c.fim; });
     var i = ini.length ? Math.min.apply(null, ini) : 0, f = todas ? Math.max.apply(null, cs.map(function (c) { return c.fim; })) : 0;
-    var n = function (s) { return cs.filter(function (c) { return c.sit === s; }).length; }, sum = function (k) { return cs.reduce(function (a, c) { return a + (c.v[k] || 0); }, 0); };
-    return { n: cs.length, inicio: i, fim: f, total: i && f ? f - i : 0, andamento: !todas, esp: sum('esp'), desc: sum('desc'), ped: sum('ped'), prob: sum('prob'), estrada: n('Na estrada'), patio: n('No pátio'), descarregando: n('Descarregando'), fin: n('Finalizada') };
+    var n = function (st) { return cs.filter(function (c) { return c.sit === st; }).length; }, sum = function (k) { return cs.reduce(function (a, c) { return a + (c.v[k] || 0); }, 0); };
+    return { n: cs.length, inicio: i, fim: f, total: i && f ? f - i : 0, andamento: !todas, esp: sum('esp'), desc: sum('desc'), ped: sum('ped'), prob: sum('prob'), estrada: n('Na estrada'), soc: n('Carregando no SoC'), patio: n('Aguardando'), descarregando: n('Descarregando'), fin: n('Finalizada') };
   }
+  var clock = function (sec) { sec = Math.max(0, sec | 0); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  var live = function (t0) { return '<b class="gia-live" data-t0="' + t0 + '">' + clock(Math.floor(Date.now() / 1000) - t0) + '</b>'; };
+  var tabela = function (cols, rows, vazio) { return rows.length ? '<div style="overflow:auto"><table><thead><tr>' + cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' : '<div style="padding:10px;color:var(--text-muted)">' + vazio + '</div>'; };
+  var tag = function (c) { return c.dia && c.dia < (S.day || opDayNow()) ? ' <span style="font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(148,163,184,.2)">herdada de ' + c.dia.slice(8) + '/' + c.dia.slice(5, 7) + '</span>' : ''; };
+  var cab = function (c) { return '<b>' + esc(c.lh) + '</b>' + tag(c) + '<br><small>' + esc(c.onda) + ' · ' + esc(c.v.orig || '—') + '</small>'; };
+  var vol = function (v) { return esc(v.vol || '—'); };
 
   /* ---------- Descarregamento ---------- */
   function renderDescarga() {
     var root = $('desc-root'); if (!root) return;
     var day = S.day || opDayNow(), w = win(day), agora = Math.floor(Date.now() / 1000), h = health(), m = merged();
     var all = m.trips.map(function (t) { return carreta(t, agora); });
-    var isHoje = function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); };
-    var hoje = all.filter(isHoje);
-    var outroDia = all.filter(function (c) { return !isHoje(c) && !c.fim && (c.dia ? c.dia < day : c.ref < w[0]); });
-    var fins = hoje.filter(function (c) { return c.fim && c.dec > 0; }), media = fins.length ? fins.reduce(function (a, c) { return a + c.dec; }, 0) / fins.length : 0;
-    var ondas = {}; hoje.forEach(function (c) { (ondas[c.onda] = ondas[c.onda] || []).push(c); });
-    var nomes = Object.keys(ondas).sort(function (a, b) { return ORD.indexOf(a) - ORD.indexOf(b); });
-    var tot = resumo(hoje);
-    var chip = function (n, l, col) { return '<span style="display:inline-flex;gap:6px;align-items:baseline;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.07);margin:0 6px 6px 0"><strong style="font-size:18px;color:' + col + '">' + n + '</strong><small>' + l + '</small></span>'; };
-    var card = function (nome, r) {
-      return '<div class="panel-box" style="flex:1;min-width:300px"><div class="panel-title"><span>' + esc(nome) + '</span><span style="font-size:12px;color:var(--text-muted)">' + (r.andamento ? 'em andamento' : 'concluída') + '</span></div>' +
-        chip(r.n, r.n === 1 ? 'carreta' : 'carretas', '#e2e8f0') + chip(r.estrada, 'na estrada', '#94a3b8') + chip(r.patio, 'no pátio', '#f59e0b') + chip(r.descarregando, 'descarregando', '#38bdf8') + chip(r.fin, 'finalizadas', '#22c55e') +
-        '<div style="font-size:13px;line-height:1.7">TOs: <b>' + r.desc + '</b> descarregados de <b>' + r.esp + '</b> esperados' + (r.prob ? ' · <span style="color:#fca5a5">' + r.prob + ' com problema</span>' : '') + (r.ped ? ' · pedidos ' + r.ped : '') + '<br>Início: <b>' + dm(r.inicio) + '</b> (1º lacre/docagem) · Fim: <b>' + (r.fim ? dm(r.fim) : 'em andamento') + '</b> · Tempo total: <b>' + (r.total ? dur(r.total) : '—') + '</b></div></div>';
-    };
-    var linha = function (c) {
-      var v = c.v, cor = 'transparent';
-      if (c.sit === 'Descarregando') cor = media && c.dec > media * 1.15 ? '#f59e0b' : '#22c55e';
-      else if (c.sit === 'Finalizada') cor = media && c.dec > media * 1.15 ? '#f59e0b' : '#22c55e';
-      else if (c.sit === 'No pátio') cor = c.espera > 3600 ? '#ef4444' : '#f59e0b';
-      var cron = c.sit === 'Finalizada' ? 'total ' + dur(c.dec) : c.sit === 'Descarregando' ? '<b>' + dur(c.dec) + '</b> ao vivo' : c.sit === 'No pátio' ? 'parada ' + dur(c.espera) : '—';
-      var chegada = v.ata ? 'real ' + dm(v.ata) : (v.sta ? 'prev. ' + dm(v.sta) : '—');
-      var previsao = c.sit === 'Na estrada' ? (v.eta ? dm(v.eta) + (v.pont ? ' · ' + esc(v.pontd || v.pont) : '') : 'aguardando') : '—';
-      var doca = (v.fila ? 'fila ' + hm(v.fila) : '—') + (v.doca ? '<br><small>' + esc(v.doca) + '</small>' : '');
-      return '<tr style="border-left:3px solid ' + cor + '"><td><b>' + esc(c.lh) + '</b></td><td>' + esc(v.orig || '—') + '</td><td>' + esc(v.placa || '—') + '<br><small>' + esc(v.veic || '') + '</small></td><td>' + esc(v.mot || '—') + '</td><td><small>' + esc(c.op) + '</small></td>' +
-        '<td>' + chegada + '</td><td>' + previsao + '</td><td>' + doca + '</td><td>' + dm(v.d0) + '</td><td>' + dm(v.d1) + '</td>' +
-        '<td><b>' + (v.esp ? v.desc + '/' + v.esp : (v.desc || '—')) + '</b>' + (v.prob ? '<br><small style="color:#fca5a5">' + v.prob + ' c/ problema</small>' : '') + '</td><td>' + (v.ped || '—') + '</td><td><small>' + esc(v.vol || '—') + '</small></td>' +
-        '<td><b>' + c.sit + '</b></td><td>' + cron + '</td><td>' + (c.ritmo ? c.ritmo + ' TOs/h' : '—') + '</td><td>' + (c.prev ? hm(c.prev) : '—') + '</td><td>' + (c.sit === 'Na estrada' ? '—' : c.espera > 0 ? dur(c.espera) : '—') + '</td></tr>';
-    };
-    var thead = '<thead><tr><th>LH</th><th>Origem</th><th>Placa / veículo</th><th>Motorista</th><th>Registrado por</th><th>Chegada</th><th>Previsão</th><th>Docagem</th><th>Lacre aberto</th><th>Fim da descarga</th><th>TOs desc./esp.</th><th>Pedidos</th><th>Volume</th><th>Situação</th><th>Tempo</th><th>Ritmo</th><th>Prev. término</th><th>Espera no pátio</th></tr></thead>';
-    var secoes = nomes.map(function (nm) {
-      var cs = ondas[nm].slice().sort(function (a, b) { return (a.inicio || a.ref) - (b.inicio || b.ref); });
-      return '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>Onda ' + esc(nm) + ' · ' + cs.length + ' carretas</span></div><div style="overflow:auto"><table>' + thead + '<tbody>' + cs.map(linha).join('') + '</tbody></table></div></div>';
-    }).join('');
-    var pend = outroDia.length ? '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>Pendente de outro dia (não entra nos totais de hoje)</span></div><div style="overflow:auto"><table>' + thead + '<tbody>' + outroDia.map(linha).join('') + '</tbody></table></div></div>' : '';
+    /* Descarregadas: fim da descarga dentro do dia operacional (D-1 20:00 → D 20:00). Demais blocos: só ativas do dia; antigas só se ainda Aguardando/Descarregando ("herdada"). */
+    var fins = all.filter(function (c) { return c.fim && c.fim >= w[0] && c.fim < w[1]; }).sort(function (a, b) { return b.fim - a.fim; });
+    var ativas = all.filter(function (c) { return !c.fim; });
+    var deHoje = function (c) { return c.dia ? c.dia >= day : (c.ref >= w[0] && c.ref < w[1]); };
+    var ativasOk = ativas.filter(function (c) { return deHoje(c) || c.sit === 'Aguardando' || c.sit === 'Descarregando'; });
+    var by = function (st) { return ativasOk.filter(function (c) { return c.sit === st; }); };
+    var desc = by('Descarregando').sort(function (a, b) { return a.lacre - b.lacre; }), patio = by('Aguardando').sort(function (a, b) { return (a.cheg || 9e15) - (b.cheg || 9e15); });
+    var estrada = by('Na estrada').sort(function (a, b) { return (a.v.eta || a.v.sta || 9e15) - (b.v.eta || b.v.sta || 9e15); }), soc = by('Carregando no SoC').sort(function (a, b) { return (a.v.o_std || a.v.sta || 9e15) - (b.v.o_std || b.v.sta || 9e15); });
+    var cnt = function (t, n, cor) { return '<div style="flex:1;min-width:120px;padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.06);border-top:3px solid ' + cor + '"><div style="font-size:11px;color:var(--text-muted)">' + t + '</div><div style="font-size:22px;font-weight:700">' + n + '</div></div>'; };
+    var faixa = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' + cnt('Descarregadas no dia', fins.length, '#22c55e') + cnt('Descarregando agora', desc.length, '#38bdf8') + cnt('Aguardando descarga', patio.length, '#f59e0b') + cnt('Na estrada', estrada.length, '#94a3b8') + cnt('Carregando no SoC', soc.length, '#64748b') + '</div>';
+    var box = function (titulo, n, corpo, extra) { return '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>' + titulo + ' · ' + n + '</span>' + (extra || '') + '</div>' + corpo + '</div>'; };
+
+    /* 1) Descarregadas no dia */
+    var medAte = 0, nAte = 0, medDec = 0, nDec = 0; fins.forEach(function (c) { if (c.ateLacre > 0) { medAte += c.ateLacre; nAte++; } if (c.dec > 0) { medDec += c.dec; nDec++; } });
+    var comDec = fins.filter(function (c) { return c.dec > 0; }), rap = comDec.slice().sort(function (a, b) { return a.dec - b.dec; })[0], len = comDec.slice().sort(function (a, b) { return b.dec - a.dec; })[0];
+    var b1 = tabela(['LH · onda · origem', 'Chegada', 'Até abrir o lacre', 'Descarga', 'Total no hub', 'TOs', 'Ritmo médio'], fins.map(function (c) {
+      return '<tr><td>' + cab(c) + '</td><td>' + dm(c.cheg) + '</td><td>' + (c.ateLacre > 0 ? dur(c.ateLacre) : '—') + '</td><td>' + (c.lacre ? dur(c.dec) : '—<br><small>início não registrado</small>') + '</td><td>' + (c.total ? dur(c.total) : '—') + '</td><td><b>' + (c.v.esp || c.v.desc || '—') + '</b>' + (c.v.prob ? '<br><small style="color:#fca5a5">' + c.v.prob + ' c/ problema</small>' : '') + '</td><td>' + (c.ritmo ? c.ritmo + ' TOs/h' : '—') + '</td></tr>'; }), 'Nenhuma carreta terminou a descarga neste dia operacional ainda.') +
+      (fins.length ? '<div style="font-size:12px;color:var(--text-muted);margin-top:8px">Média até abrir o lacre: <b>' + (nAte ? dur(medAte / nAte) : '—') + '</b> · média de descarga: <b>' + (nDec ? dur(medDec / nDec) : '—') + '</b> · mais rápida: <b>' + (rap ? esc(rap.lh.slice(-6)) + ' ' + dur(rap.dec) : '—') + '</b> · mais lenta: <b>' + (len ? esc(len.lh.slice(-6)) + ' ' + dur(len.dec) : '—') + '</b></div>' : '');
+
+    /* 2) Descarregando agora (cronômetro ao vivo) */
+    var b2 = tabela(['LH · onda · origem', 'Progresso (TOs)', 'Faltam', 'Tempo de descarga', 'Ritmo', 'Previsão de término', 'Até abrir o lacre'], desc.map(function (c) {
+      var v = c.v, pct = v.esp ? Math.min(100, Math.round(v.desc / v.esp * 100)) : 0;
+      return '<tr><td>' + cab(c) + '</td><td style="min-width:170px"><b>' + v.desc + '/' + (v.esp || '—') + '</b><div style="background:rgba(148,163,184,.18);border-radius:6px;height:8px;margin-top:4px"><div style="width:' + pct + '%;background:#38bdf8;height:8px;border-radius:6px"></div></div></td><td>' + c.falta + ' TOs' + (v.ped ? '<br><small>' + v.ped + ' pedidos no total</small>' : '') + '</td><td>' + (c.lacre ? live(c.lacre) : '—') + '</td><td>' + (c.ritmo ? c.ritmo + ' TOs/h' : '—') + '</td><td>' + (c.prev ? hm(c.prev) + ' <small>(~' + dur(c.prev - agora) + ')</small>' : '—') + '</td><td>' + (c.ateLacre > 0 ? dur(c.ateLacre) : '—') + '</td></tr>'; }), 'Nenhuma carreta com o lacre aberto agora.');
+
+    /* 3) Aguardando descarga (fila: quem chegou primeiro aparece primeiro; cor pela espera) */
+    var b3 = tabela(['#', 'LH · onda · origem', 'Chegada', 'Esperando há', 'TOs', 'Pedidos', 'Volume'], patio.map(function (c, i) {
+      var cor = c.espera > 7200 ? '#ef4444' : c.espera > 3600 ? '#f59e0b' : '#22c55e';
+      return '<tr style="border-left:4px solid ' + cor + '"><td>' + (i + 1) + '</td><td>' + cab(c) + '</td><td>' + dm(c.cheg) + '</td><td style="color:' + cor + '">' + (c.cheg ? live(c.cheg) : '—') + '</td><td>' + (c.v.esp || '—') + '</td><td>' + (c.v.ped || '—') + '</td><td><small>' + vol(c.v) + '</small></td></tr>'; }), 'Nenhuma carreta aguardando no pátio.');
+    var b3x = '<span style="font-size:12px;color:var(--text-muted)">verde até 1h · âmbar 1–2h · vermelho acima de 2h</span>';
+
+    /* 4) Na estrada */
+    var b4 = tabela(['LH · onda · origem', 'Saída do SoC', 'ETA', 'Chega em', 'TOs'], estrada.map(function (c) {
+      var v = c.v, eta = v.eta || 0; return '<tr><td>' + cab(c) + '</td><td>' + dm(v.o_atd) + '</td><td>' + dm(eta) + (v.pontd || v.pont ? '<br><small>' + esc(v.pontd || v.pont) + '</small>' : '') + '</td><td>' + (eta ? (eta > agora ? dur(eta - agora) : 'atrasada ' + dur(agora - eta)) : 'aguardando') + '</td><td>' + (v.esp || '—') + '</td></tr>'; }), 'Nenhuma carreta na estrada.');
+
+    /* 5) Carregando no SoC */
+    var b5 = tabela(['LH · onda · origem', 'STD previsto (saída planejada)', 'STA (chegada prevista)', 'TOs'], soc.map(function (c) { return '<tr><td>' + cab(c) + '</td><td>' + dm(c.v.o_std || 0) + '</td><td>' + dm(c.v.sta) + '</td><td>' + (c.v.esp || '—') + '</td></tr>'; }), 'Nenhuma carreta carregando no SoC.');
+
+    /* por onda (esperadas, descarregadas, tempo da onda) — cada onda conta só as suas carretas */
+    var doDia = all.filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }), ondas = {};
+    doDia.forEach(function (c) { (ondas[c.onda] = ondas[c.onda] || []).push(c); });
+    var porOnda = ORD.filter(function (o) { return ondas[o]; }).map(function (nm) { var r = resumo(ondas[nm]);
+      return '<div style="flex:1;min-width:230px;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.05)"><b>' + esc(nm) + '</b> <small style="color:var(--text-muted)">' + r.n + (r.n === 1 ? ' carreta' : ' carretas') + ' · ' + (r.andamento ? 'em andamento' : 'concluída') + '</small><div style="font-size:12px;line-height:1.6">TOs: <b>' + r.desc + '</b> descarregados de <b>' + r.esp + '</b> esperados<br>Primeiro lacre: <b>' + dm(r.inicio) + '</b> · Tempo da onda: <b>' + (r.total ? dur(r.total) : (r.inicio ? 'em andamento' : '—')) + '</b></div></div>'; }).join('');
+
     root.innerHTML =
       '<div class="panel-box"><div class="panel-title"><span>Descarregamento</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="font-size:12px">Dia <input type="date" value="' + esc(day) + '" onchange="GIA_DESC.setDay(this.value)" class="form-control" style="width:auto;display:inline-block"></label>' +
-      '<label style="font-size:12px">Dia operacional vira às <select class="form-control" style="width:auto;display:inline-block" onchange="GIA_DESC.setCorte(this.value)">' + [18, 20, 22].map(function (x) { return '<option value="' + x + '"' + (S.corte === x ? ' selected' : '') + '>' + x + ':00</option>'; }).join('') + '</select></label>' +
       '<button class="btn btn-secondary btn-sm" onclick="GIA_DESC.csvDesc()">Exportar CSV</button></span></div>' +
-      '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:' + (h.ok ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.16)') + ';color:' + (h.ok ? '#86efac' : '#fca5a5') + '">' + esc(h.msg) + '</div>' +
-      '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Dia operacional ' + esc(day) + ': carretas que chegam de ' + dm(w[0]) + ' até ' + dm(w[1]) + ' (Campo Grande). Horários convertidos do SPX; "—" = ainda sem informação.</div>' +
-      '<div' + (h.parado ? ' style="opacity:.45"' : '') + '>' +
-      (hoje.length ? '<div style="display:flex;gap:12px;flex-wrap:wrap">' + (nomes.length > 1 ? card('Total do dia', tot) : '') + nomes.map(function (nm) { return card('Onda ' + nm, resumo(ondas[nm])); }).join('') + '</div>' : '<div style="color:var(--text-muted);padding:10px">Nenhuma carreta neste dia operacional.</div>') +
-      secoes + pend + '</div></div>';
+      '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:' + (h.ok ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.16)') + ';color:' + (h.ok ? '#86efac' : '#fca5a5') + '">' + esc(h.ok ? h.msg : (h.msg.indexOf('Dados parados') === 0 ? 'Extensão sem leitura. ' : '') + h.msg) + '</div>' +
+      '<div' + (h.parado ? ' style="opacity:.45"' : '') + '>' + faixa +
+      (porOnda ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">' + porOnda + '</div>' : '') +
+      box('1. Descarregadas no dia', fins.length, b1) + box('2. Descarregando agora', desc.length, b2) + box('3. Aguardando descarga (pátio)', patio.length, b3, b3x) + box('4. Na estrada', estrada.length, b4) + box('5. Carregando no SoC', soc.length, b5) +
+      '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Só Inbound com destino neste hub; canceladas nunca aparecem. Horários de Campo Grande (a tela do SPX mostra UTC). Dia operacional de ' + dm(w[0]) + ' até ' + dm(w[1]) + '. Cada bloco conta só as suas carretas.</div></div></div>';
   }
 
   /* ---------- XPT expedido ---------- */
@@ -186,8 +197,8 @@
     setCorte: function (v) { S.corte = Number(v) || 20; try { localStorage.setItem('giaDescCorte', String(S.corte)); } catch (_) {} renderAll(); },
     toggleCity: function (k) { S.openCity[k] = !S.openCity[k]; renderXpt(); },
     csvDesc: function () {
-      var day = S.day || opDayNow(), w = win(day), ag = Math.floor(Date.now() / 1000), rows = [['LH', 'Onda', 'Origem', 'Placa', 'Veículo', 'Motorista', 'Registrado por', 'Chegada prevista', 'Chegada real', 'Fila', 'Doca', 'Lacre aberto', 'Fim da descarga', 'TOs descarregados', 'TOs esperados', 'Com problema', 'Pedidos', 'Volume', 'Situação', 'Tempo de descarga', 'Espera no pátio']];
-      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, v.placa, v.veic, v.mot, c.op, full(v.sta), full(v.ata), full(v.fila), v.doca, full(v.d0), full(v.d1), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.dec), dur(c.espera)]); });
+      var day = S.day || opDayNow(), w = win(day), ag = Math.floor(Date.now() / 1000), rows = [['LH', 'Onda', 'Origem', 'Chegada', 'Lacre aberto', 'Fim da descarga', 'TOs descarregados', 'TOs esperados', 'Com problema', 'Pedidos', 'Volume', 'Situação', 'Até abrir o lacre', 'Tempo de descarga', 'Total no hub']];
+      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, full(c.cheg), full(c.lacre), full(c.fim), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.ateLacre), dur(c.dec), dur(c.total)]); });
       csv('descarregamento-' + day + '.csv', rows);
     },
     csvXpt: function () {
@@ -219,5 +230,6 @@
   }
   function tick() { try { inject(); } catch (_) {} try { if (fbdb() && canSee()) { if (!S.day && S.boundKey && S.boundKey !== opDayNow()) S.boundKey = ''; bind(); } } catch (_) {} }
   setInterval(tick, 5000); setTimeout(tick, 2600);
-  setInterval(renderAll, 15000);                    // cronômetros ao vivo
+  setInterval(renderAll, 15000);
+  setInterval(function () { try { var n = Math.floor(Date.now() / 1000); doc.querySelectorAll('.gia-live').forEach(function (e) { e.textContent = clock(n - Number(e.getAttribute('data-t0'))); }); } catch (_) {} }, 1000);   // cronômetro corre a cada segundo
 })(typeof window !== 'undefined' ? window : globalThis);
