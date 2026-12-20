@@ -83,21 +83,11 @@
   }
 
   /* ---------- gráficos SVG (sem biblioteca; mesmas cores em todo o G.ia) ---------- */
-  function lineChart(dias, vals, cor, media) {
-    var W = 720, H = 190, L = 40, B = 24, T = 10, R = 10, max = Math.max.apply(null, vals.filter(function (v) { return v != null; }).concat([1])), n = dias.length;
-    var x = function (i) { return L + (n > 1 ? i * (W - L - R) / (n - 1) : 0); }, y = function (v) { return T + (H - T - B) * (1 - v / max); };
-    var seg = [], cur = []; vals.forEach(function (v, i) { if (v == null) { if (cur.length) seg.push(cur); cur = []; } else cur.push([x(i), y(v)]); }); if (cur.length) seg.push(cur);
-    var paths = seg.map(function (s) { return '<polyline fill="none" stroke="' + cor + '" stroke-width="2" points="' + s.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '"/>' + (s.length === 1 ? '<circle cx="' + s[0][0] + '" cy="' + s[0][1] + '" r="3" fill="' + cor + '"/>' : ''); }).join('');
-    var grid = [0, .5, 1].map(function (f) { var v = max * f; return '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="rgba(148,163,184,.2)"/><text x="' + (L - 4) + '" y="' + (y(v) + 3) + '" text-anchor="end" font-size="10" fill="#94a3b8">' + nf(Math.round(v)) + '</text>'; }).join('');
-    var xl = dias.map(function (d, i) { return (i % 5 === 0 || i === n - 1) ? '<text x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="10" fill="#94a3b8">' + d.slice(8) + '</text>' : ''; }).join('');
-    var md = media ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(media) + '" y2="' + y(media) + '" stroke="' + cor + '" stroke-dasharray="5 4" opacity=".6"/>' : '';
-    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto">' + grid + md + paths + xl + '</svg>';
-  }
-  function hbars(items, cor) {
-    var max = Math.max.apply(null, items.map(function (i) { return i[1]; }).concat([1]));
-    return items.map(function (i) { return '<div style="display:flex;align-items:center;gap:8px;margin:4px 0;font-size:12px"><span style="width:150px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i[0]) + '">' + esc(i[0]) + '</span><div style="flex:1;background:rgba(148,163,184,.12);border-radius:6px;height:14px"><div style="width:' + (i[1] / max * 100) + '%;background:' + cor + ';height:14px;border-radius:6px"></div></div><b style="width:36px;text-align:right">' + i[1] + '</b></div>'; }).join('');
-  }
-  var kpi = function (t, v, sub, cor) { return '<div class="stat-card" style="min-width:170px;flex:1;border-top:3px solid ' + cor + '"><div style="font-size:11px;color:var(--text-muted)">' + t + '</div><div style="font-size:26px;font-weight:700">' + v + '</div><div style="font-size:11px;color:var(--text-muted)">' + sub + '</div></div>'; };
+  var V = function () { return global.GIA_VIZ; };
+  function lineChart(dias, vals, cor, media) { var it = []; dias.forEach(function (d, i) { if (vals[i] != null) it.push({ l: d.slice(8), v: vals[i] }); }); return V().line(it, cor, '', media || 0); }
+  function barsDia(dias, vals, cor, unit) { var it = []; dias.forEach(function (d, i) { if (vals[i] != null) it.push({ l: d.slice(8), v: vals[i] }); }); return V().bars(it.slice(-31), cor, unit || ''); }
+  function hbars(items, cor) { return V().bars(items.map(function (i) { return { l: i[0], v: i[1] }; }), cor); }
+  var kpi = function (t, v, sub, cor) { var cls = cor === COR.ok ? 'ok' : cor === COR.avaria ? 'bad' : cor === COR.atraso ? 'warn' : ''; return V().kpi(t, v, sub, cls); };
   var wait = function (t, fonte) { return kpi(t, '—', 'aguardando captura (' + fonte + ')', '#475569'); };
 
   /* ---------- telas ---------- */
@@ -113,23 +103,23 @@
     var pior = tem.length ? vals.indexOf(Math.max.apply(null, tem)) : -1;
     var vari = total != null && totPrev ? ((total - totPrev) / totPrev * 100).toFixed(1).replace('.', ',') + '% vs mês anterior (parcial)' : 'sem mês anterior para comparar';
     var temMiss = ms.lidos, missSub = temMiss ? (ms.ocorr !== ms.unicos ? ms.ocorr + ' ocorrências' : 'BRs únicos') : 'carregando…';
-    return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">' +
+    return '<div class="fm-kpis">' +
       kpi('Recebidos no mês', nf(total), total == null ? 'sem dados (receive_task) — extensão 1.9.30 no PC do LM' : detSub + '<br>' + vari, COR.ok) +
       wait('Atrasados', 'F2+F5') + wait('Avariados', 'F1+F2') + wait('Sumidos (Lost + Missing)', 'F2+F1') + wait('Só primeiro bipe', 'F2+F3') + wait('% de perda', 'precisa de avariados e sumidos') +
       kpi('Incorretos na conferência (Missort)', temMiss ? nf(ms.unicos) : '—', missSub, COR.bipe) + '</div>' +
-      '<div class="panel-box"><div class="panel-title"><span>Recebidos por dia</span><span style="font-size:12px;color:var(--text-muted)">média ' + (media ? nf(Math.round(media)) : '—') + '/dia · linha tracejada</span></div>' + (tem.length ? lineChart(dias, vals, COR.ok, media) : '<div style="padding:14px;color:var(--text-muted)">Sem dados de recebimento neste mês ainda.</div>') +
-      '<div style="font-size:12px;color:var(--text-muted)">' + (semDados ? semDados + ' dia(s) sem leitura (ficam vazios no gráfico, não zero). ' : '') + (rm.at ? 'Última leitura: ' + hm(rm.at) + ' (' + new Date(rm.at).toLocaleDateString('pt-BR', { timeZone: TZ }) + ')' : '') + (pior >= 0 ? ' · Melhor dia: ' + dias[pior].slice(8) + ' com ' + nf(vals[pior]) : '') + '</div></div>' +
-      '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>Missort por dia (BRs únicos)</span></div>' + (temMiss ? lineChart(dias, dias.map(function (d) { return d > hoje ? null : (ms.porDia[d] == null ? null : ms.porDia[d]); }), COR.bipe, 0) : '<div style="padding:10px;color:var(--text-muted)">Carregando…</div>') + '</div>' +
-      '<div class="panel-box" style="margin-top:12px;background:rgba(245,158,11,.08)"><div style="font-size:12px;color:#fcd34d">Os cartões "aguardando captura" ligam sozinhos depois que a tela do SPX correspondente for capturada pelo modo aprender (Pedido de Exceção, Rastreio, Detalhe do pedido, Parcel Sweeper). Até lá mostram "—", nunca zero. Gráficos de barras por tipo, rosca, ranking de motivos e taxa por 1.000 recebidos entram junto com essas fontes.</div></div>';
+      '<div class="fm-gridc2">' + V().chart('Recebidos por dia · média ' + (media ? nf(Math.round(media)) : '—') + '/dia (linha tracejada)', (tem.length ? lineChart(dias, vals, COR.ok, media) : '<p style="color:var(--text-muted);font-size:12px">Sem dados de recebimento neste mês ainda.</p>') +
+      '<div style="font-size:12px;color:var(--text-muted)">' + (semDados ? semDados + ' dia(s) sem leitura (ficam vazios no gráfico, não zero). ' : '') + (rm.at ? 'Última leitura: ' + hm(rm.at) + ' (' + new Date(rm.at).toLocaleDateString('pt-BR', { timeZone: TZ }) + ')' : '') + (pior >= 0 ? ' · Melhor dia: ' + dias[pior].slice(8) + ' com ' + nf(vals[pior]) : '') + '</div>') +
+      V().chart('Missort por dia (BRs únicos)', temMiss ? barsDia(dias, dias.map(function (d) { return d > hoje ? null : (ms.porDia[d] == null ? null : ms.porDia[d]); }), COR.bipe, 'BRs') : '<p style="color:var(--text-muted);font-size:12px">Carregando…</p>') + '</div>' +
+      '<div class="fm-glass" style="margin-top:12px;background:rgba(245,158,11,.10)"><div style="font-size:12px;color:#fcd34d">Os cartões "aguardando captura" ligam sozinhos depois que a tela do SPX correspondente for capturada pelo modo aprender (Pedido de Exceção, Rastreio, Detalhe do pedido, Parcel Sweeper). Até lá mostram "—", nunca zero. Gráficos de barras por tipo, rosca, ranking de motivos e taxa por 1.000 recebidos entram junto com essas fontes.</div></div>';
   }
   function missort() {
     var ym = S.ym || nowYm(), ms = missMes(), dias = daysOf(ym), hoje = cgDate(Date.now());
     if (!ms.lidos) return '<div style="padding:12px;color:var(--text-muted)">Carregando incorretos do mês…</div>';
     var rotas = Object.keys(ms.rotas).map(function (k) { return [k, ms.rotas[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 10);
     var hojeN = ms.porDia[hoje];
-    return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">' + kpi('BRs incorretos no mês', nf(ms.unicos), 'BRs únicos', COR.bipe) + kpi('Ocorrências', nf(ms.ocorr), 'um BR pode repetir em VTs diferentes', '#64748b') + kpi('Hoje', hojeN == null ? '—' : nf(hojeN), hojeN == null ? 'sem dados' : 'BRs únicos', COR.bipe) + '</div>' +
-      '<div class="panel-box"><div class="panel-title"><span>Por dia</span></div>' + lineChart(dias, dias.map(function (d) { return d > hoje ? null : (ms.porDia[d] == null ? null : ms.porDia[d]); }), COR.bipe, 0) + '</div>' +
-      '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>Rotas onde mais apareceu (top 10)</span></div>' + (rotas.length ? hbars(rotas, COR.bipe) : '<div style="color:var(--text-muted);padding:8px">Nenhum no mês.</div>') + '</div>' +
+    return '<div class="fm-kpis">' + kpi('BRs incorretos no mês', nf(ms.unicos), 'BRs únicos', COR.bipe) + kpi('Ocorrências', nf(ms.ocorr), 'um BR pode repetir em VTs diferentes', '#64748b') + kpi('Hoje', hojeN == null ? '—' : nf(hojeN), hojeN == null ? 'sem dados' : 'BRs únicos', COR.bipe) + '</div>' +
+      '<div class="fm-gridc2">' + V().chart('Incorretos por dia (BRs únicos)', barsDia(dias, dias.map(function (d) { return d > hoje ? null : (ms.porDia[d] == null ? null : ms.porDia[d]); }), COR.bipe, 'BRs')) +
+      V().chart('Rotas onde mais apareceu (top 10)', rotas.length ? hbars(rotas, COR.bipe) : '<p style="color:var(--text-muted);font-size:12px">Nenhum no mês.</p>') + '</div>' +
       '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Quem buscou / quem não buscou está na aba <b>Incorretos na conferência</b>. Os motivos de tratativa "Miss Sorting 3PL" (F1) entram quando a fonte for capturada.</div>';
   }
 
@@ -150,7 +140,7 @@
   function viagensSub(k, titulo) {
     var ym = S.ym || nowYm(), hoje = cgDate(Date.now()), dia = S.dia || hoje; if (dia.slice(0, 7) !== ym) dia = ym === nowYm() ? hoje : ym + '-01';
     var tem = !!S.inv[ym] && Object.keys(S.inv[ym]).length, mes = invViagens(ym, k), doDia = mes.filter(function (x) { return x.dia === dia; });
-    if (!tem) return '<div class="panel-box"><div style="padding:14px;color:var(--text-muted)">Sem dados (viagens ' + esc(titulo) + '): a extensão 1.9.36 no PC do LM ainda não enviou. Nunca mostro 0 no lugar de "sem dados".</div></div>';
+    if (!tem) return '<div class="fm-glass"><div style="padding:6px;color:var(--text-muted)">Sem dados (viagens ' + esc(titulo) + '): a extensão 1.9.36 no PC do LM ainda não enviou. Nunca mostro 0 no lugar de "sem dados".</div></div>';
     var soma = function (a, f) { return a.reduce(function (t, x) { return t + (x[f] || 0); }, 0); };
     var card = function (nome, a) { var rec = a.filter(function (x) { return x.c > 0; }), e = soma(rec, 'e'), r = soma(rec, 'r'), fal = Math.max(0, e - r), ped = soma(rec, 'p');
       return kpi('Viagens ' + nome, a.length ? rec.length + ' recebidas' : 'sem dados', a.length ? a.length + ' no total (inclui as que ainda não chegaram)' : '', COR.ok) + kpi('TOs recebidas / esperadas ' + nome, a.length ? nf(r) + ' / ' + nf(e) : '—', a.length ? 'BRs únicos: aguardando captura do detalhe por TO' : '', COR.bipe) + kpi('Faltando ' + nome, a.length ? fal + ' TOs · ' + ped + ' pedidos' : '—', 'ainda sem chegar ao hub', fal || ped ? COR.avaria : '#64748b'); };
@@ -160,25 +150,26 @@
     var linhas = doDia.slice().sort(function (a, b) { return (b.c || 0) - (a.c || 0); }).map(function (x) {
       return '<tr><td><b>' + esc(x.lh) + '</b>' + (k === 'x' ? '<br><small>' + esc(x.x) + '</small>' : '') + '</td><td>' + hmdm(x.c) + '</td><td><b>' + (x.r || 0) + '/' + (x.e || 0) + '</b></td><td>' + (x.p || 0) + '</td><td>' + (Math.max(0, (x.e || 0) - (x.r || 0))) + '</td><td>' + esc(x.vo || '—') + '</td>' + (k === 'f' ? '<td>' + (x.o ? esc(x.o.o) + ' · ' + esc(x.o.n) : '—') + '</td>' : '') + '<td>' + esc(STSPX[x.st] || x.st) + '</td><td>' + tagV(x) + '</td></tr>'; }).join('');
     return '<div style="margin-bottom:8px;font-size:12px">Dia (pela chegada, Campo Grande): <input type="date" value="' + esc(dia) + '" class="form-control" style="width:auto;display:inline-block" onchange="GIA_INV.dia(this.value)"></div>' +
-      '<div style="font-size:11px;color:var(--text-muted)">Cartões do DIA ' + dia.slice(8) + '/' + dia.slice(5, 7) + '</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px">' + card('do dia', doDia) + '</div>' +
-      '<div style="font-size:11px;color:var(--text-muted)">Cartões do MÊS (' + esc(ymLabel(ym)) + ')</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px">' + card('do mês', mes) + '</div>' +
+      '<div style="font-size:11px;color:var(--text-muted)">Cartões do DIA ' + dia.slice(8) + '/' + dia.slice(5, 7) + '</div><div class="fm-kpis">' + card('do dia', doDia) + '</div>' +
+      '<div style="font-size:11px;color:var(--text-muted)">Cartões do MÊS (' + esc(ymLabel(ym)) + ')</div><div class="fm-kpis">' + card('do mês', mes) + '</div>' +
       (chips ? '<div style="margin-bottom:10px"><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Por XPT no dia</div>' + chips + '</div>' : '') +
-      '<div class="panel-box"><div class="panel-title"><span>' + esc(titulo) + ' do dia · ' + doDia.length + '</span></div>' + (linhas ? '<div style="overflow:auto"><table><thead><tr><th>LH</th><th>Chegada</th><th>TOs rec./esp.</th><th>Pedidos pend.</th><th>Faltam TOs</th><th>Embalagem pend.</th>' + (k === 'f' ? '<th>Recebeu</th>' : '') + '<th>Status SPX</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>' : '<div style="padding:10px;color:var(--text-muted)">Nenhuma viagem neste dia.</div>') + '</div>' +
-      '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>TOs recebidas por dia</span></div>' + (serie.some(function (v) { return v != null; }) ? lineChart(dias, serie, k === 'x' ? COR.outroHub : COR.ok, 0) : '<div style="padding:10px;color:var(--text-muted)">Sem dados no mês.</div>') + '</div>' +
+      '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">' + esc(titulo) + ' do dia · ' + doDia.length + '</div>' + (linhas ? '<div style="overflow:auto"><table class="data-table"><thead><tr><th>LH</th><th>Chegada</th><th>TOs rec./esp.</th><th>Pedidos pend.</th><th>Faltam TOs</th><th>Embalagem pend.</th>' + (k === 'f' ? '<th>Recebeu</th>' : '') + '<th>Status SPX</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>' : '<div style="padding:10px;color:var(--text-muted)">Nenhuma viagem neste dia.</div>') + '</div>' +
+      '<div class="fm-gridc2">' + V().chart('TOs recebidas por dia', serie.some(function (v) { return v != null; }) ? barsDia(dias, serie, k === 'x' ? COR.outroHub : COR.ok, 'TOs') : '<p style="color:var(--text-muted);font-size:12px">Sem dados no mês.</p>') + V().chart('Situação das viagens do dia', V().donut([{ l: 'Finalizadas', v: doDia.filter(function (x) { return x.st >= 90; }).length, c: COR.ok }, { l: 'Com TOs faltando', v: doDia.filter(function (x) { return x.st < 90 && (((x.e || 0) - (x.r || 0)) > 0 || x.p > 0) && x.c > 0; }).length, c: COR.avaria }, { l: 'Recebidas — finalizar no SPX', v: doDia.filter(function (x) { return x.st < 90 && x.c > 0 && ((x.e || 0) - (x.r || 0)) <= 0 && !(x.p > 0); }).length, c: COR.retido }, { l: 'Ainda não chegaram', v: doDia.filter(function (x) { return !(x.c > 0); }).length, c: COR.atraso }], 'viagens')) + '</div>' +
       '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Detalhe por TO e por BR (motivo da devolução): <b>aguardando captura</b> — fontes: Entrada › Lista de TO (#/hubToManagement) e histórico do BR. ' + (k === 'x' ? 'Pacote de devolução XPT não entra de novo em Recebidos; a sobra (TOs faltando) não vira Sumidos sozinha.' : 'Os pacotes FM/LM contam em Recebidos (recebimento normal); nunca viram devolução, Sumidos ou Backlog só por virem do FM.') + ' A viagem 100% recebida e aberta é finalizada por você no SPX; este sistema nunca finaliza.</div>';
   }
   function aguardando(id, nome) {
     var f = FONTE[id] || ['—', '—'];
-    return '<div class="panel-box"><div style="padding:14px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(nome) + '</div><div style="color:#fcd34d;margin-bottom:8px">Aguardando captura da fonte.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>' + esc(f[0]) + '</b><br>Tela do SPX a abrir no modo aprender: <b>' + esc(f[1]) + '</b><br>Enquanto isso esta sub-aba não mostra números (nunca zero) e não soma nada de outras sub-abas.</div></div></div>';
+    return '<div class="fm-glass"><div style="padding:6px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(nome) + '</div><div style="color:#fcd34d;margin-bottom:8px">Aguardando captura da fonte.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>' + esc(f[0]) + '</b><br>Tela do SPX a abrir no modo aprender: <b>' + esc(f[1]) + '</b><br>Enquanto isso esta sub-aba não mostra números (nunca zero) e não soma nada de outras sub-abas.</div></div></div>';
   }
   function nomeSub(id) { var n = id; GRUPOS.forEach(function (g) { g[1].forEach(function (s) { if (s[0] === id) n = s[1]; }); }); return n; }
   function render() {
     var root = $('inv-root'), v = $('view-inventario'); if (!root || !v || !v.classList.contains('active')) return;
     var ym = S.ym || nowYm();
-    var menu = GRUPOS.map(function (g) { return '<div style="margin-bottom:6px"><span style="font-size:11px;color:var(--text-muted);margin-right:8px">' + esc(g[0]) + '</span>' + g[1].map(function (s) { var on = S.sub === s[0]; return '<button class="btn btn-sm ' + (on ? 'btn-primary' : 'btn-secondary') + '" style="margin:0 4px 4px 0' + (FONTE[s[0]] && s[0] !== 'missort' ? ';opacity:.8' : '') + '" onclick="GIA_INV.sub(\'' + s[0] + '\')">' + esc(s[1]) + '</button>'; }).join('') + '</div>'; }).join('');
+    var tabs = []; GRUPOS.forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
+    var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
     var body = S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : aguardando(S.sub, nomeSub(S.sub));
-    root.innerHTML = '<div class="panel-box"><div class="panel-title"><span>Inventário</span><span style="display:flex;gap:8px;align-items:center"><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></span></div>' + menu +
-      '<div style="font-size:12px;color:var(--text-muted);margin:6px 0 10px"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div>' + body + '</div>';
+    root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div></div><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></div>' +
+      '<div class="fm-layout">' + menu + '<div style="min-width:0">' + body + '</div></div></div>';
     if (S.sub === 'visao' || S.sub === 'missort') { try { loadMiss(ym); } catch (e) { S.missBusy = false; console.warn('[GIA-INV]', e); } }
   }
   global.GIA_INV = {
