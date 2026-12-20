@@ -38,14 +38,14 @@
 
   /* ---------- dados: junta as janelas, uma carreta/TO só (a leitura mais nova vence) ---------- */
   function merged() {
-    var trips = {}, xpt = {}, outros = null, at = 0;
+    var trips = {}, xpt = {}, outros = null, vazios = null, at = 0;
     Object.keys(S.nodes).forEach(function (n) { var devs = S.nodes[n] || {}; Object.keys(devs).forEach(function (pc) {
       var v = devs[pc]; if (!v) return; var t = Date.parse(v.at || 0) || 0;
       (v.viagens || []).forEach(function (x) { if (!trips[x.n] || t >= trips[x.n].__t) { x.__t = t; trips[x.n] = x; } });
       (v.xpt || []).forEach(function (x) { if (!xpt[x.to] || t >= xpt[x.to].__t) { x.__t = t; xpt[x.to] = x; } });
-      if (t >= at) { at = t; outros = v.outros || null; }
+      if (t >= at) { at = t; outros = v.outros || null; vazios = v.vazios || null; }
     }); });
-    return { trips: Object.keys(trips).map(function (k) { return trips[k]; }), xpt: Object.keys(xpt).map(function (k) { return xpt[k]; }), outros: outros, at: at };
+    return { trips: Object.keys(trips).map(function (k) { return trips[k]; }), xpt: Object.keys(xpt).map(function (k) { return xpt[k]; }), outros: outros, vazios: vazios, at: at };
   }
   function health() {
     var best = null;
@@ -164,6 +164,7 @@
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">' + [['Pacotes XPT expedidos', pacTot], ['TOs de XPT', tos.length], ['Cidades', lista.length], ['Início da operação', dm(iniOp)], ['Fim da operação', lista.length ? (aberto ? 'em andamento' : dm(fimOp)) : '—'], ['Tempo total', iniOp && fimOp ? dur(fimOp - iniOp) : '—']].map(function (x) { return '<div class="stat-card" style="min-width:140px"><div style="font-size:11px;color:var(--text-muted)">' + x[0] + '</div><div style="font-size:22px;font-weight:700">' + x[1] + '</div></div>'; }).join('') + '</div>' +
       '<div style="display:flex;gap:12px;flex-wrap:wrap">' + (cards || '<div style="color:var(--text-muted);padding:10px">Nenhum TO de XPT neste dia operacional.</div>') + '</div>' +
       (outros ? '<div style="margin-top:12px;font-size:12px;color:var(--text-muted)">Outros destinos (só totais): ' + outros + '</div>' : '') +
+      (m.vazios && Object.keys(m.vazios).length ? '<div style="margin-top:8px;font-size:12px;color:var(--text-muted)">' + Object.keys(m.vazios).reduce(function (a, k) { return a + m.vazios[k]; }, 0) + ' TOs de XPT criados vazios (0 pacotes, status Created) não entram nos cards.</div>' : '') +
       '<div style="margin-top:12px;padding:8px 12px;border-radius:10px;background:rgba(245,158,11,.12);color:#fcd34d;font-size:12px">Limite do SPX: ele <b>não informa o destino do pacote na entrada</b>. Esta aba mostra o XPT <b>separado e expedido</b> (pelos TOs), não o "XPT dentro da carreta". O XPT recebido e ainda sem TO só aparece depois, no Parcel Sweeper ou no backlog. Início da operação = primeiro TO de XPT com pacotes (menor hora de criação); fim = conclusão do último TO.</div></div></div>';
   }
 
