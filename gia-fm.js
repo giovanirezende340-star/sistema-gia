@@ -113,15 +113,21 @@
   const st = { hub: '', consolidated: false, hubs: {}, requests: {}, fmState: { loads: {}, scans: {}, notes: '' }, live: { status: 'AGUARDANDO', lastSyncAt: '', error: '' }, ext: {}, timer: null, syncTimer: null, unsub: null, summaries: {} };
   const activeHub = () => st.hub || myHubKey();
   const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
+  /* Outro hub: não vê dados de Campo Grande nem Reportes IA; só sobe romaneio, baixa relatórios, curso e Idioma (pedidos técnicos ficam com o admin) */
+  const isExterno = () => String((user() || {}).role || '').toUpperCase() === 'EXTERNO';
+  const EXT_VIEWS = ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'];
+  const strictViews = () => isCourse() || isExterno();
+  const CG_HUBS = ['LM Hub_MS_Campo Grande', 'FM Hub_MS_CampoGrande_02'];
   function allowedViews() {
     const u = user();
+    if (isExterno()) return EXT_VIEWS.slice();
     if (isCourse()) return ['view-estudos', ...((u && Array.isArray(u.allowedViews) ? u.allowedViews : []).filter((x) => x !== 'view-fm' && x !== 'ALL' && x !== 'view-estudos'))];
     if (u && String(u.role || '').toUpperCase() === 'ADMIN') return 'ALL';
     const a = u && u.allowedViews;
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { if (isCourse()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
+  const viewAllowed = (v) => { if (strictViews()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -274,15 +280,16 @@
       <label>Nome completo</label><input id="fm-rq-nome" class="form-control">
       <label>Cargo</label><select id="fm-rq-cargo" class="form-control"><option>Analista de FM</option><option>Analista de Inventário</option><option>Líder</option><option>Gestor</option><option>Auxiliar de Logística</option></select>
       <label>Hub / Local / Unidade</label>
-      <select id="fm-rq-hubsel" class="form-control"><option value="">— escolher hub existente —</option>${hubs.map((h) => `<option value="${esc(h.name)}">${esc(h.name)}</option>`).join('')}<option value="__novo">Outro (informar novo)</option></select>
-      <input id="fm-rq-hubnew" class="form-control" placeholder="Nome do novo hub" style="display:none;margin-top:6px">
+      <select id="fm-rq-hubsel" class="form-control"><option value="">— escolher hub —</option>${CG_HUBS.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}${hubs.filter((h) => !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(h.name).toLowerCase())).map((h) => `<option value="${esc(h.name)}">${esc(h.name)}</option>`).join('')}<option value="__novo">Outro hub (digitar o nome)</option></select>
+      <input id="fm-rq-hubnew" class="form-control" placeholder="Nome do seu hub (ex.: LM Hub_MS_Dourados)" style="display:none;margin-top:6px">
+      <small id="fm-rq-hubinfo" style="display:none;color:var(--text-muted)">Acesso de outro hub: sem dados de Campo Grande; você poderá subir romaneio, baixar relatórios, ver o curso e trocar o idioma.</small>
       <label>WhatsApp (com DDD)</label><input id="fm-rq-wpp" class="form-control" placeholder="67999999999">
       <label>Matrícula / OPS</label><input id="fm-rq-ops" class="form-control" placeholder="ops12345">
       <label>Em qual operação você trabalha?</label><select id="fm-rq-opsx" class="form-control"><option value="">— escolha —</option><option value="LM">LM (Last Mile)</option><option value="FM">FM (First Mile)</option><option value="LM,FM">LM e FM (os dois)</option></select>
       <div id="fm-rq-msg" class="fm-msg"></div>
       <div class="fm-row"><button class="btn btn-primary" id="fm-rq-send">Enviar solicitação</button><button class="btn btn-secondary" id="fm-rq-cancel">Cancelar</button></div>`,
     (m, close) => {
-      m.querySelector('#fm-rq-hubsel').onchange = (e) => { m.querySelector('#fm-rq-hubnew').style.display = e.target.value === '__novo' ? 'block' : 'none'; };
+      m.querySelector('#fm-rq-hubsel').onchange = (e) => { const novo = e.target.value === '__novo'; m.querySelector('#fm-rq-hubnew').style.display = novo ? 'block' : 'none'; m.querySelector('#fm-rq-hubinfo').style.display = novo ? 'block' : 'none'; };
       m.querySelector('#fm-rq-cancel').onclick = close;
       m.querySelector('#fm-rq-send').onclick = async () => {
         const g = (id) => m.querySelector(id).value.trim();
@@ -293,7 +300,7 @@
         msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
         const hub = await registerHub(hubName);
         const id = `req_${Date.now()}_${randHex(3)}`;
-        const req = { id, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), opsAccess: g('#fm-rq-opsx'), status: 'PENDENTE', createdAt: nowIso() };
+        const req = { id, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), opsAccess: g('#fm-rq-opsx'), externo: !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(hubName).toLowerCase()), status: 'PENDENTE', createdAt: nowIso() };
         const d2 = dbRef(); if (d2) { d2.accessRequests = d2.accessRequests || []; d2.accessRequests.unshift(req); try { saveDB(false); } catch (_) {} }
         let saved = true; try { await fbSet(`giaAccess/requests/${id}`, req); } catch (_) { saved = false; }
         webhookPost({ type: 'ACCESS_REQUEST', ...req });
@@ -321,8 +328,9 @@
     try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}
     safeLog('LOGIN', '-', `Acesso ao painel G.ia (${u.role} · ${u.hubName || ''})`);
     iniciarApp();
+    if (String(u.role || '').toUpperCase() === 'EXTERNO') setTimeout(() => { try { global.openView('view-romaneio'); } catch (_) {} }, 600);
   }
-  function askNewPassword(record, done) {
+  function askNewPassword(record, done, provisoria) {
     modal(`<h3>Crie sua senha definitiva</h3><p style="color:var(--text-muted);font-size:13px">Você entrou com uma senha provisória. Defina uma senha nova para continuar.</p>
       <label>Nova senha (mín. 6 caracteres)</label><input type="password" id="fm-np1" class="form-control">
       <label>Repetir senha</label><input type="password" id="fm-np2" class="form-control">
@@ -332,8 +340,24 @@
         const a = m.querySelector('#fm-np1').value, b = m.querySelector('#fm-np2').value, msg = m.querySelector('#fm-np-msg');
         if (a.length < 6) { msg.textContent = 'A senha precisa ter ao menos 6 caracteres.'; return; }
         if (a !== b) { msg.textContent = 'As senhas não conferem.'; return; }
-        try { await firebase.auth().currentUser.updatePassword(a); await fbUpdate(`giaProfiles/${idKey(record.id)}`, { mustChangePassword: false, passChangedAt: nowIso() }); }
-        catch (e) { msg.textContent = (e && e.code === 'auth/requires-recent-login') ? 'Sua sessão expirou. Entre de novo com a senha provisória.' : 'Não foi possível salvar a senha agora. Tente de novo.'; return; }
+        const btn = m.querySelector('#fm-np-ok'); btn.disabled = true; msg.textContent = 'Salvando…';
+        const user = firebase.auth().currentUser;
+        if (!user) { btn.disabled = false; msg.textContent = 'Sua sessão caiu. Entre de novo com a senha provisória.'; return; }
+        try {
+          /* entra de novo com a senha provisória antes de trocar (o Firebase recusa a troca se o login não for recente) */
+          if (provisoria && user.email) { try { await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, provisoria)); } catch (_) {} }
+          await user.updatePassword(a);
+        } catch (e) {
+          btn.disabled = false; const c = (e && e.code) || '';
+          msg.textContent = c === 'auth/requires-recent-login' ? 'Sua sessão expirou. Saia e entre de novo com a senha provisória.'
+            : /weak-password|password-does-not-meet/.test(c) ? 'Senha fraca: use 8 ou mais caracteres, com letras e números.'
+            : c === 'auth/network-request-failed' ? 'Sem internet agora. Tente de novo.'
+            : 'Não foi possível salvar a senha (' + (c || 'erro') + '). Envie este código ao administrador.';
+          return;
+        }
+        /* a senha já foi trocada: marca no perfil; se a regra do banco não deixar, marca num lugar que todo usuário logado pode gravar */
+        try { await fbUpdate(`giaProfiles/${idKey(record.id)}`, { mustChangePassword: false, passChangedAt: nowIso() }); }
+        catch (_) { try { await firebase.database().ref(`giaFm/senhaTrocada/${user.uid}`).set({ at: nowIso(), id: String(record.id || '') }); } catch (_) {} }
         safeLog('SENHA_DEFINITIVA', record.id, 'Senha definitiva criada no primeiro acesso');
         close(); done();
       };
@@ -360,7 +384,9 @@
       cloudLogin(u, p).then((rec) => {
         if (!rec) return orig.apply(self, args);
         const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], opsAccess: rec.opsAccess || '', hubScope: rec.hubScope || 'HUB', cloud: true });
-        if (rec.mustChangePassword === true) askNewPassword(rec, go); else go();
+        if (rec.mustChangePassword !== true) return go();
+        const uid = firebase.auth().currentUser && firebase.auth().currentUser.uid;
+        firebase.database().ref(`giaFm/senhaTrocada/${uid}`).once('value').then((sn) => { if (sn.exists()) go(); else askNewPassword(rec, go, p); }).catch(() => askNewPassword(rec, go, p));
       }).catch(() => orig.apply(self, args));
     };
     wrapped.__fm = true; global.fazerLogin = wrapped;
@@ -408,7 +434,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = isCourse() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos') ? '' : 'none');
+      b.style.display = strictViews() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos') ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -416,6 +442,7 @@
     });
     const usersBtn = $('menu-users-btn'); // controle de acessos só para ADMIN (regra existente do sistema)
     if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
+    if (isExterno()) doc.querySelectorAll('.sidebar button, .sidebar .nav-item').forEach((b) => { const t = b.getAttribute('onclick') || '', v = b.dataset.fmView || ((/openView\('([^']+)'/.exec(t) || [])[1]); if (v && !EXT_VIEWS.includes(v)) b.style.display = 'none'; });
     if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('button, .badge, .chip, span, div').forEach((e) => { if (e.children.length > 1) return; const t = (e.textContent || '').trim(); if (/^(Modo Operador|Sincronizar$|Raio:)/.test(t) || /^Unidade Ativa/i.test(t)) e.style.display = 'none'; });
     if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
   }
@@ -1425,7 +1452,7 @@
     box.querySelectorAll('[data-fm-edit]').forEach((b) => { b.onclick = () => permDialog(users[b.dataset.fmEdit]); });
     box.querySelectorAll('[data-fm-del]').forEach((b) => { b.onclick = async () => { if (!confirm('Remover este acesso?')) return; { const pr = users[b.dataset.fmDel]; if (pr && pr.uid) await fbSet(`giaUid/${pr.uid}`, null); await fbSet(`giaProfiles/${b.dataset.fmDel}`, null); } safeLog('USER_DELETE', b.dataset.fmDel, 'Acesso removido (nuvem)'); renderCloudUsers(); }; });
   }
-  const ROLES = [['ANALISTA', 'Analista (só a sua operação)'], ['LIDER', 'Líder (só o seu setor LM ou FM)'], ['GESTOR', 'Gestor (todos os hubs, sem configurações)'], ['OPERADOR_CURSO', 'Auxiliar de Logística (somente curso)'], ['EXT', 'Conta técnica (extensão ou PC de mesa)'], ['ADMIN', 'Administrador']];
+  const ROLES = [['ANALISTA', 'Analista (só a sua operação)'], ['LIDER', 'Líder (só o seu setor LM ou FM)'], ['GESTOR', 'Gestor (todos os hubs, sem configurações)'], ['OPERADOR_CURSO', 'Auxiliar de Logística (somente curso)'], ['EXT', 'Conta técnica (extensão ou PC de mesa)'], ['EXTERNO', 'Outro hub (sem dados de Campo Grande: só romaneio, relatórios, curso e idioma)'], ['ADMIN', 'Administrador']];
   const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1].replace(/ \(.*/, '');
   const roleOptions = (cur) => ROLES.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(n)}</option>`).join('');
   const scopeSelect = (id, cur, role) => { const v = cur || (role === 'GESTOR' || role === 'ADMIN' ? 'ALL' : 'HUB'); return `<label>Alcance de hubs</label><select id="${id}" class="form-control"><option value="HUB" ${v === 'HUB' ? 'selected' : ''}>Só o hub dele</option><option value="ALL" ${v === 'ALL' ? 'selected' : ''}>Todos os hubs</option></select>`; };
@@ -1450,7 +1477,7 @@
   }
   function approveDialog(id) {
     const r = (st.requests || {})[id]; if (!r) return;
-    const gr = guessRole(r.cargo);
+    const gr = r.externo || (r.hubName && !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(r.hubName).toLowerCase())) ? 'EXTERNO' : guessRole(r.cargo);
     modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
       <label>Perfil</label><select id="fm-ap-role" class="form-control">${roleOptions(gr)}</select>
       <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
@@ -1467,7 +1494,7 @@
         const roleSel = m.querySelector('#fm-ap-role').value;
         try {
           const { uid, v } = await provisionAccount(key, pass);
-          const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, hubScope: m.querySelector('#fm-ap-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
+          const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, hubScope: m.querySelector('#fm-ap-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
           await fbSet(`giaProfiles/${key}`, rec);
           await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' });
           safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name} · ${rec.opsAccess})`);
@@ -1490,7 +1517,7 @@
       m.querySelector('#fm-pm-ok').onclick = async () => {
         const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
         const role = m.querySelector('#fm-pm-role').value;
-        await fbUpdate(`giaProfiles/${idKey(rec.id)}`, { role, hubKey: hub.key, hubName: hub.name, allowedViews: role === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value, hubScope: m.querySelector('#fm-pm-scope').value });
+        await fbUpdate(`giaProfiles/${idKey(rec.id)}`, { role, hubKey: hub.key, hubName: hub.name, allowedViews: role === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : role === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value, hubScope: m.querySelector('#fm-pm-scope').value });
         safeLog('USER_PERMISSION', rec.id, 'Permissões atualizadas'); close(); renderCloudUsers();
       };
     });
