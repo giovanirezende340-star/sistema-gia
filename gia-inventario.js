@@ -6,7 +6,7 @@
   if (global.GIA_INV) return;
   var doc = document, TZ = 'America/Campo_Grande';
   var COR = { atraso: '#f59e0b', avaria: '#ef4444', sumido: '#a855f7', bipe: '#3b82f6', retido: '#64748b', outroHub: '#06b6d4', ok: '#22c55e' };
-  var S = { ym: '', sub: 'visao', rec: {}, recAt: 0, miss: {}, missAt: 0, missBusy: false, unsubs: [], bound: '' };
+  var S = { ym: '', dia: '', inv: {}, sub: 'visao', rec: {}, recAt: 0, miss: {}, missAt: 0, missBusy: false, unsubs: [], bound: '' };
   var $ = function (id) { return doc.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var fbdb = function () { try { return global.firebase && firebase.apps && firebase.apps.length && firebase.database ? firebase.database() : null; } catch (_) { return null; } };
@@ -24,10 +24,10 @@
   /* ---------- sub-abas ---------- */
   var GRUPOS = [
     ['Visão do mês', [['visao', 'Visão do mês']]],
-    ['A. Fluxo do pacote no hub', [['atrasados', 'Pacotes atrasados'], ['backlog', 'Backlog (piso)'], ['bipe', 'Só primeiro bipe'], ['sweeper', 'Parcel Sweeper']]],
+    ['A. Fluxo do pacote no hub', [['atrasados', 'Pacotes atrasados'], ['backlog', 'Backlog (piso)'], ['bipe', 'Só primeiro bipe'], ['sweeper', 'Parcel Sweeper'], ['fmlm', 'FM/LM']]],
     ['B. Qualidade', [['avarias', 'Avarias'], ['reemb', 'Reembalados'], ['missort', 'Missort'], ['dupl', 'Duplicados']]],
-    ['C. Tratativa e destino', [['trat', 'Tratativas'], ['retidos', 'Retidos'], ['outrohub', 'Outro hub'], ['reversa', 'Reversa'], ['liquidez', 'Liquidez'], ['descarte', 'Descarte'], ['lost', 'Lost']]],
-    ['D. Entrega', [['endereco', 'Endereço errado e tentativas'], ['espera', 'Em espera / reentrega'], ['coube', 'Não coube no veículo'], ['autoadd', 'Auto-add']]]
+    ['C. Tratativa e destino', [['trat', 'Tratativas'], ['retidos', 'Retidos'], ['outrohub', 'Outro hub'], ['reversa', 'Reversa'], ['liquidez', 'Liquidez'], ['descarte', 'Descarte'], ['lost', 'Lost'], ['devxpt', 'Devoluções XPT']]],
+    ['D. Entrega', [['endereco', 'Endereço errado e tentativas'], ['espera', 'Em espera / reentrega'], ['coube', 'Não coube no veículo'], ['autoadd', 'Auto-add'], ['retorno', 'Retorno de motorista']]]
   ];
   var FONTE = {
     atrasados: ['F2 Rastreio de pedidos + F4 Detalhes de ocorrências', 'Pedidos › Rastreio de pedidos (#/orderTracking), Station Atual = LM Campo Grande'],
@@ -47,10 +47,13 @@
     endereco: ['F1 + F2 + F4', 'Pedido de Exceção, Rastreio e Detalhes de ocorrências (#/exceptionOnholdList)'],
     espera: ['F4 Detalhes de ocorrências', 'Tratativa de exceção › Detalhes de ocorrências (#/exceptionOnholdList)'],
     coube: ['F1 Pedido de Exceção', 'Tratativa de exceção › Pedido de Exceção (#/exceptionOrder)'],
+    retorno: ['Delivery V3.0 (lista de ATs, detalhe da AT) + histórico do BR', 'Painel › Entrega/Devolução › Delivery(V3.0) (#/driverOverview/delivery/v3)'],
     autoadd: ['F3 Detalhe do pedido + F9 captura do recebimento', 'Detalhe do pedido (operador "Polygon Auto Add") e bipes verdes do recebimento']
   };
   var EXPLICA = {
     visao: 'Resumo do mês corrente (dia 1 até hoje), só LM 5838. Cada cartão conta o seu próprio número; nada é somado entre si.',
+    devxpt: 'Viagens que os XPTs do interior mandam de volta ao hub (TOs/sacas com pacotes não entregues). Nível viagem; detalhe por TO/BR aguardando captura.',
+    fmlm: 'Transferência interna: pacotes que o FM recebe dos vendedores e manda ao LM. É recebimento normal, não devolução.',
     missort: 'Pacotes que a conferência marcou como incorretos (rota errada), BRs únicos. Vem da auditoria do SPX, lida pela extensão.'
   };
 
@@ -59,6 +62,7 @@
     var d = fbdb(); if (!d) return; var ym = S.ym || nowYm(); if (S.bound === ym) return;
     S.unsubs.forEach(function (u) { try { u(); } catch (_) {} }); S.unsubs = []; S.rec = {}; S.bound = ym;
     [ym, prevYm(ym)].forEach(function (m) { var r = d.ref('giaFm/invResumo/' + m), h = r.on('value', function (sn) { S.rec[m] = sn.val() || {}; S.recAt = Date.now(); render(); }, function () {}); S.unsubs.push(function () { r.off('value', h); }); });
+    var ri = d.ref('giaFm/invViagens/' + ym), hi = ri.on('value', function (sn) { S.inv[ym] = sn.val() || {}; render(); }, function () {}); S.unsubs.push(function () { ri.off('value', hi); });
     S.miss = {}; S.missAt = 0;
   }
   function loadMiss(ym) {
@@ -128,6 +132,41 @@
       '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>Rotas onde mais apareceu (top 10)</span></div>' + (rotas.length ? hbars(rotas, COR.bipe) : '<div style="color:var(--text-muted);padding:8px">Nenhum no mês.</div>') + '</div>' +
       '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Quem buscou / quem não buscou está na aba <b>Incorretos na conferência</b>. Os motivos de tratativa "Miss Sorting 3PL" (F1) entram quando a fonte for capturada.</div>';
   }
+
+  /* ---------- Devoluções XPT e FM/LM (nível viagem; vem da lista de viagens do SPX) ---------- */
+  var STSPX = { 5: 'Pendente', 10: 'Pendente', 40: 'Em trânsito', 50: 'Arrived', 60: 'Unseal', 90: 'Completed' };
+  function invViagens(ym, k) {
+    var devs = S.inv[ym] || {}, mapa = {}; Object.keys(devs).forEach(function (pc) { var v = devs[pc]; if (!v || !v.v) return; var t = Date.parse(v.at || 0) || 0; Object.keys(v.v).forEach(function (lh) { var x = v.v[lh]; if (x.k !== k) return; if (!mapa[lh] || t >= mapa[lh].__t) { x.__t = t; x.lh = lh; mapa[lh] = x; } }); });
+    return Object.keys(mapa).map(function (l) { return mapa[l]; });
+  }
+  var hmdm = function (u) { if (!(u > 0)) return '—'; return new Date(u * 1000).toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+  function tagV(x) {
+    var falta = Math.max(0, (x.e || 0) - (x.r || 0));
+    if (x.st >= 90) return '<span style="padding:2px 8px;border-radius:999px;background:rgba(34,197,94,.18);color:#86efac;font-size:11px">finalizada</span>';
+    if (falta > 0 || x.p > 0) return '<span style="padding:2px 8px;border-radius:999px;background:rgba(239,68,68,.2);color:#fca5a5;font-size:11px">faltam ' + falta + ' TOs' + (x.p ? ' / ' + x.p + ' pedidos' : '') + '</span>';
+    if (x.c > 0 && x.e > 0) return '<span style="padding:2px 8px;border-radius:999px;background:rgba(148,163,184,.22);font-size:11px">recebida — finalizar no SPX</span>';
+    return '<span style="font-size:11px;color:var(--text-muted)">ainda não chegou</span>';
+  }
+  function viagensSub(k, titulo) {
+    var ym = S.ym || nowYm(), hoje = cgDate(Date.now()), dia = S.dia || hoje; if (dia.slice(0, 7) !== ym) dia = ym === nowYm() ? hoje : ym + '-01';
+    var tem = !!S.inv[ym] && Object.keys(S.inv[ym]).length, mes = invViagens(ym, k), doDia = mes.filter(function (x) { return x.dia === dia; });
+    if (!tem) return '<div class="panel-box"><div style="padding:14px;color:var(--text-muted)">Sem dados (viagens ' + esc(titulo) + '): a extensão 1.9.36 no PC do LM ainda não enviou. Nunca mostro 0 no lugar de "sem dados".</div></div>';
+    var soma = function (a, f) { return a.reduce(function (t, x) { return t + (x[f] || 0); }, 0); };
+    var card = function (nome, a) { var rec = a.filter(function (x) { return x.c > 0; }), e = soma(rec, 'e'), r = soma(rec, 'r'), fal = Math.max(0, e - r), ped = soma(rec, 'p');
+      return kpi('Viagens ' + nome, a.length ? rec.length + ' recebidas' : 'sem dados', a.length ? a.length + ' no total (inclui as que ainda não chegaram)' : '', COR.ok) + kpi('TOs recebidas / esperadas ' + nome, a.length ? nf(r) + ' / ' + nf(e) : '—', a.length ? 'BRs únicos: aguardando captura do detalhe por TO' : '', COR.bipe) + kpi('Faltando ' + nome, a.length ? fal + ' TOs · ' + ped + ' pedidos' : '—', 'ainda sem chegar ao hub', fal || ped ? COR.avaria : '#64748b'); };
+    var porX = {}; doDia.forEach(function (x) { var o = porX[x.x] || (porX[x.x] = { n: 0, e: 0, r: 0 }); o.n++; o.e += x.e || 0; o.r += x.r || 0; });
+    var chips = k === 'x' ? Object.keys(porX).map(function (n) { return '<span style="padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.07);margin:0 6px 6px 0;font-size:12px;display:inline-block">' + esc(n) + ' · ' + porX[n].n + ' viag. · ' + porX[n].r + '/' + porX[n].e + ' TOs</span>'; }).join('') : '';
+    var dias = daysOf(ym), serie = dias.map(function (d) { if (d > hoje) return null; var a = mes.filter(function (x) { return x.dia === d && x.c > 0; }); return a.length ? soma(a, 'r') : null; });
+    var linhas = doDia.slice().sort(function (a, b) { return (b.c || 0) - (a.c || 0); }).map(function (x) {
+      return '<tr><td><b>' + esc(x.lh) + '</b>' + (k === 'x' ? '<br><small>' + esc(x.x) + '</small>' : '') + '</td><td>' + hmdm(x.c) + '</td><td><b>' + (x.r || 0) + '/' + (x.e || 0) + '</b></td><td>' + (x.p || 0) + '</td><td>' + (Math.max(0, (x.e || 0) - (x.r || 0))) + '</td><td>' + esc(x.vo || '—') + '</td>' + (k === 'f' ? '<td>' + (x.o ? esc(x.o.o) + ' · ' + esc(x.o.n) : '—') + '</td>' : '') + '<td>' + esc(STSPX[x.st] || x.st) + '</td><td>' + tagV(x) + '</td></tr>'; }).join('');
+    return '<div style="margin-bottom:8px;font-size:12px">Dia (pela chegada, Campo Grande): <input type="date" value="' + esc(dia) + '" class="form-control" style="width:auto;display:inline-block" onchange="GIA_INV.dia(this.value)"></div>' +
+      '<div style="font-size:11px;color:var(--text-muted)">Cartões do DIA ' + dia.slice(8) + '/' + dia.slice(5, 7) + '</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px">' + card('do dia', doDia) + '</div>' +
+      '<div style="font-size:11px;color:var(--text-muted)">Cartões do MÊS (' + esc(ymLabel(ym)) + ')</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px">' + card('do mês', mes) + '</div>' +
+      (chips ? '<div style="margin-bottom:10px"><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Por XPT no dia</div>' + chips + '</div>' : '') +
+      '<div class="panel-box"><div class="panel-title"><span>' + esc(titulo) + ' do dia · ' + doDia.length + '</span></div>' + (linhas ? '<div style="overflow:auto"><table><thead><tr><th>LH</th><th>Chegada</th><th>TOs rec./esp.</th><th>Pedidos pend.</th><th>Faltam TOs</th><th>Embalagem pend.</th>' + (k === 'f' ? '<th>Recebeu</th>' : '') + '<th>Status SPX</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>' : '<div style="padding:10px;color:var(--text-muted)">Nenhuma viagem neste dia.</div>') + '</div>' +
+      '<div class="panel-box" style="margin-top:12px"><div class="panel-title"><span>TOs recebidas por dia</span></div>' + (serie.some(function (v) { return v != null; }) ? lineChart(dias, serie, k === 'x' ? COR.outroHub : COR.ok, 0) : '<div style="padding:10px;color:var(--text-muted)">Sem dados no mês.</div>') + '</div>' +
+      '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Detalhe por TO e por BR (motivo da devolução): <b>aguardando captura</b> — fontes: Entrada › Lista de TO (#/hubToManagement) e histórico do BR. ' + (k === 'x' ? 'Pacote de devolução XPT não entra de novo em Recebidos; a sobra (TOs faltando) não vira Sumidos sozinha.' : 'Os pacotes FM/LM contam em Recebidos (recebimento normal); nunca viram devolução, Sumidos ou Backlog só por virem do FM.') + ' A viagem 100% recebida e aberta é finalizada por você no SPX; este sistema nunca finaliza.</div>';
+  }
   function aguardando(id, nome) {
     var f = FONTE[id] || ['—', '—'];
     return '<div class="panel-box"><div style="padding:14px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(nome) + '</div><div style="color:#fcd34d;margin-bottom:8px">Aguardando captura da fonte.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>' + esc(f[0]) + '</b><br>Tela do SPX a abrir no modo aprender: <b>' + esc(f[1]) + '</b><br>Enquanto isso esta sub-aba não mostra números (nunca zero) e não soma nada de outras sub-abas.</div></div></div>';
@@ -137,15 +176,16 @@
     var root = $('inv-root'), v = $('view-inventario'); if (!root || !v || !v.classList.contains('active')) return;
     var ym = S.ym || nowYm();
     var menu = GRUPOS.map(function (g) { return '<div style="margin-bottom:6px"><span style="font-size:11px;color:var(--text-muted);margin-right:8px">' + esc(g[0]) + '</span>' + g[1].map(function (s) { var on = S.sub === s[0]; return '<button class="btn btn-sm ' + (on ? 'btn-primary' : 'btn-secondary') + '" style="margin:0 4px 4px 0' + (FONTE[s[0]] && s[0] !== 'missort' ? ';opacity:.8' : '') + '" onclick="GIA_INV.sub(\'' + s[0] + '\')">' + esc(s[1]) + '</button>'; }).join('') + '</div>'; }).join('');
-    var body = S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : aguardando(S.sub, nomeSub(S.sub));
+    var body = S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : aguardando(S.sub, nomeSub(S.sub));
     root.innerHTML = '<div class="panel-box"><div class="panel-title"><span>Inventário</span><span style="display:flex;gap:8px;align-items:center"><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></span></div>' + menu +
       '<div style="font-size:12px;color:var(--text-muted);margin:6px 0 10px"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div>' + body + '</div>';
     if (S.sub === 'visao' || S.sub === 'missort') { try { loadMiss(ym); } catch (e) { S.missBusy = false; console.warn('[GIA-INV]', e); } }
   }
   global.GIA_INV = {
     sub: function (id) { S.sub = id; render(); },
+    dia: function (v) { if (v) { S.dia = v; render(); } },
     mes: function (v) { if (v) { S.ym = v; S.bound = ''; S.miss = {}; S.missAt = 0; bind(); render(); } },
-    state: S, recMes: recMes, missMes: missMes, daysOf: daysOf
+    state: S, invViagens: invViagens, recMes: recMes, missMes: missMes, daysOf: daysOf
   };
 
   function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }

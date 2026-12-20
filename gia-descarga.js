@@ -94,12 +94,15 @@
   var tag = function (c) { return c.dia && c.dia < (S.day || opDayNow()) ? ' <span style="font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(148,163,184,.2)">herdada de ' + c.dia.slice(8) + '/' + c.dia.slice(5, 7) + '</span>' : ''; };
   var cab = function (c) { return '<b>' + esc(c.lh) + '</b>' + tag(c) + '<br><small>' + esc(c.onda) + ' · ' + esc(c.v.orig || '—') + '</small>'; };
   var vol = function (v) { return esc(v.vol || '—'); };
+  var curto = function (n) { var p = String(n || '').trim().split(/\s+/); return p.length <= 3 ? p.join(' ') : p[0] + ' ' + p.slice(1, -1).map(function (x) { return x[0] + '.'; }).join(' ') + ' ' + p[p.length - 1]; };
+  var opTxt = function (o) { return o ? esc(o.o) + ' · ' + esc(curto(o.n)) : ''; };
+  var NAOREG = '—<br><small>operador não registrado</small>';
 
   /* ---------- Descarregamento ---------- */
   function renderDescarga() {
     var root = $('desc-root'); if (!root) return;
     var day = S.day || opDayNow(), w = win(day), agora = Math.floor(Date.now() / 1000), h = health(), m = merged();
-    var all = m.trips.map(function (t) { return carreta(t, agora); });
+    var all = m.trips.filter(function (t) { return !(/^XPT[_-]/i.test(t.orig || '') || /^FM\b/i.test(t.orig || '') || /LH INTERNO/i.test(t.mot || '') || t.placa === 'AAA1234'); }).map(function (t) { return carreta(t, agora); });   // devolução XPT e FM/LM são inventário, não carreta
     /* Descarregadas: fim da descarga dentro do dia operacional (D-1 20:00 → D 20:00). Demais blocos: só ativas do dia; antigas só se ainda Aguardando/Descarregando ("herdada"). */
     var fins = all.filter(function (c) { return c.fim && c.fim >= w[0] && c.fim < w[1]; }).sort(function (a, b) { return b.fim - a.fim; });
     var ativas = all.filter(function (c) { return !c.fim; });
@@ -115,17 +118,18 @@
     /* 1) Descarregadas no dia */
     var medAte = 0, nAte = 0, medDec = 0, nDec = 0; fins.forEach(function (c) { if (c.ateLacre > 0) { medAte += c.ateLacre; nAte++; } if (c.dec > 0) { medDec += c.dec; nDec++; } });
     var comDec = fins.filter(function (c) { return c.dec > 0; }), rap = comDec.slice().sort(function (a, b) { return a.dec - b.dec; })[0], len = comDec.slice().sort(function (a, b) { return b.dec - a.dec; })[0];
-    var b1 = tabela(['LH · onda · origem', 'Chegada', 'Até abrir o lacre', 'Descarga', 'Total no hub', 'TOs', 'Ritmo médio'], fins.map(function (c) {
-      return '<tr><td>' + cab(c) + '</td><td>' + dm(c.cheg) + '</td><td>' + (c.ateLacre > 0 ? dur(c.ateLacre) : '—') + '</td><td>' + (c.lacre ? dur(c.dec) : '—<br><small>início não registrado</small>') + '</td><td>' + (c.total ? dur(c.total) : '—') + '</td><td><b>' + (c.v.esp || c.v.desc || '—') + '</b>' + (c.v.prob ? '<br><small style="color:#fca5a5">' + c.v.prob + ' c/ problema</small>' : '') + '</td><td>' + (c.ritmo ? c.ritmo + ' TOs/h' : '—') + '</td></tr>'; }), 'Nenhuma carreta terminou a descarga neste dia operacional ainda.') +
+    var b1 = tabela(['LH · onda · origem', 'Operador', 'Chegada', 'Até abrir o lacre', 'Descarga', 'Total no hub', 'TOs', 'Ritmo médio'], fins.map(function (c) {
+      var ab = c.v.ab, fn = c.v.fn, opc = !ab && !fn ? NAOREG : (ab && fn && ab.o === fn.o) ? '<small>Abriu e finalizou</small><br>' + opTxt(ab) : (ab ? '<small>Abriu:</small> ' + opTxt(ab) : '<small>Abriu:</small> —') + '<br>' + (fn ? '<small>Finalizou:</small> ' + opTxt(fn) : '<small>Finalizou:</small> —');
+      return '<tr><td>' + cab(c) + '</td><td style="font-size:12px">' + opc + '</td><td>' + dm(c.cheg) + '</td><td>' + (c.ateLacre > 0 ? dur(c.ateLacre) : '—') + '</td><td>' + (c.lacre ? dur(c.dec) : '—<br><small>início não registrado</small>') + '</td><td>' + (c.total ? dur(c.total) : '—') + '</td><td><b>' + (c.v.esp || c.v.desc || '—') + '</b>' + (c.v.prob ? '<br><small style="color:#fca5a5">' + c.v.prob + ' c/ problema</small>' : '') + '</td><td>' + (c.ritmo ? c.ritmo + ' TOs/h' : '—') + '</td></tr>'; }), 'Nenhuma carreta terminou a descarga neste dia operacional ainda.') +
       (fins.length ? '<div style="font-size:12px;color:var(--text-muted);margin-top:8px">Média até abrir o lacre: <b>' + (nAte ? dur(medAte / nAte) : '—') + '</b> · média de descarga: <b>' + (nDec ? dur(medDec / nDec) : '—') + '</b> · mais rápida: <b>' + (rap ? esc(rap.lh.slice(-6)) + ' ' + dur(rap.dec) : '—') + '</b> · mais lenta: <b>' + (len ? esc(len.lh.slice(-6)) + ' ' + dur(len.dec) : '—') + '</b></div>' : '');
 
     /* 2) Descarregando agora (cronômetro ao vivo) */
-    var b2 = tabela(['LH · onda · origem', 'Progresso (TOs)', 'Faltam', 'Tempo de descarga', 'Ritmo', 'Previsão de término', 'Até abrir o lacre'], desc.map(function (c) {
+    var b2 = tabela(['LH · onda · origem', 'Descarregando', 'Progresso (TOs)', 'Faltam', 'Tempo de descarga', 'Ritmo', 'Previsão de término', 'Até abrir o lacre'], desc.map(function (c) {
       var v = c.v, pct = v.esp ? Math.min(100, Math.round(v.desc / v.esp * 100)) : 0;
-      return '<tr><td>' + cab(c) + '</td><td style="min-width:170px"><b>' + v.desc + '/' + (v.esp || '—') + '</b><div style="background:rgba(148,163,184,.18);border-radius:6px;height:8px;margin-top:4px"><div style="width:' + pct + '%;background:#38bdf8;height:8px;border-radius:6px"></div></div></td><td>' + c.falta + ' TOs' + (v.ped ? '<br><small>' + v.ped + ' pedidos no total</small>' : '') + '</td><td>' + (c.lacre ? live(c.lacre) : '—') + '</td><td>' + (c.ritmo ? c.ritmo + ' TOs/h' : '—') + '</td><td>' + (c.prev ? hm(c.prev) + ' <small>(~' + dur(c.prev - agora) + ')</small>' : '—') + '</td><td>' + (c.ateLacre > 0 ? dur(c.ateLacre) : '—') + '</td></tr>'; }), 'Nenhuma carreta com o lacre aberto agora.');
+      return '<tr><td>' + cab(c) + '</td><td style="font-size:12px">' + (v.ab ? opTxt(v.ab) : NAOREG) + '</td><td style="min-width:170px"><b>' + v.desc + '/' + (v.esp || '—') + '</b><div style="background:rgba(148,163,184,.18);border-radius:6px;height:8px;margin-top:4px"><div style="width:' + pct + '%;background:#38bdf8;height:8px;border-radius:6px"></div></div></td><td>' + c.falta + ' TOs' + (v.ped ? '<br><small>' + v.ped + ' pedidos pendentes</small>' : '') + '</td><td>' + (c.lacre ? live(c.lacre) : '—') + '</td><td>' + (c.ritmo ? c.ritmo + ' TOs/h' : '—') + '</td><td>' + (c.prev ? hm(c.prev) + ' <small>(~' + dur(c.prev - agora) + ')</small>' : '—') + '</td><td>' + (c.ateLacre > 0 ? dur(c.ateLacre) : '—') + '</td></tr>'; }), 'Nenhuma carreta com o lacre aberto agora.');
 
     /* 3) Aguardando descarga (fila: quem chegou primeiro aparece primeiro; cor pela espera) */
-    var b3 = tabela(['#', 'LH · onda · origem', 'Chegada', 'Esperando há', 'TOs', 'Pedidos', 'Volume'], patio.map(function (c, i) {
+    var b3 = tabela(['#', 'LH · onda · origem', 'Chegada', 'Esperando há', 'TOs', 'Pedidos pend.', 'Volume'], patio.map(function (c, i) {
       var cor = c.espera > 7200 ? '#ef4444' : c.espera > 3600 ? '#f59e0b' : '#22c55e';
       return '<tr style="border-left:4px solid ' + cor + '"><td>' + (i + 1) + '</td><td>' + cab(c) + '</td><td>' + dm(c.cheg) + '</td><td style="color:' + cor + '">' + (c.cheg ? live(c.cheg) : '—') + '</td><td>' + (c.v.esp || '—') + '</td><td>' + (c.v.ped || '—') + '</td><td><small>' + vol(c.v) + '</small></td></tr>'; }), 'Nenhuma carreta aguardando no pátio.');
     var b3x = '<span style="font-size:12px;color:var(--text-muted)">verde até 1h · âmbar 1–2h · vermelho acima de 2h</span>';
@@ -137,6 +141,11 @@
     /* 5) Carregando no SoC */
     var b5 = tabela(['LH · onda · origem', 'STD previsto (saída planejada)', 'STA (chegada prevista)', 'TOs'], soc.map(function (c) { return '<tr><td>' + cab(c) + '</td><td>' + dm(c.v.o_std || 0) + '</td><td>' + dm(c.v.sta) + '</td><td>' + (c.v.esp || '—') + '</td></tr>'; }), 'Nenhuma carreta carregando no SoC.');
 
+    /* ranking do dia: uma vez por LH, pelo operador que finalizou (ou, sem ele, o que abriu o lacre) */
+    var rk = {}; fins.forEach(function (c) { var o = c.v.fn || c.v.ab; if (!o) return; var r = rk[o.o] || (rk[o.o] = { o: o.o, n: o.n, q: 0, t: 0, nt: 0 }); r.q++; if (c.dec > 0) { r.t += c.dec; r.nt++; } });
+    var rank = Object.keys(rk).map(function (k) { return rk[k]; }).sort(function (a, b) { return b.q - a.q || a.t - b.t; });
+    var semOp = fins.filter(function (c) { return !(c.v.fn || c.v.ab); }).length;
+    var bRank = tabela(['#', 'Operador', 'Carretas descarregadas', 'Tempo médio de descarga'], rank.map(function (r, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.o) + ' · ' + esc(curto(r.n)) + '</td><td><b>' + r.q + '</b></td><td>' + (r.nt ? dur(r.t / r.nt) : '—') + '</td></tr>'; }), 'Sem operador registrado ainda.') + (semOp ? '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">' + semOp + ' carreta(s) sem operador registrado (a extensão não viu a mudança). Cada carreta conta uma vez.</div>' : '');
     /* por onda (esperadas, descarregadas, tempo da onda) — cada onda conta só as suas carretas */
     var doDia = all.filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }), ondas = {};
     doDia.forEach(function (c) { (ondas[c.onda] = ondas[c.onda] || []).push(c); });
@@ -149,7 +158,7 @@
       '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:' + (h.ok ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.16)') + ';color:' + (h.ok ? '#86efac' : '#fca5a5') + '">' + esc(h.ok ? h.msg : (h.msg.indexOf('Dados parados') === 0 ? 'Extensão sem leitura. ' : '') + h.msg) + '</div>' +
       '<div' + (h.parado ? ' style="opacity:.45"' : '') + '>' + faixa +
       (porOnda ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">' + porOnda + '</div>' : '') +
-      box('1. Descarregadas no dia', fins.length, b1) + box('2. Descarregando agora', desc.length, b2) + box('3. Aguardando descarga (pátio)', patio.length, b3, b3x) + box('4. Na estrada', estrada.length, b4) + box('5. Carregando no SoC', soc.length, b5) +
+      box('1. Descarregadas no dia', fins.length, b1) + box('2. Descarregando agora', desc.length, b2) + box('3. Aguardando descarga (pátio)', patio.length, b3, b3x) + box('4. Na estrada', estrada.length, b4) + box('5. Carregando no SoC', soc.length, b5) + box('Ranking do dia · quem descarregou', rank.length, bRank) +
       '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Só Inbound com destino neste hub; canceladas nunca aparecem. Horários de Campo Grande (a tela do SPX mostra UTC). Dia operacional de ' + dm(w[0]) + ' até ' + dm(w[1]) + '. Cada bloco conta só as suas carretas.</div></div></div>';
   }
 
@@ -197,8 +206,8 @@
     setCorte: function (v) { S.corte = Number(v) || 20; try { localStorage.setItem('giaDescCorte', String(S.corte)); } catch (_) {} renderAll(); },
     toggleCity: function (k) { S.openCity[k] = !S.openCity[k]; renderXpt(); },
     csvDesc: function () {
-      var day = S.day || opDayNow(), w = win(day), ag = Math.floor(Date.now() / 1000), rows = [['LH', 'Onda', 'Origem', 'Chegada', 'Lacre aberto', 'Fim da descarga', 'TOs descarregados', 'TOs esperados', 'Com problema', 'Pedidos', 'Volume', 'Situação', 'Até abrir o lacre', 'Tempo de descarga', 'Total no hub']];
-      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, full(c.cheg), full(c.lacre), full(c.fim), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.ateLacre), dur(c.dec), dur(c.total)]); });
+      var day = S.day || opDayNow(), w = win(day), ag = Math.floor(Date.now() / 1000), rows = [['LH', 'Onda', 'Origem', 'Abriu o lacre (operador)', 'Finalizou (operador)', 'Chegada', 'Lacre aberto', 'Fim da descarga', 'TOs descarregados', 'TOs esperados', 'Com problema', 'Pedidos', 'Volume', 'Situação', 'Até abrir o lacre', 'Tempo de descarga', 'Total no hub']];
+      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, v.ab ? v.ab.o + ' ' + v.ab.n : '', v.fn ? v.fn.o + ' ' + v.fn.n : '', full(c.cheg), full(c.lacre), full(c.fim), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.ateLacre), dur(c.dec), dur(c.total)]); });
       csv('descarregamento-' + day + '.csv', rows);
     },
     csvXpt: function () {
