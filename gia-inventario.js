@@ -6,7 +6,7 @@
   if (global.GIA_INV) return;
   var doc = document, TZ = 'America/Campo_Grande';
   var COR = { atraso: '#f59e0b', avaria: '#ef4444', sumido: '#a855f7', bipe: '#3b82f6', retido: '#64748b', outroHub: '#06b6d4', ok: '#22c55e' };
-  var S = { ym: '', dia: '', inv: {}, sub: 'visao', rec: {}, recAt: 0, miss: {}, missAt: 0, missBusy: false, unsubs: [], bound: '' };
+  var S = { ym: '', dia: '', inv: {}, sub: 'visao', rec: {}, recAt: 0, miss: {}, missAt: 0, missBusy: false, unsubs: [], bound: '', pool: {}, poolAt: 0, poolBusy: false };
   var $ = function (id) { return doc.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var fbdb = function () { try { return global.firebase && firebase.apps && firebase.apps.length && firebase.database ? firebase.database() : null; } catch (_) { return null; } };
@@ -26,7 +26,7 @@
     ['Visão do mês', [['visao', 'Visão do mês']]],
     ['A. Fluxo do pacote no hub', [['atrasados', 'Pacotes atrasados'], ['backlog', 'Backlog (piso)'], ['bipe', 'Só primeiro bipe'], ['sweeper', 'Parcel Sweeper'], ['fmlm', 'FM/LM']]],
     ['B. Qualidade', [['avarias', 'Avarias'], ['reemb', 'Reembalados'], ['missort', 'Missort'], ['dupl', 'Duplicados']]],
-    ['C. Tratativa e destino', [['trat', 'Tratativas'], ['retidos', 'Retidos'], ['outrohub', 'Outro hub'], ['reversa', 'Reversa'], ['liquidez', 'Liquidez'], ['descarte', 'Descarte'], ['lost', 'Lost'], ['devxpt', 'Devoluções XPT']]],
+    ['C. Tratativa e destino', [['trat', 'Tratativas'], ['retidos', 'Retidos (on hold)'], ['off', 'OFF (endereço comercial)'], ['outrohub', 'Outro hub'], ['reversa', 'Reversa'], ['liquidez', 'Liquidez'], ['descarte', 'Descarte'], ['lost', 'Lost'], ['devxpt', 'Devoluções XPT']]],
     ['D. Entrega', [['endereco', 'Endereço errado e tentativas'], ['espera', 'Em espera / reentrega'], ['coube', 'Não coube no veículo'], ['autoadd', 'Auto-add'], ['retorno', 'Retorno de motorista']]]
   ];
   var FONTE = {
@@ -70,6 +70,45 @@
     var hoje = cgDate(Date.now()), dias = daysOf(ym).filter(function (x) { return x <= hoje; }), out = {}, n = 0;
     dias.forEach(function (dia) { d.ref('giaFm/incorretos/' + dia).once('value').then(function (sn) { out[dia] = sn.val() || null; }).catch(function () { out[dia] = null; }).then(function () { if (++n === dias.length) { S.miss = out; S.missAt = Date.now(); S.missBusy = false; render(); } }); });
   }
+  /* ---------- Pool do SPX (Roteirizar › Pedidos para roteirizar): contagens por filtro gravadas pela extensão em giaFm/lmPool/<dia>/<pc> ---------- */
+  function loadPool(ym) {
+    var d = fbdb(); if (!d || S.poolBusy || Date.now() - S.poolAt < 120000) return; S.poolBusy = true;
+    var hoje = cgDate(Date.now()), dias = daysOf(ym).filter(function (x) { return x <= hoje; }), out = {}, n = 0;
+    dias.forEach(function (dia) { d.ref('giaFm/lmPool/' + dia).once('value').then(function (sn) { var devs = sn.val() || null, best = null; if (devs) Object.keys(devs).forEach(function (pc) { var v = devs[pc]; if (v && (!best || Date.parse(v.at || 0) > Date.parse(best.at || 0))) best = v; }); out[dia] = best; }).catch(function () { out[dia] = null; }).then(function () { if (++n === dias.length) { S.pool = out; S.poolAt = Date.now(); S.poolBusy = false; render(); } }); });
+  }
+  var somaK = function (o, re) { var t = 0; Object.keys(o || {}).forEach(function (k) { if (re.test(k)) t += Number(o[k]) || 0; }); return t; };
+  var CAT = {
+    backlog: { t: 'Backlog na pool (esperando roteirizar)', f: function (p) { return p.total; } },
+    atrasados: { t: 'Atrasados (coleta antes de hoje)', f: function (p) { return p.atrasados != null ? p.atrasados : null; } },
+    retidos: { t: 'Retidos (on hold)', f: function (p) { return somaK(p.status, /onhold/i); } },
+    outrohub: { t: 'De outra estação (outro hub / XPT)', f: function (p) { var t = 0; Object.keys(p.estacao || {}).forEach(function (k) { if (!/^LM Hub_MS_Campo Grande$/i.test(k)) t += p.estacao[k] || 0; }); return t; } },
+    reversa: { t: 'Reversa', f: function (p) { return somaK(p.status, /^Return_/i) + ((p.endereco || {})['Return to Seller'] || 0) + ((p.tipo || {})['RR Pickup'] || 0); } },
+    endereco: { t: 'Endereço suspeito (etiqueta Low / Unknown)', f: function (p) { return ((p.etiqueta || {}).Low || 0) + ((p.etiqueta || {}).Unknown || 0); } },
+    off: { t: 'OFF — endereço comercial (Office)', f: function (p) { return (p.endereco || {}).Office || 0; } }
+  };
+  function poolSub(id) {
+    var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : (ym === nowYm() ? hoje : ym + '-01');
+    var temAlgum = Object.keys(S.pool).some(function (k) { return S.pool[k]; }), p = S.pool[dia];
+    if (!S.poolAt) return '<div style="padding:12px;color:var(--text-muted)">Carregando a pool do SPX…</div>';
+    if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Aguardando a extensão ler a pool do SPX.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>Roteirizar › Pedidos para roteirizar</b> (#/lmRouteCollectionPool), só a pesquisa com filtros, a cada 2 min. Grava em <b>giaFm/lmPool/&lt;dia&gt;</b>. Até chegar o primeiro dado, esta sub-aba mostra "—" (nunca zero).</div></div></div>';
+    var vals = dias.map(function (d) { var x = S.pool[d]; if (d > hoje || !x) return null; var v = c.f(x); return v == null ? null : v; });
+    var v = p ? c.f(p) : null, tot = p ? p.total : null;
+    var tabela = function (titulo, obj, filtro) { var it = Object.keys(obj || {}).filter(filtro || function () { return true; }).map(function (k) { return [k, obj[k]]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }); return it.length ? V().chart(titulo, hbars(it.slice(0, 12), COR[id === 'outrohub' ? 'outroHub' : id === 'retidos' ? 'retido' : id === 'reversa' ? 'sumido' : 'atraso'] || COR.atraso)) : ''; };
+    var det = '';
+    if (id === 'retidos') det = tabela('On hold por status', p && p.status, function (k) { return /onhold/i.test(k); });
+    else if (id === 'outrohub') det = tabela('Por estação de destino', p && p.estacao, function (k) { return !/^LM Hub_MS_Campo Grande$/i.test(k); });
+    else if (id === 'reversa') det = tabela('Reversa por status', p && p.status, function (k) { return /^Return_/i.test(k); }) + tabela('Por tipo de endereço / pedido', Object.assign({}, { 'Return to Seller': (p && p.endereco || {})['Return to Seller'] || 0, 'RR Pickup': (p && p.tipo || {})['RR Pickup'] || 0 }));
+    else if (id === 'endereco') det = tabela('Etiqueta de sucesso de endereço', p && p.etiqueta);
+    else if (id === 'off') det = tabela('Tipo de endereço (todos)', p && p.endereco);
+    else if (id === 'backlog' || id === 'atrasados') det = tabela('Por idade da coleta', p && p.idade) + tabela('Por status', p && p.status);
+    var porLH = p && p.lh ? Object.keys(p.lh).map(function (k) { return [k, p.lh[k]]; }).sort(function (a, b) { return (b[1].t || 0) - (a[1].t || 0); }).slice(0, 20) : [];
+    var tLH = porLH.length && (id === 'off' || id === 'outrohub' || id === 'backlog') ? '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Pacotes de hoje na pool por carreta (LH)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>LH</th><th>Na pool</th><th>Recebidos</th><th>Office (OFF)</th><th>Outra estação</th></tr></thead><tbody>' + porLH.map(function (x) { var o = x[1]; return '<tr><td><b>' + esc(x[0]) + '</b></td><td>' + nf(o.t) + '</td><td>' + nf(o.rec) + '</td><td>' + nf(o.off) + '</td><td>' + nf(o.outra) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '';
+    return '<div style="margin-bottom:8px;font-size:12px">Dia: <input type="date" value="' + esc(dia) + '" class="form-control" style="width:auto;display:inline-block" onchange="GIA_INV.dia(this.value)"> ' + (p ? '<span style="color:var(--text-muted)">· leitura da pool às ' + hm(Date.parse(p.at)) + '</span>' : '<span style="color:#fcd34d">· sem leitura neste dia</span>') + '</div>' +
+      '<div class="fm-kpis">' + kpi(c.t, v == null ? '—' : nf(v), p ? 'pedidos na pool agora · ' + (tot ? (v / tot * 100).toFixed(1).replace('.', ',') + '% da pool' : '') : 'sem dados neste dia', COR.atraso) + kpi('Pool total', tot == null ? '—' : nf(tot), 'esperando roteirização (todos os dias)', '#64748b') + (p && p.recHoje != null ? kpi('Recebidos hoje na pool', nf(p.recHoje), 'LMHub_Received com chegada hoje', COR.bipe) : '') + '</div>' +
+      '<div class="fm-gridc2">' + V().chart(c.t + ' por dia (última leitura do dia)', vals.some(function (x) { return x != null; }) ? barsDia(dias, vals, COR.atraso, 'pedidos') : '<p style="color:var(--text-muted);font-size:12px">Sem dados no mês.</p>') + det + '</div>' + tLH +
+      '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">A pool só tem pacotes que ainda não entraram em rota nem em TO de XPT. Um pacote pode aparecer em mais de uma sub-aba (ex.: Office e atrasado); nunca some sub-abas. Endereço "Low/Unknown" é suspeita, não confirmação de endereço errado. Sem nome, endereço ou CEP de cliente.</div>';
+  }
+
   /* mês: melhor leitura de recebidos por dia (a mais recente entre PCs); dia ausente = null (sem dado, nunca 0) */
   function recMes(ym) {
     var devs = S.rec[ym] || {}, dias = {}, at = 0, ult = 0;
@@ -105,7 +144,7 @@
     var temMiss = ms.lidos, missSub = temMiss ? (ms.ocorr !== ms.unicos ? ms.ocorr + ' ocorrências' : 'BRs únicos') : 'carregando…';
     return '<div class="fm-kpis">' +
       kpi('Recebidos no mês', nf(total), total == null ? 'sem dados (receive_task) — extensão 1.9.30 no PC do LM' : detSub + '<br>' + vari, COR.ok) +
-      wait('Atrasados', 'F2+F5') + wait('Avariados', 'F1+F2') + wait('Sumidos (Lost + Missing)', 'F2+F1') + wait('Só primeiro bipe', 'F2+F3') + wait('% de perda', 'precisa de avariados e sumidos') +
+      (function () { var p = S.pool[cgDate(Date.now())]; return p ? kpi('Atrasados na pool (coleta antes de hoje)', nf(CAT.atrasados.f(p)), 'OFF ' + nf(CAT.off.f(p)) + ' · on hold ' + nf(CAT.retidos.f(p)) + ' · outra estação ' + nf(CAT.outrohub.f(p)) + ' · reversa ' + nf(CAT.reversa.f(p)), COR.atraso) : wait('Atrasados / OFF / on hold / reversa', 'pool do SPX'); })() + wait('Avariados', 'F1+F2') + wait('Sumidos (Lost + Missing)', 'F2+F1') + wait('Só primeiro bipe', 'F2+F3') + wait('% de perda', 'precisa de avariados e sumidos') +
       kpi('Incorretos na conferência (Missort)', temMiss ? nf(ms.unicos) : '—', missSub, COR.bipe) + '</div>' +
       '<div class="fm-gridc2">' + V().chart('Recebidos por dia · média ' + (media ? nf(Math.round(media)) : '—') + '/dia (linha tracejada)', (tem.length ? lineChart(dias, vals, COR.ok, media) : '<p style="color:var(--text-muted);font-size:12px">Sem dados de recebimento neste mês ainda.</p>') +
       '<div style="font-size:12px;color:var(--text-muted)">' + (semDados ? semDados + ' dia(s) sem leitura (ficam vazios no gráfico, não zero). ' : '') + (rm.at ? 'Última leitura: ' + hm(rm.at) + ' (' + new Date(rm.at).toLocaleDateString('pt-BR', { timeZone: TZ }) + ')' : '') + (pior >= 0 ? ' · Melhor dia: ' + dias[pior].slice(8) + ' com ' + nf(vals[pior]) : '') + '</div>') +
@@ -167,15 +206,16 @@
     var ym = S.ym || nowYm();
     var tabs = []; GRUPOS.forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
     var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
-    var body = S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : aguardando(S.sub, nomeSub(S.sub));
+    var body = CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : aguardando(S.sub, nomeSub(S.sub));
     root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div></div><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></div>' +
       '<div class="fm-layout">' + menu + '<div style="min-width:0">' + body + '</div></div></div>';
+    if (CAT[S.sub] || S.sub === 'visao') { try { loadPool(ym); } catch (e) { S.poolBusy = false; } }
     if (S.sub === 'visao' || S.sub === 'missort') { try { loadMiss(ym); } catch (e) { S.missBusy = false; console.warn('[GIA-INV]', e); } }
   }
   global.GIA_INV = {
     sub: function (id) { S.sub = id; render(); },
     dia: function (v) { if (v) { S.dia = v; render(); } },
-    mes: function (v) { if (v) { S.ym = v; S.bound = ''; S.miss = {}; S.missAt = 0; bind(); render(); } },
+    mes: function (v) { if (v) { S.ym = v; S.bound = ''; S.miss = {}; S.missAt = 0; S.pool = {}; S.poolAt = 0; bind(); render(); } },
     state: S, invViagens: invViagens, recMes: recMes, missMes: missMes, daysOf: daysOf
   };
 
