@@ -268,6 +268,34 @@
     if (!out && ld.length) out = '<div class="fm-glass" style="margin-bottom:12px;font-size:13px;color:var(--text-muted)">Dashboard do romaneio: carregue o romaneio de novo em Romaneio &amp; dados para o G.ia ler os números da dashboard do arquivo (total disponível, roteirizado, LH, backlog, SPR, rotas, não roteirizados, pool).</div>';
     return out;
   }
+  /* ---------- planejado (fixo, do romaneio/dashboard) × realizado (ao vivo) ---------- */
+  function comparaBloco(M, cm, jan) {
+    var ld = M.ondas.filter(function (o) { return o.loaded; }); if (!ld.length) return '';
+    var linha = function (nome, plan, real, obs) {
+      var dif = plan != null && real != null ? real - plan : null, cor = dif == null ? 'var(--text-muted)' : dif >= 0 ? '#22c55e' : '#f59e0b';
+      var txt = dif == null ? '—' : dif === 0 ? 'igual ao planejado' : dif > 0 ? '+' + nf(dif) + ' acima do planejado' : nf(-dif) + ' ficou para trás';
+      return '<tr><td>' + nome + '</td><td><b>' + (plan == null ? '—' : nf(plan)) + '</b></td><td><b>' + (real == null ? '—' : nf(real)) + '</b>' + (plan && real != null ? ' <small>(' + pctT(real / plan * 100) + ')</small>' : '') + '</td><td style="color:' + cor + ';font-weight:600">' + txt + '</td><td><small style="color:var(--text-muted)">' + (obs || '') + '</small></td></tr>';
+    };
+    var out = '';
+    ld.forEach(function (o) {
+      var d = dashDe(M, o.id), jw = jan && jan[o.id], w = cwave(cm, o.id), rv = cm && cm.recv ? cm.recv[o.id] : null;
+      var rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : null, bk = jw && jw.bk != null ? jw.bk : null;
+      var pBk = d && d.backlog != null ? d.backlog : (o.backlogRom || 0), pLh = d && d.lh != null ? d.lh : Math.max(0, o.romaneio - (o.backlogRom || 0));
+      var pTot = d && d.roteirizado != null ? d.roteirizado : o.romaneio, rec = rt != null || bk != null ? (rt || 0) + (bk || 0) : null;
+      var exp = w && w.routesExpected && !w.releaseUnknownRoutes ? w.releaseKnown : null;
+      out += '<div style="margin-top:8px"><b>Onda ' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + ' · planejado ' + (d ? 'da dashboard do arquivo' : 'das linhas do romaneio (carregue de novo para usar a dashboard)') + '</small>' +
+        '<div style="overflow:auto"><table class="data-table"><thead><tr><th></th><th>Planejado (fixo)</th><th>Realizado (ao vivo)</th><th>Diferença</th><th></th></tr></thead><tbody>' +
+        linha('LH (carretas)', pLh, o.pedSPX, 'total que chegou nas carretas no SPX; acima do planejado = XPT' + (excRotulo(o, d) === 'XPT' ? '' : ' + OFF')) +
+        linha('LH recebido (tarefas RT)', pLh, rt, 'bipado pelos auxiliares no período da onda') +
+        linha('Backlog recebido', pBk, bk, 'bipe vermelho conferido no SPX') +
+        linha('Total recebido', pTot, rec, 'tarefas RT + backlog × roteirizado') +
+        linha('Rotas', d && d.rotas != null ? d.rotas : (w ? w.routesExpected : null), w ? w.routesValidated : null, 'rotas validadas') +
+        linha('Expedido', pTot, exp, 'pacotes em rotas validadas') +
+        '</tbody></table></div></div>';
+    });
+    return '<div class="fm-glass" style="margin:12px 0"><div class="fm-gt"><span>Planejado × realizado</span>' + chip('planejado fixo · realizado ao vivo', 'sync') + '</div>' + out +
+      '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Verde = chegou ou recebeu mais que o planejado. Laranja = ficou para trás. O planejado não muda durante o dia; o realizado atualiza com o SPX.</div></div>';
+  }
   function cartao(o, M, cm, bk, jan) {
     var cor = COR[o.id] || '#38bdf8';
     if (!o.loaded) return '<div class="fm-glass"><div class="fm-gt"><span>Onda ' + esc(o.id) + '</span>' + chip('Sem romaneio', 'wait') + '</div><div style="color:var(--text-muted);font-size:13px;padding:10px 0">Aguardando o romaneio desta onda. As carretas e a previsão aparecem quando o arquivo for carregado.</div></div>';
@@ -342,6 +370,7 @@
       '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
       dashBloco(M) + '<div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
+      comparaBloco(M, cm, jan) +
       backlogCard(M, bk) +
       conciliacao(M, cm, jan) +
       semRomaneio(M) + diag(M) + '</div>';
