@@ -212,6 +212,7 @@
       '<div class="fm-kpi warn"><small>XPT do dia (real, das TOs)</small><b>' + nf(xptReal().v) + '</b><span>' + esc(xptReal().txt) + '</span></div>' +
       '<div class="fm-kpi ok"><small>Recebido hoje × previsto</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>de ' + nf(M.romTotal) + ' previstos (' + (M.rt != null && M.romTotal ? pctT(M.rt / M.romTotal * 100) : '—') + ') · ' + M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return esc(o.id) + ' ' + (o.rec == null ? '—' : (o.est ? '≈' : '') + pctT(o.pctRom)) + ' ' + (o.concluida ? 'concluída' : o.status === 'Em produção' ? 'em produção' : 'aguardando'); }).join(' · ') + '</span></div>' +
       '<div class="fm-kpi ok" style="display:none"><small>Recebido no dia (tarefas RT)</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>' + (M.rt == null ? 'RT não lido' : (M.comLeitura ? 'ondas ' + nf(M.somaOndas) + ' + sem onda ' + nf(Math.max(0, M.rt - M.somaOndas)) + (M.somaOndas > M.rt ? ' · ondas passam o RT em ' + nf(M.somaOndas - M.rt) : '') : 'LHs ainda sem total de pedidos')) + '</span></div></div>' +
+      backlogCard(M) +
       conciliacao(M) +
       '<div class="fm-gridc2">' + M.ondas.map(function (o) { return cartao(o, M); }).join('') + '</div>' + semRomaneio(M) + diag(M) + '</div>';
     if (root.__h !== h) { root.innerHTML = h; root.__h = h; }
@@ -267,6 +268,37 @@
     var ref = db.ref('giaFm/ondas/' + day), fn = function (sn) { S.fb = sn.val() || {}; };
     ref.on('value', fn, function () {}); S.unsub = function () { ref.off('value', fn); };
   }
+  /* bipes vermelhos (backlog/já na AT) e verdes "atribuído" capturados pela extensão nos PCs do recebimento */
+  function bindBip(day) {
+    var db = fbdb(); if (!db || !canSee() || S.bipDay === day) return; S.bipDay = day; S.bip = null;
+    if (S.bipOff) { try { S.bipOff(); } catch (_) {} }
+    var ref = db.ref('giaLive/bipEvents/' + day), fn = function (sn) { S.bip = sn.val() || {}; };
+    ref.on('value', fn, function () { S.bip = null; }); S.bipOff = function () { ref.off('value', fn); };
+  }
+  function backlogCard(M) {
+    var ev = S.bip, prev = 0;
+    try { C().overviewModel().waves.forEach(function (w) { (w.lhs || []).forEach(function (l) { if (/backlog/i.test(l.id)) prev += l.expected || 0; }); }); } catch (_) {}
+    var head = '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Recebimento do backlog (bipe vermelho)</span>' + chip('ao vivo · extensão nos PCs do recebimento', 'sync') + '</div>';
+    if (ev == null) return head + '<div style="font-size:13px;color:var(--text-muted)">Carregando…</div></div>';
+    var br = {}, aa = {}, ops = {}, horas = {}, ult = 0;
+    Object.keys(ev).forEach(function (k) { var e = ev[k] || {}, b = e.br || k; var t = Date.parse(e.at || 0) || +String(k).split('_')[0] || 0;
+      if (e.kind === 'AUTO_ADD') { aa[b] = 1; return; }
+      if (e.kind !== 'RED_ALREADY_IN_AT' || br[b]) return; br[b] = t; if (t > ult) ult = t;
+      var o = (e.ops || 'sem OPS') + (e.name ? ' · ' + e.name : ''); ops[o] = (ops[o] || 0) + 1;
+      var hh = new Date(t).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit' }); horas[hh] = (horas[hh] || 0) + 1; });
+    var n = Object.keys(br).length, naa = Object.keys(aa).length;
+    if (!n && !naa) return head + '<div style="font-size:14px">Nenhum bipe vermelho capturado hoje' + (prev ? ' · backlog previsto no romaneio: <b>' + nf(prev) + '</b>' : '') + '.</div><div style="font-size:12px;color:var(--text-muted);margin-top:4px">O SPX não soma o backlog na produção (o pacote já está numa AT), por isso ele não aparece nas tarefas RT. A contagem vem da extensão G.ia nos PCs do recebimento, com a tela Recebimento aberta: cada bipe vermelho "A ordem já está na AT" vira um BR de backlog recebido.</div></div>';
+    var hoje = Object.keys(horas).sort(), max = Math.max.apply(null, hoje.map(function (h) { return horas[h]; }).concat([1]));
+    var topo = Object.keys(ops).sort(function (a, b) { return ops[b] - ops[a]; }).slice(0, 10);
+    return head + '<div class="fm-kpis">' +
+      '<div class="fm-kpi ok"><small>Backlog bipado hoje (BRs únicos)</small><b>' + nf(n) + '</b><span>' + (prev ? 'de ' + nf(prev) + ' previstos no romaneio (' + pctT(n / prev * 100) + ')' : 'sem previsão de backlog no romaneio') + '</span></div>' +
+      '<div class="fm-kpi"><small>Ritmo da última hora</small><b>' + nf(horas[hoje[hoje.length - 1]] || 0) + '</b><span>BRs às ' + esc(hoje[hoje.length - 1] || '—') + 'h · último bipe ' + (ult ? new Date(ult).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</span></div>' +
+      '<div class="fm-kpi warn"><small>Verde "atribuído" (auto-add)</small><b>' + nf(naa) + '</b><span>indicador; não entra na produção</span></div></div>' +
+      '<div style="display:flex;gap:4px;align-items:flex-end;height:70px;margin:10px 0 4px">' + hoje.map(function (h) { return '<div title="' + esc(h) + 'h: ' + horas[h] + '" style="flex:1;min-width:14px;background:#22d3c5;border-radius:4px 4px 0 0;height:' + Math.max(4, horas[h] / max * 66) + 'px"></div>'; }).join('') + '</div>' +
+      '<div style="display:flex;gap:4px;font-size:11px;color:var(--text-muted)">' + hoje.map(function (h) { return '<span style="flex:1;min-width:14px;text-align:center">' + esc(h) + '</span>'; }).join('') + '</div>' +
+      '<div style="overflow:auto;margin-top:8px"><table class="data-table"><thead><tr><th>Operador</th><th>Backlog bipado</th></tr></thead><tbody>' + topo.map(function (o) { return '<tr><td>' + esc(o) + '</td><td>' + nf(ops[o]) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Conta cada BR uma vez no dia (bipe repetido do mesmo BR não soma). Vem só dos PCs com a extensão G.ia aberta na tela Recebimento.</div></div>';
+  }
   function persistir(M) {
     var db = fbdb(); if (!db || !canSee() || isMesa()) return; var agora = Date.now();
     M.ondas.forEach(function (o) {
@@ -294,7 +326,7 @@
     var root = $('gia-ondas-root');
     if (!root) { root = doc.createElement('div'); root.id = 'gia-ondas-root'; root.setAttribute('data-gia-no-translate', ''); root.style.marginBottom = '12px'; var ov = $('gia-ov-root'), head = view.querySelector('.day-heading'); if (ov) ov.parentNode.insertBefore(root, ov); else if (head) head.after(root); else view.prepend(root); }
     root.style.display = '';
-    try { if (D()) bind(D().opDayNow()); } catch (_) {}
+    try { if (D()) bind(D().opDayNow()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
   }
   function recvOnda(id) { var M = S.last; if (!M) return null; for (var i = 0; i < M.ondas.length; i++) { var o = M.ondas[i]; if (o.id === id) return o.rec == null ? null : { value: o.rec, est: o.est, parcial: o.parcial, lhs: o.lhs }; } return null; }
   setInterval(function () { try { if (D() && C() && typeof C().overviewModel === 'function') { bindTotais(); S.last = model(); } } catch (_) {} }, 5000);
