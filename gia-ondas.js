@@ -224,7 +224,7 @@
       '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><div style="font-size:16px"><span class="fm-chip ' + (prod.length ? 'sync' : 'wait') + '"' + (prod.length ? ' style="animation:giaPulse 1.4s ease-in-out infinite"' : '') + '>●</span> ' + faixa + '</div><div>' + frescor() + '</div></div>' +
       '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
-      '<div class="fm-gridc2">' + ondas.map(function (o) { return cartao(o, M, cm, bk); }).join('') + '</div>' +
+      '<div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk); }).join('') + '</div>' +
       backlogCard(M, bk) +
       conciliacao(M) +
       semRomaneio(M) + diag(M) + '</div>';
