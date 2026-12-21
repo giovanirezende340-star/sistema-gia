@@ -323,18 +323,24 @@
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
       '<div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
       backlogCard(M, bk) +
-      conciliacao(M) +
+      conciliacao(M, cm, jan) +
       semRomaneio(M) + diag(M) + '</div>';
     if (root.__h !== h) { root.innerHTML = h; root.__h = h; }
     persistir(M);
   }
 
   /* conciliação: recebido real (SPX/RT) = do romaneio + fora do romaneio (XPT previsto + outros). XPT feito = pacotes em TOs de XPT criadas hoje. */
-  function conciliacao(M) {
+  function conciliacao(M, cm, jan) {
     var ld = M.ondas.filter(function (o) { return o.loaded; }); if (!ld.length) return '';
     var xr = xptReal();
     var linhas = ld.map(function (o) {
-      return '<tr><td><b>' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + '</small></td><td>' + nf(o.romaneio) + '</td><td>' + (o.pedSPX == null ? '—' : nf(o.pedSPX)) + '</td><td><b>' + (o.rec == null ? '—' : (o.est || o.viaRT ? '≈ ' : '') + nf(o.rec)) + '</b> <small>(' + pctT(o.pctSPX) + ')</small></td><td style="color:#fcd34d">' + (o.exc == null ? '—' : (o.excParcial ? '≈ ' : '') + nf(o.exc)) + '</td></tr>';
+      var dsh = dashDe(M, o.id), bkP = dsh && dsh.backlog != null ? dsh.backlog : (o.backlogRom || 0), jw = jan && jan[o.id], w = cwave(cm, o.id);
+      var rv = cm && cm.recv ? cm.recv[o.id] : null, rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : null, bk = jw && jw.bk != null ? jw.bk : null;
+      var rec = rt != null || bk != null ? (rt || 0) + (bk || 0) : null, aT = o.pedSPX != null ? o.pedSPX + bkP : null;
+      return '<tr><td><b>' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + '</small></td><td>' + nf(o.romaneio) + '</td><td>' + (o.pedSPX == null ? '—' : nf(o.pedSPX)) + '</td><td>' + nf(bkP) + '</td><td><b>' + (aT == null ? '—' : nf(aT)) + '</b></td>' +
+        '<td>' + (o.rec == null ? '—' : (o.est || o.viaRT ? '≈ ' : '') + nf(o.rec)) + ' <small>(' + pctT(o.pctSPX) + ')</small></td>' +
+        '<td style="color:#22c55e"><b>' + (rec == null ? '—' : nf(rec)) + '</b> <small>' + (rec != null && o.romaneio ? '(' + pctT(rec / o.romaneio * 100) + ')' : '') + '<br>RT ' + (rt == null ? '—' : nf(rt)) + ' · backlog ' + (bk == null ? '—' : nf(bk)) + '</small></td>' +
+        '<td style="color:#a78bfa">' + expedido(w) + '</td><td style="color:#fcd34d">' + (o.exc == null ? '—' : (o.excParcial ? '≈ ' : '') + nf(o.exc)) + '</td></tr>';
     }).join('');
     var somaDesc = ld.reduce(function (t, o) { return t + (o.rec || 0); }, 0), somaCar = ld.reduce(function (t, o) { return t + (o.pedSPX || 0); }, 0);
     return '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Romaneio × carretas × XPT</span>' + chip('≈ = estimado', 'wait') + '</div>' +
@@ -345,7 +351,7 @@
       '<div class="fm-kpi ok"><small>Recebido (tarefas RT)</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>bipado pelos auxiliares hoje</span></div>' +
       '<div class="fm-kpi"><small>XPT expedido hoje (TOs)</small><b>' + nf(xr.v) + '</b><span>' + esc(xr.txt) + '</span></div></div>' +
       poolKpis() +
-      '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>Romaneio</th><th>Total nas carretas</th><th>Descarregado</th><th>Fora do romaneio</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
+      '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>Romaneio</th><th>Total nas carretas</th><th>Backlog</th><th>A trabalhar<br><small>carretas + backlog</small></th><th>Descarregado</th><th>Recebido<br><small>pela hora do bipe</small></th><th>Expedido</th><th>Excedente (XPT)</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
       '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Descarregado = pacotes das TOs já tiradas das carretas (ainda não bipados). Recebido = só o que os auxiliares bipam. XPT de ontem que saiu hoje (' + nf(xptHoje().ontem || 0) + ') não entra nessa conta.</div></div>';
   }
   function poolKpis() {
