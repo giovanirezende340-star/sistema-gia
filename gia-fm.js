@@ -767,7 +767,7 @@
     const q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0)); /* só o dia de produção */
     const dockTx = (x) => (x.status === 2 ? '<span class="fm-chip on">Vazia</span>' : `<span class="fm-chip wait">Ocupada (cód. ${x.status})</span>`);
     const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
-    const pkChips = pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">status ${esc(k)}: ${num(v)}</span>`).join(' ') : '';
+    const pkChips = pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">${esc(PK_ST[k] || ('status ' + k))}: ${num(v)}</span>`).join(' ') : '';
     return `<div style="margin:10px 0">
       <div class="fm-kpis">
         <div class="fm-kpi"><small>1 · Coleta (pedidos criados hoje)</small><b>${pk ? num(pk.total) : '—'}</b><span>pedidos de coleta; pacotes por pedido não vêm do SPX</span></div>
@@ -775,7 +775,7 @@
         <div class="fm-kpi"><small>3 · Recebimento (ao vivo)</small><b>${num(rec.total || 0)}</b><span>${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}</span></div>
         <div class="fm-kpi"><small>4 · Separação (1ª etapa)</small><b>${so ? num(soPk(so)) : '—'}</b><span>${so ? (so.stage1 ? `1ª etapa (por destino) · ${num(so.stage1.tasks)} tarefas, ${num(so.stage1.open)} abertas<br>2ª etapa (montagem de TOs): ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tasks)} tarefas, ${num(so.stage2.open)} abertas · ${num(so.stage2.tos)} TOs` : `${num(so.tasks)} tarefas · ${num(so.open)} abertas · ${num(so.tos)} TOs`) : 'sem dado'}</span></div>
         <div class="fm-kpi"><small>5 · Carregamento (TOs)</small><b>${num(pkg.total || 0)}</b><span>${num(pkg.tos || 0)} TOs com pacotes</span></div></div>
-      ${pkChips ? `<div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Pedidos de coleta por status do SPX (significado dos códigos a confirmar)</div><div style="display:flex;flex-wrap:wrap;gap:6px">${pkChips}</div>` : ''}
+      ${pkChips ? `<div style="font-size:12px;color:var(--text-muted);margin:6px 0 2px">Pedidos de coleta por situação no SPX</div><div style="display:flex;flex-wrap:wrap;gap:6px">${pkChips}</div>` : ''}
       ${q.length ? `<div style="font-size:12px;color:var(--text-muted);margin:10px 0 2px">Fila de motoristas (chegada no hub)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Veículo</th><th>Viagem</th><th>Chegada</th><th>Esperando</th></tr></thead><tbody>
         ${q.map((x) => { const old = start && x.at < start - 3 * 3600000; return `<tr><td>${esc(x.name)}</td><td>${esc(x.veh)}</td><td>${esc(x.lh || '—')}</td><td>${hm(x.at)}${old ? ' <span class="fm-chip wait">antigo</span>' : ''}</td><td>${old ? '—' : dur(now - x.at)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
       ${hv && hv.items && hv.items.length ? `<div style="font-size:12px;color:var(--text-muted);margin:10px 0 2px">Descarga por motorista (hoje)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Pacotes</th><th>Recebidos</th><th>Retidos</th><th>Início</th><th>Fim</th><th>Duração</th><th>Quem recebeu</th><th>Status</th></tr></thead><tbody>
@@ -789,6 +789,76 @@
     </div>`;
   }
   /* ================= Painel FM em abas (menu lateral estilo vidro) ================= */
+
+  /* ===== 1.9.43: coleta por motorista, espera do motorista, devolução, exceção e presença — sempre com QUEM fez ===== */
+  const PK_ST = { 0: 'Criado (sem motorista)', 2: 'Atribuído ao motorista', 4: 'Coletado — a caminho do hub', 7: 'Recebido no FM Hub', 9: 'Cancelado' };
+  const opsNum = (o) => String(o || '').replace(/\D/g, '');
+  function fmColetaBlock(d) {
+    const pd = d.pickupDrivers, bs = (d.pickup && d.pickup.byStatus) || {};
+    if (!pd && !d.pickup) return '';
+    const nm = {}; (d.queue2 || []).forEach((x) => { if (x.id && x.n) nm[x.id] = x.n; }); (d.returns || []).forEach((x) => { if (x.drvId && x.drv) nm[x.drvId] = x.drv; });
+    const rows = ((pd && pd.drivers) || []).map((r) => ({ ...r, n: r.n || nm[r.id] || '' }));
+    return `<div class="fm-gridk" style="margin-top:12px">
+        ${fmCard('Coletado hoje pelos motoristas', pd ? num(pd.picked) : '—', pd ? `${num(rows.length)} motoristas bipando no vendedor` : 'aguardando a extensão 1.9.43')}
+        ${fmCard('A caminho do hub', pd ? num(pd.onWay) : '—', pd && pd.onWayOld ? `+ ${num(pd.onWayOld)} coletados antes do turno e ainda não chegaram` : 'bipado no vendedor, ainda não entregue', pd && pd.onWay ? 'warn' : '')}
+        ${fmCard('Já recebido no FM Hub', pd ? num(pd.inHub) : '—', 'dos coletados hoje')}
+        ${fmCard('Sem motorista', bs[0] != null ? num(bs[0]) : '—', 'pedidos de coleta criados e não atribuídos', bs[0] ? 'warn' : 'ok')}
+        ${fmCard('Atribuídos, ainda não coletados', bs[2] != null ? num(bs[2]) : '—', 'motorista já tem o pedido')}</div>
+      ${pd && pd.teamByHour ? `<div class="fm-gridc2" style="margin-top:12px">${fmChart('Coleta por hora (bipes no vendedor)', fmLine(fmHoursItems(pd.teamByHour), '#f472b6', 'pacotes'))}${fmChart('Coletado por motorista', fmBars(rows.slice(0, 14).map((r) => ({ l: tvShort(r.n || ('ID ' + r.id)), v: r.picked })), '#f472b6', 'pacotes'))}</div>` : ''}
+      ${rows.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Coleta por motorista (hoje)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Coletados</th><th>A caminho</th><th>No hub</th><th>1º bipe</th><th>Último bipe</th><th>Ritmo</th></tr></thead><tbody>${rows.map((r) => { const h = Math.max(0.25, ((r.lastAt || 0) - (r.firstAt || 0)) / 3600000); return `<tr><td>${esc(r.n || '—')} <small style="color:var(--text-muted)">ID ${esc(r.id)}</small></td><td>${num(r.picked)}</td><td>${r.onWay ? `<b style="color:#f59e0b">${num(r.onWay)}</b>` : '0'}</td><td>${num(r.inHub)}</td><td>${hm(r.firstAt)}</td><td>${hm(r.lastAt)}</td><td>${num(Math.round(r.picked / h))}/h</td></tr>`; }).join('')}</tbody></table></div><small style="color:var(--text-muted)">Hora do bipe do motorista no vendedor (SPX). "A caminho" = coletado e ainda não recebido no hub.</small></div>` : ''}`;
+  }
+  /* Espera do motorista: chegada na fila (SPX) → início da descarga (transferência). Casado por motorista. */
+  function fmEsperaRows(d) {
+    const q = (d.queue2 || []).filter((x) => x.dir === 'E' && (!d.shiftStart || x.at >= d.shiftStart - 2 * 3600000));
+    const hv = ((d.handovers && d.handovers.items) || []).slice().sort((a, b) => a.at - b.at);
+    const norm = (n) => String(n || '').trim().toUpperCase();
+    const used = new Set();
+    return q.map((x) => {
+      const h = hv.find((y, i) => !used.has(i) && norm(y.driver) === norm(x.n) && y.at >= x.at - 10 * 60000 && y.at - x.at < 8 * 3600000);
+      if (h) used.add(hv.indexOf(h));
+      return { ...x, hAt: h ? h.at : 0, hEnd: h ? h.end : 0, hBy: h ? h.n : '', espera: h ? Math.max(0, h.at - x.at) : 0 };
+    });
+  }
+  function fmEsperaBlock(d, now) {
+    if (!d.queue2) return `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Espera do motorista</div><p style="color:var(--text-muted);margin:6px 0">Aguardando a extensão 1.9.43 (fila de docas do SPX).</p></div>`;
+    const rows = fmEsperaRows(d), lim = 30 * 60000;
+    const comDesc = rows.filter((r) => r.hAt), aguard = rows.filter((r) => !r.hAt && r.st !== 4);
+    const media = comDesc.length ? comDesc.reduce((s, r) => s + r.espera, 0) / comDesc.length : 0;
+    const acima = comDesc.filter((r) => r.espera > lim).length + aguard.filter((r) => now - r.at > lim).length;
+    const sai = (d.queue2 || []).filter((x) => x.dir === 'S');
+    const stTx = { 1: 'Na fila', 2: 'Doca atribuída', 3: 'Na doca', 4: 'Finalizado', 5: 'Em espera' };
+    return `<div class="fm-gridk" style="margin-top:12px">
+        ${fmCard('Espera média até descarregar', media ? mm(media / 60000) : '—', `chegada na fila → início da descarga (${num(comDesc.length)} motoristas)`, media > lim ? 'warn' : (media ? 'ok' : ''))}
+        ${fmCard('Acima de 30 min', num(acima), 'motoristas que esperaram ou estão esperando mais de 30 min', acima ? 'warn' : 'ok')}
+        ${fmCard('Esperando agora', num(aguard.length), aguard.length ? `o mais antigo há ${mm((now - Math.min(...aguard.map((r) => r.at))) / 60000)}` : 'ninguém aguardando descarga', aguard.length ? 'warn' : 'ok')}
+        ${fmCard('Fila de saída (carga)', num(sai.filter((x) => x.st !== 4).length), `${num(sai.length)} no dia`)}</div>
+      ${rows.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Espera do motorista (entrada)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Veículo</th><th>Chegou na fila</th><th>Doca</th><th>Pacotes</th><th>Início descarga</th><th>Espera</th><th>Fim</th><th>Quem recebeu</th><th>Situação</th></tr></thead><tbody>${rows.map((r) => { const w = r.hAt ? r.espera : (r.st !== 4 ? now - r.at : 0); return `<tr><td>${esc(r.n || '—')} <small style="color:var(--text-muted)">ID ${esc(r.id)}</small></td><td>${esc(r.veh || '—')}</td><td>${hm(r.at)}</td><td>${esc(r.dock || '—')}</td><td>${num(r.qty)}</td><td>${hm(r.hAt)}</td><td>${w ? `<b style="color:${w > lim ? '#f59e0b' : '#10b981'}">${mm(w / 60000)}${r.hAt ? '' : ' (esperando)'}</b>` : '—'}</td><td>${hm(r.hEnd)}</td><td>${esc(r.hBy || '—')}</td><td><span class="fm-chip ${r.st === 4 ? 'on' : 'wait'}">${esc(stTx[r.st] || ('status ' + r.st))}</span></td></tr>`; }).join('')}</tbody></table></div><small style="color:var(--text-muted)">Meta: começar a descarregar em até 30 min. O alerta de espera do SPX está desligado (limites em 0), por isso o G.ia controla.</small></div>` : ''}`;
+  }
+  function fmDetalhesExtra(d) {
+    let h = '';
+    const rt = d.returns;
+    if (rt) {
+      const stR = { 1: 'Criada', 2: 'Atribuída', 3: 'Em andamento', 4: 'Concluída', 5: 'Concluída', 6: 'Cancelada' };
+      h += `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Devolução ao vendedor (tarefas do FM)</div>${rt.length ? `<div style="overflow:auto"><table class="data-table"><thead><tr><th>Tarefa</th><th>Motorista</th><th>Pedidos</th><th>Atribuídos</th><th>Devolvidos</th><th>Criada</th><th>Fim</th><th>Operador</th><th>Status</th></tr></thead><tbody>${rt.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.drv || '—')}${x.drvId ? ` <small style="color:var(--text-muted)">ID ${esc(x.drvId)}</small>` : ''}</td><td>${num(x.ord)}</td><td>${num(x.asg)}</td><td>${x.ret < x.asg && x.end ? `<b style="color:#f59e0b">${num(x.ret)}</b>` : num(x.ret)}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td>${esc(x.n)}</td><td><span class="fm-chip ${x.end ? 'on' : 'wait'}">${esc(stR[x.st] || ('status ' + x.st))}</span></td></tr>`).join('')}</tbody></table></div>` : '<p style="color:var(--text-muted)">Nenhuma tarefa de devolução aberta ou de hoje.</p>'}</div>`;
+    }
+    const ex = d.excRecv;
+    if (ex) {
+      const why = {}, by = {};
+      (ex.list || []).forEach((x) => { why[x.why || '—'] = (why[x.why || '—'] || 0) + 1; by[x.n] = (by[x.n] || 0) + 1; });
+      h += `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Exceções recebidas hoje · ${num(ex.total)}</div>${ex.total ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">${Object.entries(why).map(([k, v]) => `<span class="fm-chip wait">${esc(k)}: ${num(v)}</span>`).join('')}</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>BR</th><th>Motivo</th><th>Veio de</th><th>Próxima estação</th><th>Quem recebeu</th><th>Hora</th></tr></thead><tbody>${(ex.list || []).map((x) => `<tr><td>${esc(x.br)}</td><td>${esc(x.why || '—')}</td><td>${esc(x.from || '—')}</td><td>${esc(x.to || '—')}</td><td>${esc(x.n)}</td><td>${hm(x.at)}</td></tr>`).join('')}</tbody></table></div>` : '<p style="color:var(--text-muted)">Nenhuma exceção recebida hoje.</p>'}</div>`;
+    }
+    const pr = d.presence;
+    if (pr) {
+      const now = Date.now(); const prod = {};
+      const addP = (list, k) => (list || []).forEach((o) => { const n = opsNum(o.o); if (n) { prod[n] = prod[n] || {}; prod[n][k] = (prod[n][k] || 0) + (Number(o.total) || 0); } });
+      addP(d.receiving && d.receiving.operators, 'rec'); addP(d.sorting && d.sorting.operators, 'sep'); addP(d.packing && d.packing.operators, 'car');
+      const per = {};
+      pr.forEach((x) => { const k = opsNum(x.o) || x.n; const r = per[k] || { o: x.o, n: x.n, ws: new Set(), first: x.in, last: x.out || 0, ms: 0, open: false }; r.ws.add(x.ws); if (x.in && (!r.first || x.in < r.first)) r.first = x.in; if (x.out > r.last) r.last = x.out; if (!x.out) r.open = true; r.ms += Math.max(0, (x.out || now) - (x.in || now)); per[k] = r; });
+      const rows = Object.entries(per).sort((a, b) => b[1].ms - a[1].ms);
+      h += `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Presença nas estações (check-in no SPX) · ${num(rows.length)} auxiliares</div>${rows.length ? `<div style="overflow:auto"><table class="data-table"><thead><tr><th>Auxiliar</th><th>Estação</th><th>Entrada</th><th>Saída</th><th>Horas</th><th>Recebeu</th><th>Separou</th><th>Carregou</th><th>Pacotes/hora</th></tr></thead><tbody>${rows.map(([k, r]) => { const p = prod[k] || {}, tot = (p.rec || 0) + (p.sep || 0) + (p.car || 0), hrs = r.ms / 3600000; return `<tr><td>${esc(r.n)} <small style="color:var(--text-muted)">${esc(r.o)}</small></td><td>${esc([...r.ws].join(', '))}</td><td>${hm(r.first)}</td><td>${r.open ? '<span class="fm-chip on">trabalhando</span>' : hm(r.last)}</td><td>${hrs ? mm(hrs * 60) : '—'}</td><td>${num(p.rec || 0)}</td><td>${num(p.sep || 0)}</td><td>${num(p.car || 0)}</td><td>${hrs >= 0.25 && tot ? num(Math.round(tot / hrs)) : '—'}</td></tr>`; }).join('')}</tbody></table></div><small style="color:var(--text-muted)">Horas = soma dos períodos entre check-in e check-out. Pacotes/hora = (recebido + separado + carregado) ÷ horas. Quem não faz check-in não aparece aqui, mas continua no ritmo por operador.</small>` : '<p style="color:var(--text-muted)">Ninguém fez check-in em estação hoje.</p>'}</div>`;
+    }
+    return h;
+  }
   const FM_TABS = [['geral', 'Visão geral'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
   const fbKey = (s) => String(s || '').replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 80);
   const fmHourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
@@ -931,6 +1001,7 @@
           ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
           ${fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
           ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
+        ${fmColetaBlock(d)}
         <div class="fm-gridc">${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}${fmChart('Separação por hora', fmLine(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos', mt.sep))}${fmChart('Carregamento por hora', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}</div>
         <div class="fm-gridc2" style="margin-top:12px">${fmChart('Meta da hora atual', fmGauges([{ l: 'Recebimento', c: '#38bdf8', cur: (rec.teamByHour || [])[nowHour] || 0, goal: Number(mt.rec) || 0 }, { l: 'Separação', c: '#a78bfa', cur: ((so && so.teamByHour) || [])[nowHour] || 0, goal: Number(mt.sep) || 0 }, { l: 'Carregamento', c: '#34d399', cur: (pkg.teamByHour || [])[nowHour] || 0, goal: Number(mt.car) || 0 }]))}${fmChart('Cargas por situação', fmDonut([{ l: 'Saíram', v: saiu.length, c: '#34d399' }, { l: 'Aguardando saída', v: loads.filter((l) => fmLoadStatus(l, d, now)[1] === 'Carregado, aguardando saída').length, c: '#fbbf24' }, { l: 'Carregando', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Carregando').length, c: '#38bdf8' }, { l: 'Finalizadas', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Finalizado').length, c: '#94a3b8' }], 'cargas no dia'))}</div>`;
       } else if (tab === 'descarga') {
@@ -945,6 +1016,7 @@
           ${fmCard('Previsão de término', eta ? hm(eta) : (opn.length ? '—' : 'Sem descarga aberta'), eta ? `${num(rest)} pacotes restantes (só motoristas já em descarga)` : '')}
           ${fmCard('Na fila agora', num(q.length), 'motoristas aguardando')}</div>
         <div class="fm-gridc2">${fmChart('Duração da descarga por motorista (min)', fmBars(fin.slice(-14).map((x) => ({ l: tvShort(x.driver), v: Math.round((x.end - x.at) / 60000) })), '#38bdf8', 'min'))}${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}</div>
+        ${fmEsperaBlock(d, now)}
         ${q.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Fila de motoristas (chegada no hub)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Veículo</th><th>Viagem</th><th>Chegada</th><th>Esperando</th></tr></thead><tbody>${q.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.veh)}</td><td>${esc(x.lh || '—')}</td><td>${hm(x.at)}</td><td>${dur(now - x.at)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
         ${its.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Descarga por motorista (hoje)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Motorista</th><th>Pacotes</th><th>Recebidos</th><th>Retidos</th><th>Início</th><th>Fim</th><th>Duração</th><th>Quem recebeu</th><th>Status</th></tr></thead><tbody>${its.map((x) => `<tr><td>${esc(x.driver)}</td><td>${num(x.qty)}</td><td>${num(x.act)}</td><td>${x.hold ? `<b style="color:#f59e0b">${num(x.hold)}</b>` : '0'}</td><td>${hm(x.at)}</td><td>${hm(x.end)}</td><td>${dur((x.end || now) - x.at)}</td><td>${esc(x.n)}</td><td><span class="fm-chip ${x.st === 3 ? 'on' : 'wait'}">${x.st === 3 ? 'Concluída' : 'Em andamento'}</span></td></tr>`).join('')}</tbody></table></div></div>` : ''}
         ${ritmoTable('Recebimento — ritmo por operador', 'pacotes por hora', rec.operators, 'pacotes recebidos', nowHour, isToday)}`;
@@ -989,8 +1061,9 @@
         body = fmSecPend(d, day, isToday);
       } else {
         body = `${fmTripsBlock(d)}
+          ${fmDetalhesExtra(d)}
           ${d.history && d.history.length > 1 ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Linha do tempo (a cada ~5 min)</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Hora</th><th>Coleta (total)</th><th>Descarga (pacotes)</th><th>Separados</th><th>Recebido</th><th>TOs</th><th>Fila</th><th>Docas</th></tr></thead><tbody>${d.history.slice(-24).reverse().map((p) => `<tr><td>${hm(p.t)}</td><td>${p.pkT == null ? '—' : num(p.pkT)}</td><td>${p.hv == null ? '—' : num(p.hv)}</td><td>${p.ss == null ? '—' : num(p.ss)}</td><td>${num(p.rc)}</td><td>${num(p.pack)}</td><td>${p.q == null ? '—' : p.q}</td><td>${p.dk == null ? '—' : p.dk}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
-          <details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Pedidos de coleta por status do SPX</summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">status ${esc(k)}: ${num(v)}</span>`).join('') : '—'}</div></details>`;
+          <details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Pedidos de coleta por status do SPX</summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pk && pk.byStatus ? Object.entries(pk.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `<span class="fm-chip on">${esc(PK_ST[k] || ('status ' + k))}: ${num(v)}</span>`).join('') : '—'}</div></details>`;
       }
     }
     box.innerHTML = fmExtBanner(o, isToday) + `<div class="fm-glass" style="margin-bottom:12px">
