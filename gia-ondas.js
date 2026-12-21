@@ -295,6 +295,84 @@
     return out;
   }
   /* ---------- planejado (fixo, do romaneio/dashboard) × realizado (ao vivo) ---------- */
+
+  /* ===== XPT: previsão que aprende dia a dia × bipado × falta (sempre com quem bipou) =====
+     Real = total das carretas (SPX) − LH do romaneio (dashboard). Antes das carretas: LH da dashboard × taxa histórica de XPT
+     (mesma onda e mesmo dia da semana; sem histórico suficiente, últimos 14 dias da onda). A previsão feita fica gravada em
+     giaFm/xptPrev/<dia>/<onda> (1ª vez) para medir o erro depois. Histórico: giaFm/ondas (excedente por onda) + giaFm/romDash (LH). */
+  function excOnda(M, o) { var d = dashDe(M, o.id); return d && d.lh != null && o.pedSPX != null && !o.parcial ? Math.max(0, o.pedSPX - d.lh) : o.exc; }
+  var XH = { day: '', on: null, dash: null, prev: null, busy: false };
+  function xptHistLoad(day) {
+    var db = fbdb(); if (!db || XH.busy || XH.day === day) return; XH.busy = true; XH.day = day;
+    var a = db.ref('giaFm/ondas').orderByKey().endAt(day).limitToLast(36).once('value'), b = db.ref('giaFm/romDash').orderByKey().endAt(day).limitToLast(36).once('value'), c = db.ref('giaFm/xptPrev').orderByKey().endAt(day).limitToLast(36).once('value');
+    Promise.all([a, b, c]).then(function (r) { XH.on = r[0].val() || {}; XH.dash = r[1].val() || {}; XH.prev = r[2].val() || {}; XH.busy = false; try { render(); } catch (_) {} }).catch(function () { XH.busy = false; XH.day = ''; });
+  }
+  var wdOf = function (day) { return new Date(day + 'T12:00:00-04:00').getUTCDay(); };
+  var WD = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  function med(a) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+  function xptAmostras(hoje) {
+    var out = [];
+    Object.keys(XH.on || {}).sort().forEach(function (day) {
+      if (day >= hoje) return; var od = XH.on[day] || {};
+      Object.keys(od).forEach(function (id) {
+        var x = od[id] || {}, exc = Number(x.excedente), ped = Number(x.pedidosSPX); if (!(exc >= 0) || !(ped > 0)) return;
+        var dsh = XH.dash && XH.dash[day] && XH.dash[day][id], lh = dsh && dsh.lh != null ? Number(dsh.lh) : (ped - exc);
+        if (!(lh > 0)) return; out.push({ day: day, id: id, wd: wdOf(day), exc: exc, lh: lh, r: exc / lh });
+      });
+    });
+    return out;
+  }
+  function xptPrevisao(hoje, id, base) {
+    var am = xptAmostras(hoje), wd = wdOf(hoje);
+    var mesma = am.filter(function (x) { return x.id === id && x.wd === wd; }).slice(-4), ond = am.filter(function (x) { return x.id === id; }).slice(-14), todos = am.slice(-14);
+    var usa = mesma.length >= 2 ? { a: mesma, como: 'mesma onda, ' + WD[wd] + ' (' + mesma.length + ' dias)' } : ond.length >= 2 ? { a: ond, como: 'mesma onda, últimos ' + ond.length + ' dias' } : todos.length >= 2 ? { a: todos, como: 'todas as ondas, últimos ' + todos.length + ' registros' } : null;
+    if (!usa || !(base > 0)) return { est: null, n: am.length, como: 'aprendendo: ainda sem histórico suficiente' };
+    var r = med(usa.a.map(function (x) { return x.r; }));
+    return { est: Math.round(base * r), r: r, n: usa.a.length, como: usa.como };
+  }
+  function janOndas(M) {
+    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { id: o.id, ini: o.inicio && o.inicio.hora ? o.inicio.hora : Infinity }; }).sort(function (a, b) { return a.ini - b.ini; });
+    if (ld.length) ld[0].ini = d0; var w = {}; ld.forEach(function (x, i) { w[x.id] = [x.ini, i + 1 < ld.length ? ld[i + 1].ini : d0 + 30 * 3600]; }); return w;
+  }
+  function xptBloco(M) {
+    if (!D() || !D().merged) return '';
+    xptHistLoad(M.day);
+    var tos = (D().merged().xpt || []).filter(function (t) { return t.q > 0; }), w = janOndas(M), d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000;
+    var linhas = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) {
+      var dsh = dashDe(M, o.id), base = dsh && dsh.lh != null ? dsh.lh : o.romaneio, real = excOnda(M, o), pv = xptPrevisao(M.day, o.id, base);
+      var jw = w[o.id] || [0, 0], bip = 0, ops = {};
+      tos.forEach(function (t) { if (t.c >= jw[0] && t.c < jw[1]) { bip += t.q || 0; var k = t.op || 'sem operador'; ops[k] = (ops[k] || 0) + (t.q || 0); } });
+      var salvo = XH.prev && XH.prev[M.day] && XH.prev[M.day][o.id];
+      if (!salvo && XH.on && pv.est != null && o.pedSPX == null) { try { var db = fbdb(); if (db && !isMesa()) db.ref('giaFm/xptPrev/' + M.day + '/' + o.id).transaction(function (cur) { return cur || { est: pv.est, r: Math.round(pv.r * 10000) / 10000, base: base, como: pv.como, at: Math.floor(Date.now() / 1000) }; }); XH.prev = XH.prev || {}; (XH.prev[M.day] = XH.prev[M.day] || {})[o.id] = { est: pv.est, como: pv.como }; salvo = XH.prev[M.day][o.id]; } catch (_) {} }
+      var alvo = real != null ? real : (salvo && salvo.est != null ? salvo.est : pv.est);
+      return { o: o, base: base, real: real, pv: pv, salvo: salvo, alvo: alvo, bip: bip, falta: alvo != null ? Math.max(0, alvo - bip) : null, ops: ops, rot: excRotulo(o, dsh) };
+    });
+    if (!linhas.length) return '';
+    var ops = {}; linhas.forEach(function (l) { Object.keys(l.ops).forEach(function (k) { ops[k] = (ops[k] || 0) + l.ops[k]; }); });
+    var opsL = Object.keys(ops).map(function (k) { return [k, ops[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
+    var ontem = tos.filter(function (t) { return t.c < d0 && (!(t.f > 0) || t.f >= d0); }).reduce(function (a, t) { return a + (t.q || 0); }, 0);
+    var erros = [];
+    Object.keys(XH.prev || {}).forEach(function (day) { if (day >= M.day) return; Object.keys(XH.prev[day] || {}).forEach(function (id) { var p = XH.prev[day][id], r = XH.on && XH.on[day] && XH.on[day][id]; if (p && p.est != null && r && r.excedente != null) erros.push({ day: day, id: id, est: p.est, real: r.excedente, e: r.excedente ? Math.abs(p.est - r.excedente) / r.excedente * 100 : 0 }); }); });
+    erros.sort(function (a, b) { return a.day < b.day ? 1 : -1; });
+    var nAm = xptAmostras(M.day).length;
+    var row = function (l) {
+      var o = l.o, pre = l.salvo && l.salvo.est != null ? l.salvo.est : l.pv.est, como = l.salvo && l.salvo.como ? l.salvo.como : l.pv.como;
+      return '<tr><td><b>' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + '</small></td>' +
+        '<td><b style="font-size:15px">' + (l.real == null ? '—' : nf(l.real)) + '</b><br><small style="color:var(--text-muted)">' + (l.real == null ? 'carretas ainda não lidas' : 'carretas ' + nf(o.pedSPX) + ' − romaneio ' + nf(l.base) + ' · ' + esc(l.rot)) + '</small></td>' +
+        '<td style="color:#22c55e"><b>' + nf(l.bip) + '</b>' + (l.real ? '<br><small style="color:var(--text-muted)">' + nf(Math.min(100, l.bip / l.real * 100)) + '% do previsto</small>' : '') + '</td>' +
+        '<td style="color:' + (l.falta ? '#f59e0b' : '#22c55e') + '"><b>' + (l.falta == null ? '—' : (l.real == null ? '≈ ' : '') + nf(l.falta)) + '</b>' + (l.real != null && l.bip > l.real ? '<br><small style="color:#38bdf8">+' + nf(l.bip - l.real) + ' acima do previsto</small>' : '') + '</td>' +
+        '<td>' + (pre == null ? '<small style="color:var(--text-muted)">aprendendo</small>' : '≈ ' + nf(pre) + '<br><small style="color:var(--text-muted)">' + esc(como || '') + '</small>') + '</td>' +
+        '<td>' + (pre != null && l.real != null && l.real > 0 ? nf(Math.abs(pre - l.real) / l.real * 100) + '%' : '—') + '</td></tr>';
+    };
+    var tR = linhas.some(function (l) { return l.real != null; }) ? linhas.reduce(function (a, l) { return a + (l.real || 0); }, 0) : null, tB = linhas.reduce(function (a, l) { return a + l.bip; }, 0);
+    var tot = '<tr style="border-top:2px solid rgba(255,255,255,.15)"><td><b>Dia</b></td><td><b style="font-size:15px">' + (tR == null ? '—' : nf(tR)) + '</b></td><td style="color:#22c55e"><b>' + nf(tB) + '</b>' + (tR ? '<br><small style="color:var(--text-muted)">' + nf(Math.min(100, tB / tR * 100)) + '%</small>' : '') + '</td><td style="color:#f59e0b"><b>' + (tR == null ? '—' : nf(Math.max(0, tR - tB))) + '</b></td><td></td><td></td></tr>';
+    return '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt"><span>XPT — previsto (carretas − romaneio) × já nas TOs × falta</span><span class="fm-chip ' + (nAm >= 4 ? 'on' : 'wait') + '">aprendendo · ' + nAm + ' registros</span></div>' +
+      '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>XPT previsto (fixo)</th><th>Já nas TOs</th><th>Falta pôr na TO</th><th>Estimativa antes das carretas</th><th>Erro da estimativa</th></tr></thead><tbody>' + linhas.map(row).join('') + tot + '</tbody></table></div>' +
+      '<div style="font-size:12px;color:var(--text-muted);margin:6px 0">XPT previsto = soma de todas as carretas da onda no SPX − LH do romaneio (dashboard): o que não está no romaneio é XPT; o resto é normal. Já nas TOs = pacotes de XPT colocados em TO no período da onda (vai somando ao vivo). A estimativa antes das carretas aprende com os dias anteriores. XPT de ontem que saiu hoje: ' + nf(ontem) + ' (fora da conta). A previsão usa a taxa de XPT dos dias anteriores e fica gravada para medir o erro.</div>' +
+      (opsL.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px">Quem bipou o XPT hoje (' + opsL.length + ')</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Operador</th><th>Pacotes de XPT</th></tr></thead><tbody>' + opsL.map(function (x) { return '<tr><td>' + esc(x[0]) + '</td><td>' + nf(x[1]) + '</td></tr>'; }).join('') + '</tbody></table></div></details>' : '') +
+      (erros.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px">Como a previsão foi nos últimos dias</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Dia</th><th>Onda</th><th>Previsto</th><th>Real</th><th>Erro</th></tr></thead><tbody>' + erros.slice(0, 21).map(function (x) { return '<tr><td>' + esc(x.day.slice(8, 10) + '/' + x.day.slice(5, 7)) + ' ' + WD[wdOf(x.day)] + '</td><td>' + esc(x.id) + '</td><td>' + nf(x.est) + '</td><td>' + nf(x.real) + '</td><td style="color:' + (x.e <= 15 ? '#22c55e' : x.e <= 30 ? '#f59e0b' : '#fb7185') + '">' + nf(x.e) + '%</td></tr>'; }).join('') + '</tbody></table></div></details>' : '') +
+      '</div>';
+  }
   function comparaBloco(M, cm, jan) {
     var ld = M.ondas.filter(function (o) { return o.loaded; }); if (!ld.length) return '';
     var linha = function (nome, plan, real, obs) {
@@ -397,6 +475,7 @@
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
       dashBloco(M) + '<div style="font-size:15px;font-weight:700;margin:6px 0">Produção ao vivo</div><div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
       comparaBloco(M, cm, jan) +
+      xptBloco(M) +
       backlogCard(M, bk) +
       conciliacao(M, cm, jan) +
       semRomaneio(M) + diag(M) + '</div>';
@@ -416,7 +495,7 @@
       return '<tr><td><b>' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + '</small></td><td>' + nf(o.romaneio) + '</td><td>' + (o.pedSPX == null ? '—' : nf(o.pedSPX)) + '</td><td>' + nf(bkP) + '</td><td><b>' + (aT == null ? '—' : nf(aT)) + '</b></td>' +
         '<td>' + (o.rec == null ? '—' : (o.est || o.viaRT ? '≈ ' : '') + nf(o.rec)) + ' <small>(' + pctT(o.pctSPX) + ')</small></td>' +
         '<td style="color:#22c55e"><b>' + (rec == null ? '—' : nf(rec)) + '</b> <small>' + (rec != null && o.romaneio ? '(' + pctT(rec / o.romaneio * 100) + ')' : '') + '<br>RT ' + (rt == null ? '—' : nf(rt)) + ' · backlog ' + (bk == null ? '—' : nf(bk)) + '</small></td>' +
-        '<td style="color:#a78bfa">' + expedido(w) + '</td><td style="color:#fcd34d">' + (o.exc == null ? '—' : (o.excParcial ? '≈ ' : '') + nf(o.exc)) + '</td></tr>';
+        '<td style="color:#a78bfa">' + expedido(w) + '</td><td style="color:#fcd34d">' + (excOnda(M, o) == null ? '—' : (o.excParcial && !dashDe(M, o.id) ? '≈ ' : '') + nf(excOnda(M, o))) + '</td></tr>';
     }).join('');
     var somaDesc = ld.reduce(function (t, o) { return t + (o.rec || 0); }, 0), somaCar = ld.reduce(function (t, o) { return t + (o.pedSPX || 0); }, 0);
     return '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Romaneio × carretas × XPT</span>' + chip('≈ = estimado', 'wait') + '</div>' +
@@ -524,7 +603,7 @@
     M.ondas.forEach(function (o) {
       if (!o.loaded || o.rec == null) return;
       if (agora - (S.wrote[o.id] || 0) < 120000) return; S.wrote[o.id] = agora;
-      var rem = S.fb[o.id] || {}, d = { previstoRomaneio: o.romaneio, pedidosSPX: o.pedSPX, recebido: o.rec, excedente: o.exc, ritmoPorHora: o.ritmo || 0, at: Math.floor(agora / 1000), am: (S.samples[o.id] || []).slice(-30) };
+      var rem = S.fb[o.id] || {}, d = { previstoRomaneio: o.romaneio, pedidosSPX: o.pedSPX, recebido: o.rec, excedente: excOnda(M, o), excedenteLinhas: o.exc, ritmoPorHora: o.ritmo || 0, at: Math.floor(agora / 1000), am: (S.samples[o.id] || []).slice(-30) };
       if (o.inicio && !(rem.inicio && rem.inicio.regra === 'manual')) d.inicio = { hora: o.inicio.hora, regra: o.inicio.regra, lh: o.inicio.lh || '', ops: o.inicio.ops || '', nome: o.inicio.nome || '' };
       if (o.fim && o.fim.hora) d.fim = o.fim;
       try { db.ref('giaFm/ondas/' + M.day + '/' + o.id).update(d); } catch (_) {}
