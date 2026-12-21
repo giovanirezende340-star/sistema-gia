@@ -478,22 +478,33 @@
   const ringHtml = (pct, color, caption, sub) => `<div class="gia-ring-item"><div class="day-ring" style="--ring-pct:${pct === null ? 0 : Math.max(0, Math.min(100, pct))}%;--ring-color:${color};"><div><strong>${pctText(pct)}</strong></div></div><div class="gia-ring-cap"><b>${esc(caption)}</b>${esc(sub)}</div></div>`;
   const kpi = (label, value, hint, cls) => `<article class="day-kpi"><span class="day-label">${esc(label)}</span><strong class="${cls || ''}">${value}</strong><small>${esc(hint || '')}</small></article>`;
 
+  /* a receber de verdade = total das carretas no SPX (traz XPT/OFF que o romaneio não tem) + backlog e LHs ainda sem leitura pelo romaneio */
+  function aReceber(w, m) {
+    const og = m.desc && m.desc[w.id];
+    const by = {}; ((og && og.lhs) || []).forEach((i) => { by[compact(i.lhId || (i.v && i.v.n))] = i; });
+    let total = 0, spx = 0, rom = 0, n = 0;
+    w.lhs.forEach((lh) => { const i = by[compact(lh.id)]; if (i && i.pt != null) { total += i.pt; spx += i.pt; rom += lh.expected || 0; n++; } else total += lh.expected || 0; });
+    return n ? { total, fora: Math.max(0, spx - rom), n } : null;
+  }
   function liveBlock(w, m) {
     const rv = m.recv[w.id];
-    const recvPct = rv && w.expected ? rv.value / w.expected * 100 : null;
+    const ar = aReceber(w, m);
+    const base = ar ? ar.total : w.expected;
+    const recvPct = rv && base ? rv.value / base * 100 : null;
     const routesPct = w.routesExpected ? w.routesValidated / w.routesExpected * 100 : null;
     const admin = isAdmin() ? `<button class="btn btn-success btn-sm" data-act="finish" data-wave="${w.id}">${esc(T('Finalizar recebimento'))}</button>` : '';
     return `<article class="day-panel gia-live-block"><div class="gia-live-title"><h2>${esc(T('Onda __GIA0__', w.id))}</h2><span class="badge badge-progress">${esc(T('AO VIVO'))}</span></div>
       <div class="gia-kpis">
-        ${kpi(T('Produção prevista'), num(w.expected), T('__GIA0__ LH · __GIA1__ rotas', num(w.lhs.length), num(w.routesExpected)))}
+        ${kpi(T('Roteirizado (romaneio)'), num(w.expected), T('__GIA0__ LH · __GIA1__ rotas · base da expedição', num(w.lhs.length), num(w.routesExpected)))}
         ${kpi(T('Recebidos na onda'), rv ? (rv.est ? '≈ ' : '') + num(rv.value) : '—', recvHint(w, m), rv ? 'day-blue' : '')}
+        ${kpi(T('A receber (carretas SPX + backlog)'), ar ? num(ar.total) : '—', ar ? T('Inclui __GIA0__ de XPT/fora do romaneio dentro das carretas', num(ar.fora)) : T('aguardando a leitura das carretas no SPX'), 'day-yellow')}
         ${kpi(T('Descarregado das carretas'), m.desc && m.desc[w.id] ? (m.desc[w.id].est ? '≈ ' : '') + num(m.desc[w.id].value) : '—', T('Pacotes nas TOs já tiradas das LHs (ainda não é recebido: falta bipar)'), '')}
         ${kpi(T('Pacotes em rotas validadas'), releaseText(w), T('Quantidade final das rotas validadas no SPX'), 'day-green')}
         ${kpi(T('Rotas finalizadas / previstas'), `${num(w.routesValidated)} <em>/</em> ${num(w.routesExpected)}`, T('__GIA0__ rotas sem validação observada', num(Math.max(0, w.routesExpected - w.routesValidated))))}
         ${kpi(T('Volumosos identificados'), num(w.volumosos), '', 'day-yellow')}
         ${kpi(T('LHs previstas no dia'), num(w.lhs.length), '')}
       </div>
-      <div class="gia-rings">${ringHtml(recvPct, 'var(--primary)', T('Recebimento × previsto'), rv ? `${rv.est ? '≈ ' : ''}${num(rv.value)} / ${num(w.expected)}` : T('aguardando leitura'))}${ringHtml(routesPct, 'var(--green-ok)', T('Progresso da expedição'), `${num(w.routesValidated)} / ${num(w.routesExpected)}`)}</div>
+      <div class="gia-rings">${ringHtml(recvPct, 'var(--primary)', T('Recebimento × a receber'), rv ? `${num(rv.value)} / ${num(base)}` : T('aguardando bipagem'))}${ringHtml(routesPct, 'var(--green-ok)', T('Progresso da expedição'), `${num(w.routesValidated)} / ${num(w.routesExpected)}`)}</div>
       <div class="gia-actions"><button class="btn btn-secondary btn-sm" data-act="lhs" data-wave="${w.id}">${esc(T('Ver LHs e diferenças'))}</button>${admin}</div>
       ${ui.open[w.id] ? lhTable(w) : ''}</article>`;
   }
@@ -911,4 +922,4 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=21'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=7'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=21'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=8'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
