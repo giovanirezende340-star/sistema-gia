@@ -63,7 +63,7 @@
     if (tot != null) rec = apur ? tot : Math.max(0, tot - ped);
     else if (apur && prev > 0) { rec = prev; est = true; }
     pt = tot != null ? { n: tot, k: pt ? pt.k : 'primeira leitura (pendente da carreta fechada)' } : null;
-    var st = apur ? 'Recebida ✓' : c.sit === 'Descarregando' ? 'Descarregando ' + (v.desc || 0) + '/' + (v.esp || '—') + ' TOs' : c.sit === 'Aguardando' ? 'No pátio' : 'A caminho';
+    var st = apur ? 'Descarregada ✓' : c.sit === 'Descarregando' ? 'Descarregando ' + (v.desc || 0) + '/' + (v.esp || '—') + ' TOs' : c.sit === 'Aguardando' ? 'No pátio' : 'A caminho';
     var chave = apur ? 'ok' : c.sit === 'Descarregando' ? 'desc' : c.sit === 'Aguardando' ? 'patio' : 'rota';
     return { v: v, c: c, pt: pt ? pt.n : null, ptk: pt ? pt.k : '', ped: ped, tpi: tpi, rec: rec, est: est, apur: apur, st: st, k: chave, esp: v.esp || 0, desc: v.desc || 0 };
   }
@@ -169,7 +169,7 @@
     return '<div class="fm-glass" data-onda="' + esc(o.id) + '"><div class="fm-gt"><span style="font-size:16px"><b>Onda ' + esc(o.id) + '</b></span><span' + live + '>' + chip(o.status, stCls[o.status]) + '</span></div>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:2px 0 8px">' + (o.inicio ? 'início ' + hm(o.inicio.hora) + ' (' + (o.inicio.regra === 'manual' ? 'manual' + (o.inicio.nome ? ' · ' + esc(o.inicio.nome) : '') : o.inicio.regra === '100br' ? '100 BRs' : 'lacre aberto ' + esc(String(o.inicio.lh))) + ')' : 'ainda não começou') + (o.fim && o.fim.hora ? ' · fim ' + hm(o.fim.hora) : '') + (o.antes ? ' · <b style="color:#fcd34d">' + esc(o.id) + ' começou antes do fim do ' + esc(o.antes) + '</b>' : '') + '</div>' +
       '<div class="fm-kpis" style="grid-template-columns:repeat(2,1fr);margin:4px 0">' +
-      '<div class="fm-kpi"><small>' + (o.concluida ? 'Recebido (final da onda)' : 'Recebido agora') + '</small><b>' + (semLeitura ? '—' : (o.est ? '≈ ' : '') + nf(o.rec)) + '</b><span>' + (semLeitura ? 'aguardando a 1ª leitura das LHs' : 'de ' + nf(o.romaneio) + ' previstos (' + pctT(o.pctRom) + ')' + (o.viaRT ? ' · ≈ pelo RT do dia (total das LHs não guardado)' : o.est ? ' · inclui LH recebida estimada pelo romaneio' : '') + (o.parcial ? ' · parcial' : '')) + '</span></div>' +
+      '<div class="fm-kpi"><small>' + (o.concluida ? 'Descarregado das LHs (final)' : 'Descarregado das LHs') + '</small><b>' + (semLeitura ? '—' : (o.est ? '≈ ' : '') + nf(o.rec)) + '</b><span>' + (semLeitura ? 'aguardando a 1ª leitura das LHs' : 'de ' + nf(o.romaneio) + ' previstos (' + pctT(o.pctRom) + ')' + (o.viaRT ? ' · ≈ pelo RT do dia (total das LHs não guardado)' : o.est ? ' · inclui LH recebida estimada pelo romaneio' : '') + (o.parcial ? ' · parcial' : '')) + '</span></div>' +
       '<div class="fm-kpi"><small>Falta receber</small><b>' + (semLeitura ? '—' : nf(o.falta)) + '</b><span>' + nf(o.tosFalta) + ' TOs de ' + nf(o.tosEsp) + '</span></div></div>' +
       '<div style="font-size:12px">Recebimento × SPX: <b>' + pctT(o.pctSPX) + '</b></div>' + bar(o.pctSPX, cor) +
       '<div style="font-size:11px;color:var(--text-muted)">vs romaneio (' + nf(o.romaneio) + '): ' + pctT(o.pctRom) + '</div>' + bar(o.pctRom, 'rgba(148,163,184,.6)') +

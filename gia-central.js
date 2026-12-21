@@ -454,18 +454,20 @@
       if (b.rts > 0) { recv[w.id] = { value: b.total, source: attr.mode === 'solo' ? 'solo' : attr.mode === 'lh' ? 'lh' : 'brrt' }; rate[w.id] = rateOf(b.h); }
       else if ((w.plannedReceived || 0) > 0) recv[w.id] = { value: w.plannedReceived, source: 'br' };
       else {
-        /* sem BR: usa as LHs do SPX lidas pela extensão (total da carreta − pendente; carreta descarregada = recebida) */
-        const og = window.GIA_ONDAS && window.GIA_ONDAS.recvOnda ? window.GIA_ONDAS.recvOnda(w.id) : null;
-        recv[w.id] = og ? { value: og.value, source: 'spx', est: og.est, parcial: og.parcial } : null;
+        /* sem BR: recebido = bipagem real (tarefas RT do SPX). Carreta descarregada NÃO é recebida: os pacotes ainda vão ser bipados. */
+        const vivas = waves.filter((x) => x.state === 'live');
+        recv[w.id] = hm && typeof hm.total === 'number' && vivas.length === 1 && vivas[0].id === w.id ? { value: hm.total, source: 'rt' } : null;
       }
     });
-    return { base, hm, waves, attr, recv, rate };
+    const desc = {};
+    waves.forEach((w) => { const og = window.GIA_ONDAS && window.GIA_ONDAS.recvOnda ? window.GIA_ONDAS.recvOnda(w.id) : null; desc[w.id] = og || null; });
+    return { base, hm, waves, attr, recv, rate, desc };
   }
 
   function recvHint(w, m) {
     const rv = m.recv[w.id];
-    if (!rv) return T('Aguardando a 1ª leitura das LHs pela extensão (automático, a cada 2 min)');
-    if (rv.source === 'spx') return T('Pelas LHs do SPX: total da carreta − pendente; descarregada = recebida') + (rv.est ? ' · ' + T('≈ inclui LH estimada pelo romaneio') : '') + (rv.parcial ? ' · ' + T('parcial') : '');
+    if (!rv) return T('Nenhuma bipagem lida ainda (tarefas RT do SPX, automático a cada 2 min)');
+    if (rv.source === 'rt') return T('Bipagem real de hoje (tarefas RT do SPX)');
     if (rv.source === 'solo') return T('Única onda carregada: todo o recebimento do dia');
     if (rv.source === 'brrt') return m.attr.none.total > 0 ? T('__GIA0__ sem onda identificada', num(m.attr.none.total)) : T('Tarefas RT classificadas pelos BRs do romaneio');
     if (rv.source === 'lh') return m.attr.none.total > 0 ? T('__GIA0__ sem onda identificada', num(m.attr.none.total)) : T('Tarefas RT ligadas à onda pela LH');
@@ -485,6 +487,7 @@
       <div class="gia-kpis">
         ${kpi(T('Produção prevista'), num(w.expected), T('__GIA0__ LH · __GIA1__ rotas', num(w.lhs.length), num(w.routesExpected)))}
         ${kpi(T('Recebidos na onda'), rv ? (rv.est ? '≈ ' : '') + num(rv.value) : '—', recvHint(w, m), rv ? 'day-blue' : '')}
+        ${kpi(T('Descarregado das carretas'), m.desc && m.desc[w.id] ? (m.desc[w.id].est ? '≈ ' : '') + num(m.desc[w.id].value) : '—', T('Pacotes nas TOs já tiradas das LHs (ainda não é recebido: falta bipar)'), '')}
         ${kpi(T('Pacotes em rotas validadas'), releaseText(w), T('Quantidade final das rotas validadas no SPX'), 'day-green')}
         ${kpi(T('Rotas finalizadas / previstas'), `${num(w.routesValidated)} <em>/</em> ${num(w.routesExpected)}`, T('__GIA0__ rotas sem validação observada', num(Math.max(0, w.routesExpected - w.routesValidated))))}
         ${kpi(T('Volumosos identificados'), num(w.volumosos), '', 'day-yellow')}
@@ -507,7 +510,7 @@
       const pct = i && i.rec != null && lh.expected ? `${Math.round(i.rec / lh.expected * 100)}%${i.pt != null && i.pt > lh.expected ? ` · +${num(i.pt - lh.expected)}` : ''}` : '—';
       return `<tr><td><strong>${esc(lh.id)}</strong>${st}</td><td>${num(lh.expected)}</td><td class="day-blue">${rec}</td><td>${pct}</td><td>${hasBR ? num(Math.max(0, lh.expected - lh.confirmedReceived)) : aguarda}</td><td class="day-yellow">${hasBR ? num(lh.wrongLhArrivals) : aguarda}</td></tr>`;
     }).join('');
-    return `<div class="day-table-scroll" style="margin-top:12px;"><table><thead><tr><th>${esc(T('LH prevista'))}</th><th>${esc(T('Previstos'))}</th><th>${esc(T('Recebidos / total SPX'))}</th><th>${esc(T('Recebidos × previsto'))}</th><th>${esc(T('Sem confirmação'))}</th><th>${esc(T('Em outra LH'))}</th></tr></thead><tbody>${rows || `<tr><td colspan="6">${esc(T('Este romaneio não tem LH identificada. Nenhum recebido foi distribuído proporcionalmente.'))}</td></tr>`}</tbody></table></div>`;
+    return `<div class="day-table-scroll" style="margin-top:12px;"><table><thead><tr><th>${esc(T('LH prevista'))}</th><th>${esc(T('Previstos'))}</th><th>${esc(T('Descarregado / total SPX'))}</th><th>${esc(T('Descarregado × previsto'))}</th><th>${esc(T('Sem confirmação'))}</th><th>${esc(T('Em outra LH'))}</th></tr></thead><tbody>${rows || `<tr><td colspan="6">${esc(T('Este romaneio não tem LH identificada. Nenhum recebido foi distribuído proporcionalmente.'))}</td></tr>`}</tbody></table></div>`;
   }
 
   function waveCard(w, m) {
@@ -908,4 +911,4 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=21'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=6'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=21'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=7'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
