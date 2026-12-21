@@ -224,6 +224,7 @@
           try { localStorage.setItem('giaRomDash_' + day + '_' + shift, JSON.stringify(d)); } catch (_) {}
           S.dash = S.dash || {}; S.dash[day + '_' + shift] = d;
           var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + day + '/' + shift).set(d); } catch (_) {} }
+          try { if (global.GIA_ROMSTASH && d.expedicao) global.GIA_ROMSTASH.sugerirDia(d.expedicao); } catch (_) {}
         } catch (e) { console.warn('[GIA-ONDAS] dashboard do romaneio', e); }
       };
       fr.readAsArrayBuffer(file);
