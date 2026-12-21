@@ -248,10 +248,36 @@
     var wd = new Date(dia + 'T12:00:00-04:00').getUTCDay();
     return wd === 0 || (wd === 6 && /^PM/i.test(o.id)) ? 'XPT + OFF' : 'XPT';
   }
+  var DCAMPOS = [['disponivel', 'Total disponível'], ['roteirizado', 'Total roteirizado'], ['lh', 'Total LH'], ['backlog', 'Total backlog'], ['spr', 'SPR geral'], ['rotas', 'Total rotas'], ['naoRot', 'Não roteirizados'], ['intercept', 'Intercept/Erro ordem'], ['baixoAdo', 'Baixo ADO'], ['pool', 'Cenário do pool'], ['producao', 'Produção (dd/mm/aaaa)'], ['expedicao', 'Expedição (dd/mm/aaaa)'], ['horaIni', 'Hora inicial (hh:mm)'], ['horaFim', 'Hora final (hh:mm)']];
+  function dashForm(M, id, d) {
+    d = d || {};
+    var v = function (k) { var x = d[k]; if (x == null) return ''; if (k === 'producao' || k === 'expedicao') return String(x).split('-').reverse().join('/'); return String(x); };
+    return '<details style="margin-top:6px"' + (d.disponivel == null ? ' open' : '') + '><summary style="cursor:pointer;font-size:12px">' + (d.disponivel == null ? 'Preencher os números da dashboard do romaneio ' + esc(id) : 'Corrigir os números') + '</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px;margin-top:6px">' +
+      DCAMPOS.map(function (c) { return '<label style="font-size:11px;color:var(--text-muted)">' + c[1] + '<input data-dash="' + esc(id) + '" data-k="' + c[0] + '" value="' + esc(v(c[0])) + '" style="width:100%;padding:4px;border-radius:6px;border:1px solid rgba(148,163,184,.4);background:transparent;color:inherit"></label>'; }).join('') +
+      '</div><button class="btn btn-primary btn-sm" style="margin-top:6px" onclick="GIA_ONDAS.salvarDashManual(\'' + esc(id) + '\')">Salvar números do romaneio ' + esc(id) + '</button></details>';
+  }
+  function salvarDashManual(id) {
+    var M = S.last; if (!M) return;
+    var d = {}, ok = 0;
+    doc.querySelectorAll('input[data-dash="' + id + '"]').forEach(function (inp) {
+      var k = inp.getAttribute('data-k'), t = String(inp.value || '').trim(); if (!t) return;
+      if (k === 'producao' || k === 'expedicao') { var m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t); if (m) d[k] = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+      else if (k === 'horaIni' || k === 'horaFim') { if (/^\d{1,2}:\d{2}$/.test(t)) d[k] = t.padStart(5, '0'); }
+      else { var n = Number(t.replace(/\./g, '').replace(',', '.')); if (isFinite(n)) { d[k] = n; ok++; } }
+    });
+    if (!ok) { alert('Preencha pelo menos um número.'); return; }
+    d.ok = d.disponivel != null && d.lh != null && d.backlog != null ? Math.abs(d.disponivel - d.lh - d.backlog) <= 2 : null;
+    d.arquivo = 'digitado no G.ia'; d.aba = 'manual'; d.at = new Date().toISOString(); d.onda = id;
+    S.dash = S.dash || {}; S.dash[M.day + '_' + id] = d;
+    try { localStorage.setItem('giaRomDash_' + M.day + '_' + id, JSON.stringify(d)); } catch (_) {}
+    var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + M.day + '/' + id).set(d); } catch (_) {} }
+    var root = $('gia-ondas-root'); if (root) root.__h = '';
+    try { render(); } catch (_) {}
+  }
   function dashBloco(M) {
     var ld = M.ondas.filter(function (o) { return o.loaded; }), out = '';
     ld.forEach(function (o) {
-      var d = dashDe(M, o.id); if (!d) return;
+      var d = dashDe(M, o.id); if (!d) { out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Planejado (fixo) — romaneio ' + esc(o.id) + '</span>' + chip('sem números da dashboard', 'wait') + '</div><div style="font-size:12px;color:var(--text-muted)">Carregue o romaneio de novo (o G.ia lê a dashboard do arquivo) ou digite os números abaixo.</div>' + dashForm(M, o.id, null) + '</div>'; return; }
       var dt = function (x) { return x ? esc(x.split('-').reverse().join('/')) : '—'; };
       var box = function (v, t, cor) { return '<div style="flex:1;min-width:120px;border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:10px 8px;text-align:center"><div style="font-size:24px;font-weight:800;color:' + (cor || '#e2e8f0') + '">' + (v == null ? '—' : nf(v)) + '</div><div style="font-size:12px;color:var(--text-muted)">' + t + '</div></div>'; };
       var dur = '';
@@ -263,9 +289,8 @@
         '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Tempo de roteirização</b><br>' + esc(d.horaIni || '—') + ' → ' + esc(d.horaFim || '—') + (dur ? ' (' + dur + ')' : '') + '</div>' +
         '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Pedidos não roteirizados</b> ' + (d.naoRot == null ? '—' : nf(d.naoRot)) + '<br>Intercept/Erro ordem ' + (d.intercept == null ? '—' : nf(d.intercept)) + ' · Baixo ADO ' + (d.baixoAdo == null ? '—' : nf(d.baixoAdo)) + '</div>' +
         '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Cenário atual do pool</b><br>' + (d.pool == null ? '—' : nf(d.pool)) + '</div></div>' +
-        '<div style="font-size:11px;color:var(--text-muted);margin-top:6px">Lido do arquivo ' + esc(d.arquivo || '') + ' (aba ' + esc(d.aba || '') + ')' + '. No G.ia o romaneio da onda tem ' + nf(o.romaneio) + ' BRs (BRs repetidos em mais de um romaneio contam uma vez).</div></div>';
+        '<div style="font-size:11px;color:var(--text-muted);margin-top:6px">Lido do arquivo ' + esc(d.arquivo || '') + ' (aba ' + esc(d.aba || '') + ')' + '. No G.ia o romaneio da onda tem ' + nf(o.romaneio) + ' BRs (BRs repetidos em mais de um romaneio contam uma vez).</div>' + (canManual() ? dashForm(M, o.id, d) : '') + '</div>';
     });
-    if (!out && ld.length) out = '<div class="fm-glass" style="margin-bottom:12px;font-size:13px;color:var(--text-muted)">Dashboard do romaneio: carregue o romaneio de novo em Romaneio &amp; dados para o G.ia ler os números da dashboard do arquivo (total disponível, roteirizado, LH, backlog, SPR, rotas, não roteirizados, pool).</div>';
     return out;
   }
   /* ---------- planejado (fixo, do romaneio/dashboard) × realizado (ao vivo) ---------- */
@@ -374,6 +399,7 @@
       backlogCard(M, bk) +
       conciliacao(M, cm, jan) +
       semRomaneio(M) + diag(M) + '</div>';
+    var foco = doc.activeElement; if (foco && foco.getAttribute && foco.getAttribute('data-dash')) return;
     if (root.__h !== h) { root.innerHTML = h; root.__h = h; }
     persistir(M);
   }
@@ -526,6 +552,6 @@
   setInterval(function () { try { inject(); var v = $('view-dashboard'); if (v && v.classList.contains('active') && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { salvarDashManual: salvarDashManual, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
