@@ -334,6 +334,26 @@
     var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { id: o.id, ini: o.inicio && o.inicio.hora ? o.inicio.hora : Infinity }; }).sort(function (a, b) { return a.ini - b.ini; });
     if (ld.length) ld[0].ini = d0; var w = {}; ld.forEach(function (x, i) { w[x.id] = [x.ini, i + 1 < ld.length ? ld[i + 1].ini : d0 + 30 * 3600]; }); return w;
   }
+
+  /* XPT no piso: (1) já em TO mas TO ainda não expedida (por cidade e quem bipou) · (2) sem TO, na pool do SPX (por cidade, leitura da extensão a cada 15 min) */
+  function xptPiso(M) {
+    var tos = (D().merged().xpt || []).filter(function (t) { return t.q > 0 && !(t.f > 0); });
+    var cid = function (t) { return String(t.dest || t.cod || '—').replace(/^XPT_MS_/, ''); };
+    var porC = {}, porOp = {}; tos.forEach(function (t) { var c = cid(t); porC[c] = porC[c] || { q: 0, n: 0 }; porC[c].q += t.q; porC[c].n++; var o = t.op || 'sem operador'; porOp[o] = (porOp[o] || 0) + t.q; });
+    var emTo = tos.reduce(function (a, t) { return a + t.q; }, 0);
+    var p = S.pool, semTo = p ? Number(p.xpt || 0) : null;
+    var semC = p ? Object.keys(p.estacao || {}).filter(function (k) { return /^XPT/i.test(k); }).sort(function (a, b) { return p.estacao[b] - p.estacao[a]; }) : [];
+    var hora = p && p.at ? new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '';
+    var chip = function (t) { return '<span class="fm-chip wait" style="margin:2px">' + t + '</span>'; };
+    return '<div class="fm-glass" style="margin-top:10px"><div class="fm-gt"><span>XPT que está no piso agora</span><span style="font-size:13px">total ' + (semTo == null ? '≈ ' : '') + '<b>' + nf(emTo + (semTo || 0)) + '</b></span></div>' +
+      '<div class="fm-gridc2">' +
+      '<div><div style="font-weight:700;margin-bottom:4px">Em TO, ainda não expedida · ' + nf(emTo) + ' pacotes em ' + nf(tos.length) + ' TOs</div>' +
+        (tos.length ? '<div>' + Object.keys(porC).sort(function (a, b) { return porC[b].q - porC[a].q; }).map(function (c) { return chip(esc(c) + ' ' + nf(porC[c].q) + ' (' + porC[c].n + ' TOs)'); }).join('') + '</div>' +
+        '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px">TOs abertas e quem bipou</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>TO</th><th>Cidade</th><th>Pacotes</th><th>Status</th><th>Quem bipou</th><th>Criada</th></tr></thead><tbody>' + tos.slice().sort(function (a, b) { return a.c - b.c; }).map(function (t) { return '<tr><td>' + esc(t.to) + '</td><td>' + esc(cid(t)) + '</td><td>' + nf(t.q) + '</td><td>' + esc(t.stn || t.st || '—') + '</td><td>' + esc(t.op || '—') + '</td><td>' + dm(t.c) + '</td></tr>'; }).join('') + '</tbody></table></div></details>' : '<small style="color:var(--text-muted)">Nenhuma TO de XPT aberta.</small>') + '</div>' +
+      '<div><div style="font-weight:700;margin-bottom:4px">Sem TO (na pool do SPX) · ' + (semTo == null ? '—' : nf(semTo)) + ' pacotes</div>' +
+        (p ? (semC.length ? '<div>' + semC.map(function (k) { return chip(esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(p.estacao[k])); }).join('') + '</div>' : '<small style="color:var(--text-muted)">Nenhum XPT sem TO na pool.</small>') + '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">leitura da pool às ' + esc(hora) + ' (a extensão relê a cada 15 min)</div>' : '<small style="color:var(--text-muted)">Aguardando a leitura da pool pela extensão.</small>') + '</div>' +
+      '</div></div>';
+  }
   function xptBloco(M) {
     if (!D() || !D().merged) return '';
     xptHistLoad(M.day);
@@ -371,7 +391,7 @@
       '<div style="font-size:12px;color:var(--text-muted);margin:6px 0">XPT previsto = soma de todas as carretas da onda no SPX − LH do romaneio (dashboard): o que não está no romaneio é XPT; o resto é normal. Já nas TOs = pacotes de XPT colocados em TO no período da onda (vai somando ao vivo). A estimativa antes das carretas aprende com os dias anteriores. XPT de ontem que saiu hoje: ' + nf(ontem) + ' (fora da conta). A previsão usa a taxa de XPT dos dias anteriores e fica gravada para medir o erro.</div>' +
       (opsL.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px">Quem bipou o XPT hoje (' + opsL.length + ')</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Operador</th><th>Pacotes de XPT</th></tr></thead><tbody>' + opsL.map(function (x) { return '<tr><td>' + esc(x[0]) + '</td><td>' + nf(x[1]) + '</td></tr>'; }).join('') + '</tbody></table></div></details>' : '') +
       (erros.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px">Como a previsão foi nos últimos dias</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Dia</th><th>Onda</th><th>Previsto</th><th>Real</th><th>Erro</th></tr></thead><tbody>' + erros.slice(0, 21).map(function (x) { return '<tr><td>' + esc(x.day.slice(8, 10) + '/' + x.day.slice(5, 7)) + ' ' + WD[wdOf(x.day)] + '</td><td>' + esc(x.id) + '</td><td>' + nf(x.est) + '</td><td>' + nf(x.real) + '</td><td style="color:' + (x.e <= 15 ? '#22c55e' : x.e <= 30 ? '#f59e0b' : '#fb7185') + '">' + nf(x.e) + '%</td></tr>'; }).join('') + '</tbody></table></div></details>' : '') +
-      '</div>';
+      xptPiso(M) + '</div>';
   }
   function comparaBloco(M, cm, jan) {
     var ld = M.ondas.filter(function (o) { return o.loaded; }); if (!ld.length) return '';
