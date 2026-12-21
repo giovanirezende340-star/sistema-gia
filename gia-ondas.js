@@ -287,7 +287,15 @@
     var ref = db.ref('giaLive/bipEvents/' + day), fn = function (sn) { S.bip = sn.val() || {}; };
     ref.on('value', fn, function () { S.bip = null; }); S.bipOff = function () { ref.off('value', fn); };
   }
+  function bindBk(day) {
+    var db = fbdb(); if (!db || !canSee() || S.bkDay === day) return; S.bkDay = day; S.bk = null;
+    if (S.bkOff) { try { S.bkOff(); } catch (_) {} }
+    var ref = db.ref('giaFm/lmBacklog/' + day), fn = function (sn) { var o = sn.val() || {}, b = null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && (x.bipados != null) && (!b || Date.parse(x.at || 0) > Date.parse(b.at || 0))) b = x; }); S.bk = b; };
+    ref.on('value', fn, function () {}); S.bkOff = function () { ref.off('value', fn); };
+  }
   function bipStats() {
+    var k = S.bk;
+    if (k && k.bipados != null) return { n: k.bipados, naa: 0, ops: k.porOp || {}, horas: k.porHora || {}, ult: Date.parse(k.at || 0) || 0, spx: k };
     var ev = S.bip; if (ev == null) return null;
     var br = {}, aa = {}, ops = {}, horas = {}, ult = 0;
     Object.keys(ev).forEach(function (k) { var e = ev[k] || {}, b = e.br || k; var t = Date.parse(e.at || 0) || +String(k).split('_')[0] || 0;
@@ -303,6 +311,20 @@
     var head = '<div class="fm-glass" style="margin:12px 0"><div class="fm-gt"><span>Backlog — recebimento ao vivo (bipe vermelho)</span>' + chip('extensão nos PCs do recebimento', 'sync') + '</div>';
     if (st == null) return head + '<div style="font-size:13px;color:var(--text-muted)">Carregando…</div></div>';
     var ops = st.ops, horas = st.horas, ult = st.ult;
+    if (st.spx) {
+      var k = st.spx, hs = Object.keys(horas).sort(), mx = Math.max.apply(null, hs.map(function (h) { return horas[h]; }).concat([1])), tp = Object.keys(ops).sort(function (a, b) { return ops[b] - ops[a]; }).slice(0, 10);
+      var hora = function (iso) { return iso ? new Date(iso).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—'; };
+      var pctC = k.naVolta ? k.conferidos / k.naVolta * 100 : null;
+      return head.replace('extensão nos PCs do recebimento', 'conferência no SPX · ' + (k.ok === false ? 'erro' : 'volta ' + (k.volta || 1))) +
+        (k.ok === false ? '<div style="font-size:12px;color:#fca5a5;margin-bottom:6px">Última tentativa com erro: ' + esc(k.msg || '') + ' (mantidos os números já conferidos)</div>' : '') +
+        '<div class="fm-kpis">' +
+        '<div class="fm-kpi ok"><small>Backlog bipado hoje</small><b>' + nf(k.bipados) + '</b><span>de ' + nf(k.total) + ' BRs de backlog nas ATs (' + pctT(k.total ? k.bipados / k.total * 100 : null) + ')' + (prev ? ' · romaneio previa ' + nf(prev) : '') + '</span></div>' +
+        '<div class="fm-kpi warn"><small>Ainda não bipado</small><b>' + nf(k.pendentes) + '</b><span>BRs de backlog sem bipe hoje</span></div>' +
+        '<div class="fm-kpi"><small>Conferência desta volta</small><b>' + pctT(pctC) + '</b><span>' + nf(k.conferidos) + ' de ' + nf(k.naVolta) + ' BRs · atualizado ' + hora(k.at) + (k.ultimaVoltaMin ? ' · última volta levou ' + dur(k.ultimaVoltaMin * 60) : '') + '</span></div></div>' + bar(pctC, '#38bdf8') +
+        (hs.length ? '<div style="display:flex;gap:4px;align-items:flex-end;height:70px;margin:10px 0 4px">' + hs.map(function (h) { return '<div title="' + esc(h) + 'h: ' + horas[h] + '" style="flex:1;min-width:14px;background:#22d3c5;border-radius:4px 4px 0 0;height:' + Math.max(4, horas[h] / mx * 66) + 'px"></div>'; }).join('') + '</div><div style="display:flex;gap:4px;font-size:11px;color:var(--text-muted)">' + hs.map(function (h) { return '<span style="flex:1;min-width:14px;text-align:center">' + esc(h) + 'h</span>'; }).join('') + '</div>' : '') +
+        (tp.length ? '<div style="overflow:auto;margin-top:8px"><table class="data-table"><thead><tr><th>Operador</th><th>Backlog bipado</th></tr></thead><tbody>' + tp.map(function (o) { return '<tr><td>' + esc(o.replace(/^_(ops\d+)_/i, '[$1] ')) + '</td><td>' + nf(ops[o]) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+        '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Não é ao vivo: a extensão (1 PC do LM) confere BR por BR no SPX o registro do bipe vermelho ("A ordem já está na AT" / "já recebido"). O gráfico usa a hora real do bipe. BR já bipado sai da fila, então cada volta fica mais rápida.</div></div>';
+    }
     var n = st.n, naa = st.naa;
     if (!n && !naa) return head + '<div style="font-size:14px">Nenhum bipe vermelho capturado hoje' + (prev ? ' · backlog previsto no romaneio: <b>' + nf(prev) + '</b>' : '') + '.</div><div style="font-size:12px;color:var(--text-muted);margin-top:4px">O SPX não soma o backlog na produção (o pacote já está numa AT), por isso ele não aparece nas tarefas RT. A contagem vem da extensão G.ia nos PCs do recebimento, com a tela Recebimento aberta: cada bipe vermelho "A ordem já está na AT" vira um BR de backlog recebido.</div></div>';
     var hoje = Object.keys(horas).sort(), max = Math.max.apply(null, hoje.map(function (h) { return horas[h]; }).concat([1]));
@@ -343,7 +365,7 @@
     var root = $('gia-ondas-root');
     if (!root) { root = doc.createElement('div'); root.id = 'gia-ondas-root'; root.setAttribute('data-gia-no-translate', ''); root.style.marginBottom = '12px'; var ov = $('gia-ov-root'), head = view.querySelector('.day-heading'); if (ov) ov.parentNode.insertBefore(root, ov); else if (head) head.after(root); else view.prepend(root); }
     root.style.display = '';
-    try { if (D()) bind(D().opDayNow()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
+    try { if (D()) bind(D().opDayNow()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); bindBk(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
   }
   function recvOnda(id) { var M = S.last; if (!M) return null; for (var i = 0; i < M.ondas.length; i++) { var o = M.ondas[i]; if (o.id === id) return o.rec == null ? null : { value: o.rec, est: o.est, parcial: o.parcial, lhs: o.lhs }; } return null; }
   setInterval(function () { try { if (D() && C() && typeof C().overviewModel === 'function') { bindTotais(); S.last = model(); } } catch (_) {} }, 5000);
