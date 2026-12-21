@@ -160,31 +160,127 @@
   function cwave(cm, id) { var ws = (cm && cm.waves) || []; for (var i = 0; i < ws.length; i++) if (ws[i].id === id) return ws[i]; return null; }
   function expedido(w) { if (!w || !w.routesExpected) return '—'; return w.releaseUnknownRoutes ? (w.releaseKnown ? '≥ ' + nf(w.releaseKnown) : '—') : nf(w.releaseKnown); }
   function etapa(t, v, sub, cor) { return '<div class="fm-kpi" style="border-top:3px solid ' + cor + '"><small>' + t + '</small><b>' + v + '</b><span>' + sub + '</span></div>'; }
-  function cartao(o, M, cm, bk) {
+  /* ---------- recebido por onda pela HORA do bipe (tarefas RT e backlog) ---------- */
+  function janelas(M, cm, bk) {
+    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, out = {};
+    var ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { o: o, ini: o.inicio && o.inicio.hora ? o.inicio.hora : Infinity }; }).sort(function (a, b) { return a.ini - b.ini; });
+    if (!ld.length) return out;
+    ld[0].ini = -Infinity;                                           // a 1ª onda do dia fica com tudo desde 00h
+    var hm = cm && cm.hm, team = hm && hm.team ? hm.team : null, horas = bk && bk.horas ? bk.horas : {};
+    ld.forEach(function (x, i) {
+      var fim = i + 1 < ld.length ? ld[i + 1].ini : Infinity, rt = 0, b = 0, temRt = !!team;
+      for (var h = 0; h < 24; h++) {
+        var meio = d0 + h * 3600 + 1800; if (!(meio >= x.ini && meio < fim)) continue;
+        if (team) rt += Number(team[h] || 0);
+        b += Number(horas[String(h).padStart(2, '0')] || horas[h] || 0);
+      }
+      if (i === 0 && hm) rt += Number(hm.pre || 0);
+      out[x.o.id] = { rt: temRt && (x.ini !== Infinity) ? rt : null, bk: x.ini !== Infinity && bk ? b : null };
+    });
+    return out;
+  }
+  /* ---------- dashboard do romaneio (números principais do arquivo que é carregado) ---------- */
+  var DASH = { disponivel: /^total disponivel/, roteirizado: /^total roteirizado/, lh: /^total lh$/, backlog: /^total backlog/, spr: /^spr geral/, rotas: /^total rotas/, naoRot: /^pedidos nao roteirizados/, intercept: /^intercept/, baixoAdo: /^baixo ado/, pool: /^cenario atual do pool/, producao: /^producao$/, expedicao: /^expedicao$/, horaIni: /^hora inicial$/, horaFim: /^hora final$/ };
+  var normL = function (t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[:：]/g, '').replace(/\s+/g, ' ').trim(); };
+  function numCel(c) { if (!c) return null; if (c.t === 'n' && isFinite(c.v)) return c.v; var t = String(c.w || c.v || '').trim(); if (!/^-?[\d.,]+$/.test(t) || !/\d/.test(t)) return null; var n = Number(t.replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : null; }
+  function txtCel(c) { if (!c) return ''; return String(c.w != null ? c.w : c.v).trim(); }
+  function lerDash(wb) {
+    var X = global.XLSX, best = null;
+    wb.SheetNames.forEach(function (nm) {
+      var sh = wb.Sheets[nm]; if (!sh || !sh['!ref']) return;
+      var rg = X.utils.decode_range(sh['!ref']), r1 = Math.min(rg.e.r, rg.s.r + 150), c1 = Math.min(rg.e.c, rg.s.c + 60), got = {}, onde = {};
+      var cel = function (r, c) { return r < 0 || c < 0 ? null : sh[X.utils.encode_cell({ r: r, c: c })]; };
+      for (var r = rg.s.r; r <= r1; r++) for (var c = rg.s.c; c <= c1; c++) {
+        var cc = cel(r, c); if (!cc || cc.t !== 's') continue; var t = normL(cc.v);
+        Object.keys(DASH).forEach(function (k) {
+          if (got[k] != null || !DASH[k].test(t)) return;
+          var data = k === 'producao' || k === 'expedicao', hora = k === 'horaIni' || k === 'horaFim';
+          var dir = k === 'naoRot' || k === 'intercept' || k === 'baixoAdo', bx = k === 'pool';
+          var viz = data || hora || dir ? [[0, 1], [0, 2], [0, 3], [0, 4], [1, 0]] : bx ? [[1, 0], [2, 0], [1, -1], [1, 1], [0, 1], [0, 2], [-1, 0]] : [[-1, 0], [-2, 0], [-1, -1], [-1, 1], [-2, -1], [-2, 1], [-3, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 0]];
+          for (var i = 0; i < viz.length; i++) {
+            var x = cel(r + viz[i][0], c + viz[i][1]); if (!x) continue;
+            if (data) { var tx = txtCel(x), m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(tx); if (m) { got[k] = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); break; } if (x.t === 'n' && x.v > 40000 && x.v < 60000) { var dd = X.SSF.parse_date_code(x.v); got[k] = dd.y + '-' + String(dd.m).padStart(2, '0') + '-' + String(dd.d).padStart(2, '0'); break; } continue; }
+            if (hora) { var th = txtCel(x); if (/^\d{1,2}:\d{2}/.test(th)) { got[k] = th.slice(0, 5); break; } if (x.t === 'n' && x.v >= 0 && x.v < 1) { var mm = Math.round(x.v * 1440); got[k] = String(Math.floor(mm / 60)).padStart(2, '0') + ':' + String(mm % 60).padStart(2, '0'); break; } continue; }
+            var n = numCel(x); if (n != null) { got[k] = n; onde[k] = X.utils.encode_cell({ r: r + viz[i][0], c: c + viz[i][1] }); break; }
+          }
+        });
+      }
+      var nk = Object.keys(got).length; if (nk >= 3 && (!best || nk > best.n)) best = { n: nk, aba: nm, v: got, onde: onde };
+    });
+    if (!best) return null;
+    var v = best.v; v.aba = best.aba; v.ok = v.disponivel != null && v.lh != null && v.backlog != null ? Math.abs(v.disponivel - v.lh - v.backlog) <= 2 : null;
+    return v;
+  }
+  function salvarDash(file, shift) {
+    var go = function (tries) {
+      if (!global.XLSX || !global.XLSX.read) { if (tries < 40) setTimeout(function () { go(tries + 1); }, 500); return; }
+      var fr = new FileReader();
+      fr.onload = function () {
+        try {
+          var wb = global.XLSX.read(new Uint8Array(fr.result), { type: 'array', cellDates: false }), d = lerDash(wb);
+          if (!d) return;
+          var day = d.expedicao || (D() ? D().opDayNow() : new Date().toLocaleDateString('en-CA', { timeZone: TZ }));
+          d.arquivo = String(file.name || '').slice(0, 80); d.at = new Date().toISOString(); d.onda = shift;
+          try { localStorage.setItem('giaRomDash_' + day + '_' + shift, JSON.stringify(d)); } catch (_) {}
+          S.dash = S.dash || {}; S.dash[day + '_' + shift] = d;
+          var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + day + '/' + shift).set(d); } catch (_) {} }
+        } catch (e) { console.warn('[GIA-ONDAS] dashboard do romaneio', e); }
+      };
+      fr.readAsArrayBuffer(file);
+    };
+    go(0);
+  }
+  doc.addEventListener('change', function (e) {
+    var t = e.target; if (!t || t.id !== 'file-romaneio' || !t.files || !t.files[0] || !/\.xlsx?$/i.test(t.files[0].name || '')) return;
+    var el = $('romaneio-turno'), sh = String(el && el.value || 'AM1').toUpperCase();
+    salvarDash(t.files[0], sh);
+  }, true);
+  function bindDash(day) {
+    var db = fbdb(); if (!db || S.dashDay === day) return; S.dashDay = day; S.dash = S.dash || {};
+    if (S.dashOff) { try { S.dashOff(); } catch (_) {} }
+    var ref = db.ref('giaFm/romDash/' + day), fn = function (sn) { var o = sn.val() || {}; Object.keys(o).forEach(function (k) { S.dash[day + '_' + k] = o[k]; }); };
+    ref.on('value', fn, function () {}); S.dashOff = function () { ref.off('value', fn); };
+  }
+  function dashDe(M, id) { var k = M.day + '_' + id; if (S.dash && S.dash[k]) return S.dash[k]; try { var x = localStorage.getItem('giaRomDash_' + k); return x ? JSON.parse(x) : null; } catch (_) { return null; } }
+  /* OFF fica fora do romaneio só no sábado PM e no domingo inteiro: aí o excedente da carreta é XPT + OFF; nos outros dias é XPT */
+  function excRotulo(o, dsh) {
+    var dia = (dsh && dsh.producao) || null; if (!dia) return 'XPT';
+    var wd = new Date(dia + 'T12:00:00-04:00').getUTCDay();
+    return wd === 0 || (wd === 6 && /^PM/i.test(o.id)) ? 'XPT + OFF' : 'XPT';
+  }
+  function cartao(o, M, cm, bk, jan) {
     var cor = COR[o.id] || '#38bdf8';
     if (!o.loaded) return '<div class="fm-glass"><div class="fm-gt"><span>Onda ' + esc(o.id) + '</span>' + chip('Sem romaneio', 'wait') + '</div><div style="color:var(--text-muted);font-size:13px;padding:10px 0">Aguardando o romaneio desta onda. As carretas e a previsão aparecem quando o arquivo for carregado.</div></div>';
-    var semLeitura = o.rec == null, emProd = o.status === 'Em produção';
+    var semLeitura = o.rec == null, emProd = o.status === 'Em produção', dsh = dashDe(M, o.id), bkPrev = dsh && dsh.backlog != null ? dsh.backlog : (o.backlogRom || 0);
     var live = emProd ? ' style="animation:giaPulse 1.4s ease-in-out infinite"' : '';
-    var w = cwave(cm, o.id), rv = cm && cm.recv ? cm.recv[o.id] : null, rt = rv ? rv.value : null;
-    var bkN = emProd && bk ? bk.n : null, recebido = rt != null || bkN ? (rt || 0) + (bkN || 0) : null;
+    var w = cwave(cm, o.id), rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan && jan[o.id];
+    var rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : (rv ? rv.value : null);
+    var bkN = jw && jw.bk != null ? jw.bk : (emProd && bk ? bk.n : null), recebido = rt != null || bkN ? (rt || 0) + (bkN || 0) : null;
     var piso = !semLeitura && rt != null ? Math.max(0, o.rec - rt) : null;
     var ok = o.lhs.filter(function (i) { return i.apur; }).length, pend = o.lhs.length - ok + o.faltaLeitura.length;
     var funil = '<div class="fm-kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:4px 0">' +
       etapa('1 · Na carreta (a descarregar)', semLeitura ? '—' : nf(o.falta), nf(o.tosFalta) + ' TOs de ' + nf(o.tosEsp) + ' · ' + pend + ' carreta(s) pendente(s)', '#f59e0b') +
       etapa('2 · Descarregado (a receber)', semLeitura ? '—' : (o.est ? '≈ ' : '') + nf(o.rec), (semLeitura ? 'aguardando a 1ª leitura das carretas' : 'de ' + nf(o.pedSPX) + ' nas carretas (' + pctT(o.pctSPX) + ')' + (piso != null ? ' · no piso ≈ ' + nf(piso) + ' aguardando bipagem' : '') + (o.parcial ? ' · parcial' : '')), '#38bdf8') +
-      etapa('3 · Recebido (produção do dia)', recebido == null ? '—' : nf(recebido), 'Tarefas RT ' + (rt == null ? '—' : nf(rt)) + ' · Backlog ' + (bkN == null ? (emProd ? '—' : 'só na onda em produção') : nf(bkN)) + (o.backlogRom ? ' (romaneio previa ' + nf(o.backlogRom) + ')' : ''), '#22c55e') +
+      etapa('3 · Recebido (produção do dia)', recebido == null ? '—' : nf(recebido), 'Tarefas RT ' + (rt == null ? '—' : nf(rt)) + ' · Backlog ' + (bkN == null ? '—' : nf(bkN)) + (bkPrev ? ' de ' + nf(bkPrev) + ' previstos' : '') + ' · pela hora do bipe', '#22c55e') +
       etapa('4 · Expedido', expedido(w), w ? 'rotas validadas ' + nf(w.routesValidated) + ' / ' + nf(w.routesExpected) : 'sem dados de rotas', '#a78bfa') + '</div>';
     var pctRec = recebido != null && o.romaneio ? recebido / o.romaneio * 100 : null;
+    var excR = excRotulo(o, dsh), exc = dsh && dsh.lh != null && o.pedSPX != null && !o.parcial ? Math.max(0, o.pedSPX - dsh.lh) : o.exc;
+    var aTrab = o.pedSPX != null ? o.pedSPX + (bkPrev || 0) : null;
+    var dashHtml = dsh ? '<div style="font-size:12px;line-height:1.7;margin:2px 0 8px;padding:6px 8px;border:1px solid rgba(148,163,184,.25);border-radius:8px">' +
+      '<b>Romaneio (dashboard do arquivo)</b>' + (dsh.producao ? ' · produção ' + esc(dsh.producao.split('-').reverse().join('/')) : '') + (dsh.expedicao ? ' · expedição ' + esc(dsh.expedicao.split('-').reverse().join('/')) : '') + (dsh.horaIni ? ' · roteirização ' + esc(dsh.horaIni) + (dsh.horaFim ? '–' + esc(dsh.horaFim) : '') : '') + '<br>' +
+      'Total disponível <b>' + nf(dsh.disponivel) + '</b> = LH <b>' + nf(dsh.lh) + '</b> + backlog <b>' + nf(dsh.backlog) + '</b>' + (dsh.ok === false ? ' <span style="color:#fca5a5">(não fecha)</span>' : '') +
+      ' · roteirizado <b>' + nf(dsh.roteirizado) + '</b>' + (dsh.naoRot != null ? ' · não roteirizados ' + nf(dsh.naoRot) + (dsh.intercept != null ? ' (Intercept/Erro ' + nf(dsh.intercept) + (dsh.baixoAdo != null ? ' · Baixo ADO ' + nf(dsh.baixoAdo) : '') + ')' : '') : '') +
+      (dsh.rotas != null ? ' · ' + nf(dsh.rotas) + ' rotas' : '') + (dsh.spr != null ? ' · SPR ' + nf(dsh.spr) : '') + (dsh.pool != null ? ' · pool ' + nf(dsh.pool) : '') + '</div>' : '';
     var carretas = o.lhs.slice().sort(function (a, b) { return (a.apur ? 1 : 0) - (b.apur ? 1 : 0); }).map(function (i) {
       var c = i.apur ? '#22c55e' : '#f59e0b', sit = i.apur ? 'OK · descarregada' : 'Pendente · ' + (i.k === 'desc' ? 'descarregando ' + nf(i.desc) + '/' + (i.esp ? nf(i.esp) : '—') + ' TOs' : i.k === 'patio' ? 'no pátio' : 'a caminho');
       return '<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + c + ';margin-right:6px"></span><b>' + esc(i.v.n) + '</b><br><small style="color:var(--text-muted)">' + esc(ORIG(i.v)) + ' · SPX: ' + esc(spxOnda(i.v)) + '</small></td><td style="color:' + c + ';font-weight:600">' + esc(sit) + (i.k === 'desc' && i.v.ab ? '<br><small style="font-weight:400">' + esc(i.v.ab.o) + '</small>' : '') + '</td><td>' + (i.pt != null ? nf(i.rec) + ' / ' + nf(i.pt) : i.est ? '≈ ' + nf(i.rec) : '<small>aguardando leitura</small>') + '</td><td><small>' + nf(i.prev) + '</small></td></tr>';
     }).join('') + o.faltaLeitura.map(function (id) { return '<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f59e0b;margin-right:6px"></span><b>' + esc(String(id)) + '</b></td><td colspan="3" style="color:#f59e0b;font-weight:600">Pendente · sem leitura do SPX</td></tr>'; }).join('');
     return '<div class="fm-glass" data-onda="' + esc(o.id) + '"><div class="fm-gt"><span style="font-size:16px"><b>Onda ' + esc(o.id) + '</b></span><span' + live + '>' + chip(o.status, stCls[o.status]) + '</span></div>' +
-      '<div style="font-size:12px;color:var(--text-muted);margin:2px 0 8px">' + (o.inicio ? 'início ' + dm(o.inicio.hora) + ' (' + (o.inicio.regra === 'manual' ? 'manual' + (o.inicio.nome ? ' · ' + esc(o.inicio.nome) : '') : o.inicio.regra === '100br' ? '100 BRs' : 'lacre aberto ' + esc(String(o.inicio.lh))) + ')' : 'ainda não começou') + (o.fim && o.fim.hora ? ' · fim ' + dm(o.fim.hora) : '') + (o.antes ? ' · <b style="color:#fcd34d">' + esc(o.id) + ' começou antes do fim do ' + esc(o.antes) + '</b>' : '') + ' · romaneio ' + nf(o.romaneio) + '</div>' +
-      funil +
+      '<div style="font-size:12px;color:var(--text-muted);margin:2px 0 8px">' + (o.inicio && o.inicio.hora < Date.parse(M.day + 'T00:00:00-04:00') / 1000 - 6 * 3600 ? 'início do dia (a carreta ' + esc(String(o.inicio.lh || '')) + ' teve o lacre aberto em ' + dm(o.inicio.hora) + ', antes da onda)' : o.inicio ? 'início ' + dm(o.inicio.hora) + ' (' + (o.inicio.regra === 'manual' ? 'manual' + (o.inicio.nome ? ' · ' + esc(o.inicio.nome) : '') : o.inicio.regra === '100br' ? '100 BRs' : 'lacre aberto ' + esc(String(o.inicio.lh))) + ')' : 'ainda não começou') + (o.fim && o.fim.hora ? ' · fim ' + dm(o.fim.hora) : '') + (o.antes ? ' · <b style="color:#fcd34d">' + esc(o.id) + ' começou antes do fim do ' + esc(o.antes) + '</b>' : '') + ' · romaneio ' + nf(o.romaneio) + (aTrab != null ? ' · <b>a trabalhar ' + nf(aTrab) + '</b> (carretas ' + nf(o.pedSPX) + ' + backlog ' + nf(bkPrev) + ')' : '') + '</div>' +
+      dashHtml + funil +
       '<div style="font-size:12px">Descarga × total das carretas: <b>' + pctT(o.pctSPX) + '</b></div>' + bar(o.pctSPX, '#38bdf8') +
       '<div style="font-size:12px">Recebido × romaneio (' + nf(o.romaneio) + '): <b>' + pctT(pctRec) + '</b></div>' + bar(pctRec, '#22c55e') +
-      '<div style="font-size:12px;line-height:1.7;margin-top:4px">Fora do romaneio nas carretas: <b style="color:#fcd34d">' + (o.exc == null ? '—' : (o.excParcial ? '≈ ' : '') + nf(o.exc)) + '</b> <small style="color:var(--text-muted)">(XPT + OFF + próxima onda + sem rota)</small><br>' +
+      '<div style="font-size:12px;line-height:1.7;margin-top:4px">Excedente das carretas (' + excR + '): <b style="color:#fcd34d">' + (exc == null ? '—' : (o.excParcial && !dsh ? '≈ ' : '') + nf(exc)) + '</b> <small style="color:var(--text-muted)">' + (dsh && dsh.lh != null ? 'total das carretas ' + nf(o.pedSPX) + ' − LH do romaneio ' + nf(dsh.lh) : 'carretas − romaneio por LH') + (excR === 'XPT' ? ' · OFF entra no romaneio hoje' : ' · sábado PM/domingo: OFF fica fora do romaneio') + '</small><br>' +
       'Ritmo de descarga (15 min): <b>' + (o.ritmo ? nf(o.ritmo) + ' pac/h' : '—') + '</b>' + (o.prev ? ' · fim da descarga previsto <b>' + hm(o.prev) + '</b> (~' + dur(o.prev - M.agora) + ')' : '') + '</div>' +
       '<details style="margin-top:8px"' + (S.ui.open[o.id] !== false ? ' open' : '') + ' ontoggle="GIA_ONDAS.tog(\'' + esc(o.id) + '\',this.open)"><summary style="cursor:pointer;font-size:13px"><b>Carretas da onda</b> · <span style="color:#22c55e">' + ok + ' OK</span> · <span style="color:#f59e0b">' + pend + ' pendente(s)</span></summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>LH · origem</th><th>Carga / descarga</th><th>Descarregado / total</th><th>Romaneio</th></tr></thead><tbody>' + (carretas || '<tr><td colspan="4">Este romaneio não tem LH identificada.</td></tr>') + '</tbody></table></div></details>' +
       (canManual() && !o.inicio && !o.concluida ? '<div style="margin-top:8px"><button class="btn btn-secondary btn-sm" onclick="GIA_ONDAS.iniciar(\'' + esc(o.id) + '\')">Iniciar onda (manual)</button></div>' : '') + '</div>';
@@ -218,13 +314,14 @@
     var patioTot = M.patioRom + M.semPed + M.emDesc;
     var faixa = prod.length ? 'Em produção: ' + prod.map(function (o) { return '<b>' + esc(o.id) + '</b> (descarga ' + pctT(o.pctSPX) + ')'; }).join(' · ') : (M.patioN + M.sem.length ? 'Carretas aguardando — onda não iniciada' : 'Nenhuma onda em produção');
     var cm = null; try { cm = C().overviewModel(); } catch (_) {}
-    var bk = bipStats(), ord = { 'Em produção': 0, 'Aguardando': 1, 'Concluída': 2, 'Sem romaneio': 3 };
+    var bk = bipStats(), jan = janelas(M, cm, bk); try { bindDash(M.day); } catch (_) {}
+    var ord = { 'Em produção': 0, 'Aguardando': 1, 'Concluída': 2, 'Sem romaneio': 3 };
     var ondas = M.ondas.slice().sort(function (a, b) { return (ord[a.status] || 0) - (ord[b.status] || 0); });
     var h =
       '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><div style="font-size:16px"><span class="fm-chip ' + (prod.length ? 'sync' : 'wait') + '"' + (prod.length ? ' style="animation:giaPulse 1.4s ease-in-out infinite"' : '') + '>●</span> ' + faixa + '</div><div>' + frescor() + '</div></div>' +
       '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
-      '<div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk); }).join('') + '</div>' +
+      '<div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
       backlogCard(M, bk) +
       conciliacao(M) +
       semRomaneio(M) + diag(M) + '</div>';
