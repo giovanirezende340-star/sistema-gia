@@ -78,7 +78,7 @@
       var o = { id: w.id, loaded: !!w.loaded, w: w, romaneio: w.expected || 0, lhs: [], faltaLeitura: [], finalizado: !!w.finalized };
       (w.loaded ? w.lhs : []).forEach(function (lh) {
         var k = compact(lh.id), v = trips[k]; usados[k] = 1;
-        if (!v) { o.faltaLeitura.push(lh.id); return; }
+        if (!v) { if (/backlog/i.test(lh.id)) { o.backlogRom = (o.backlogRom || 0) + (lh.expected || 0); return; } o.faltaLeitura.push(lh.id); return; }
         var i = lhInfo(v, agora, lh.expected || 0); i.prev = lh.expected || 0; i.lhId = lh.id; o.lhs.push(i);
       });
       var comRec = o.lhs.filter(function (i) { return i.rec != null; }), comPt = o.lhs.filter(function (i) { return i.pt != null; });
@@ -172,7 +172,7 @@
     var funil = '<div class="fm-kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:4px 0">' +
       etapa('1 · Na carreta (a descarregar)', semLeitura ? '—' : nf(o.falta), nf(o.tosFalta) + ' TOs de ' + nf(o.tosEsp) + ' · ' + pend + ' carreta(s) pendente(s)', '#f59e0b') +
       etapa('2 · Descarregado (a receber)', semLeitura ? '—' : (o.est ? '≈ ' : '') + nf(o.rec), (semLeitura ? 'aguardando a 1ª leitura das carretas' : 'de ' + nf(o.pedSPX) + ' nas carretas (' + pctT(o.pctSPX) + ')' + (piso != null ? ' · no piso ≈ ' + nf(piso) + ' aguardando bipagem' : '') + (o.parcial ? ' · parcial' : '')), '#38bdf8') +
-      etapa('3 · Recebido (produção do dia)', recebido == null ? '—' : nf(recebido), 'Tarefas RT ' + (rt == null ? '—' : nf(rt)) + ' · Backlog ' + (bkN == null ? (emProd ? '—' : 'só na onda em produção') : nf(bkN)), '#22c55e') +
+      etapa('3 · Recebido (produção do dia)', recebido == null ? '—' : nf(recebido), 'Tarefas RT ' + (rt == null ? '—' : nf(rt)) + ' · Backlog ' + (bkN == null ? (emProd ? '—' : 'só na onda em produção') : nf(bkN)) + (o.backlogRom ? ' (romaneio previa ' + nf(o.backlogRom) + ')' : ''), '#22c55e') +
       etapa('4 · Expedido', expedido(w), w ? 'rotas validadas ' + nf(w.routesValidated) + ' / ' + nf(w.routesExpected) : 'sem dados de rotas', '#a78bfa') + '</div>';
     var pctRec = recebido != null && o.romaneio ? recebido / o.romaneio * 100 : null;
     var carretas = o.lhs.slice().sort(function (a, b) { return (a.apur ? 1 : 0) - (b.apur ? 1 : 0); }).map(function (i) {
@@ -216,7 +216,7 @@
   function renderM(root, M) {
     var prod = M.ondas.filter(function (o) { return o.status === 'Em produção'; });
     var patioTot = M.patioRom + M.semPed + M.emDesc;
-    var faixa = prod.length ? 'Em produção: ' + prod.map(function (o) { return '<b>' + esc(o.id) + '</b> (desde ' + hm(o.inicio.hora) + ' · ' + pctT(o.pctSPX) + ')'; }).join(' · ') : (M.patioN + M.sem.length ? 'Carretas aguardando — onda não iniciada' : 'Nenhuma onda em produção');
+    var faixa = prod.length ? 'Em produção: ' + prod.map(function (o) { return '<b>' + esc(o.id) + '</b> (descarga ' + pctT(o.pctSPX) + ')'; }).join(' · ') : (M.patioN + M.sem.length ? 'Carretas aguardando — onda não iniciada' : 'Nenhuma onda em produção');
     var cm = null; try { cm = C().overviewModel(); } catch (_) {}
     var bk = bipStats(), ord = { 'Em produção': 0, 'Aguardando': 1, 'Concluída': 2, 'Sem romaneio': 3 };
     var ondas = M.ondas.slice().sort(function (a, b) { return (ord[a.status] || 0) - (ord[b.status] || 0); });
