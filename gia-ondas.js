@@ -201,6 +201,9 @@
     var root = $('gia-ondas-root'); if (!root) return;
     var M; try { M = model(); } catch (e) { root.innerHTML = '<div class="fm-glass" style="color:#fca5a5">Ondas: ' + esc(e.message) + '</div>'; return; }
     if (!M) return;
+    try { renderM(root, M); } catch (e) { var hx = '<div class="fm-glass" style="color:#fca5a5">Painel das ondas com erro: ' + esc(e && e.message || e) + '</div>'; if (root.__h !== hx) { root.innerHTML = hx; root.__h = hx; } }
+  }
+  function renderM(root, M) {
     var prod = M.ondas.filter(function (o) { return o.status === 'Em produção'; });
     var patioTot = M.patioRom + M.semPed + M.emDesc;
     var faixa = prod.length ? 'Produzindo agora: ' + prod.map(function (o) { return '<b>' + esc(o.id) + '</b> (desde ' + hm(o.inicio.hora) + ' · ' + pctT(o.pctSPX) + ')'; }).join(' · ') : (M.patioN + M.sem.length ? 'Carretas aguardando — onda não iniciada' : 'Nenhuma onda em produção');
