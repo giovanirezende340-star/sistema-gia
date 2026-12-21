@@ -256,7 +256,7 @@
       var box = function (v, t, cor) { return '<div style="flex:1;min-width:120px;border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:10px 8px;text-align:center"><div style="font-size:24px;font-weight:800;color:' + (cor || '#e2e8f0') + '">' + (v == null ? '—' : nf(v)) + '</div><div style="font-size:12px;color:var(--text-muted)">' + t + '</div></div>'; };
       var dur = '';
       if (d.horaIni && d.horaFim) { var a = d.horaIni.split(':'), b = d.horaFim.split(':'), m = (+b[0] * 60 + +b[1]) - (+a[0] * 60 + +a[1]); if (m < 0) m += 1440; dur = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
-      out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Romaneio ' + esc(o.id) + ' — dashboard do arquivo</span>' + chip(d.ok === false ? 'LH + backlog não fecha com o disponível' : 'números do arquivo', d.ok === false ? 'warn' : 'sync') + '</div>' +
+      out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Planejado (fixo) — romaneio ' + esc(o.id) + '</span>' + chip(d.ok === false ? 'LH + backlog não fecha com o disponível' : 'números do arquivo', d.ok === false ? 'warn' : 'sync') + '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">' + box(d.disponivel, 'Total disponível') + box(d.roteirizado, 'Total roteirizado') + box(d.lh, 'Total LH') + box(d.backlog, 'Total backlog') + box(d.spr, 'SPR geral', '#38bdf8') + box(d.rotas, 'Total rotas', '#f87171') + '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px">' +
         '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Produção</b> ' + dt(d.producao) + '<br><b>Expedição</b> ' + dt(d.expedicao) + '</div>' +
@@ -369,7 +369,7 @@
       '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><div style="font-size:16px"><span class="fm-chip ' + (prod.length ? 'sync' : 'wait') + '"' + (prod.length ? ' style="animation:giaPulse 1.4s ease-in-out infinite"' : '') + '>●</span> ' + faixa + '</div><div>' + frescor() + '</div></div>' +
       '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
-      dashBloco(M) + '<div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
+      dashBloco(M) + '<div style="font-size:15px;font-weight:700;margin:6px 0">Produção ao vivo</div><div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
       comparaBloco(M, cm, jan) +
       backlogCard(M, bk) +
       conciliacao(M, cm, jan) +
