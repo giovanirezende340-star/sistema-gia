@@ -173,6 +173,8 @@
   var pctT = function (p) { return p == null ? '—' : p.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'; };
   function dur(sec) { sec = Math.max(0, Math.round(sec)); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + 'h' + String(m).padStart(2, '0') : m + ' min'; }
 
+  /* recebido da onda: ligado pelos BRs/LH do RT; sem isso, pela hora do bipe dentro do período da onda (nunca o total do dia inteiro) */
+  function rtOnda(rv, jw) { return rv && rv.source !== 'rt' && rv.source !== 'solo' ? rv.value : jw && jw.rt != null ? jw.rt : null; }
   function cwave(cm, id) { var ws = (cm && cm.waves) || []; for (var i = 0; i < ws.length; i++) if (ws[i].id === id) return ws[i]; return null; }
   function expedido(w) { if (!w || !w.routesExpected) return '—'; return w.releaseUnknownRoutes ? (w.releaseKnown ? '≥ ' + nf(w.releaseKnown) : '—') : nf(w.releaseKnown); }
   function etapa(t, v, sub, cor) { return '<div class="fm-kpi" style="border-top:3px solid ' + cor + '"><small>' + t + '</small><b>' + v + '</b><span>' + sub + '</span></div>'; }
@@ -181,7 +183,7 @@
     var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, out = {};
     var ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { o: o, ini: o.inicio && o.inicio.hora ? o.inicio.hora : Infinity }; }).sort(function (a, b) { return a.ini - b.ini; });
     if (!ld.length) return out;
-    ld[0].ini = -Infinity;                                           // a 1ª onda do dia fica com tudo desde 00h
+    if (ld[0].o.id === 'AM1') ld[0].ini = -Infinity;                 // o AM1 fica com tudo desde 00h; PM/AM2 sozinhos só contam depois que a onda começa
     var hm = cm && cm.hm, team = hm && hm.team ? hm.team : null, horas = bk && bk.horas ? bk.horas : {};
     ld.forEach(function (x, i) {
       var fim = i + 1 < ld.length ? ld[i + 1].ini : Infinity, rt = 0, b = 0, temRt = !!team;
@@ -190,7 +192,7 @@
         if (team) rt += Number(team[h] || 0);
         b += Number(horas[String(h).padStart(2, '0')] || horas[h] || 0);
       }
-      if (i === 0 && hm) rt += Number(hm.pre || 0);
+      if (i === 0 && x.ini === -Infinity && hm) rt += Number(hm.pre || 0);
       out[x.o.id] = { rt: temRt && (x.ini !== Infinity) ? rt : null, bk: x.ini !== Infinity && bk ? b : null, ate: isFinite(fim) && fim > 0 ? fim : null };
     });
     return out;
@@ -464,7 +466,7 @@
     var out = '';
     ld.forEach(function (o) {
       var d = dashDe(M, o.id), jw = jan && jan[o.id], w = cwave(cm, o.id), rv = cm && cm.recv ? cm.recv[o.id] : null;
-      var rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : null, bk = jw && jw.bk != null ? jw.bk : null;
+      var rt = rtOnda(rv, jw), bk = jw && jw.bk != null ? jw.bk : null;
       var pBk = d && d.backlog != null ? d.backlog : (o.backlogRom || 0), pLh = d && d.lh != null ? d.lh : Math.max(0, o.romaneio - (o.backlogRom || 0));
       var pTot = d && d.roteirizado != null ? d.roteirizado : o.romaneio, rec = rt != null || bk != null ? (rt || 0) + (bk || 0) : null;
       var exp = w && w.routesExpected && !w.releaseUnknownRoutes ? w.releaseKnown : null;
@@ -487,7 +489,7 @@
     var semLeitura = o.rec == null, emProd = o.status === 'Em produção', dsh = dashDe(M, o.id), bkPrev = dsh && dsh.backlog != null ? dsh.backlog : (o.backlogRom || 0);
     var live = emProd ? ' style="animation:giaPulse 1.4s ease-in-out infinite"' : '';
     var w = cwave(cm, o.id), rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan && jan[o.id];
-    var rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : (rv ? rv.value : null);
+    var rt = rtOnda(rv, jw);
     var bkN = jw && jw.bk != null ? jw.bk : (emProd && bk ? bk.n : null), recebido = rt != null || bkN ? (rt || 0) + (bkN || 0) : null;
     var piso = !semLeitura && rt != null ? Math.max(0, o.rec - rt) : null;
     var ok = o.lhs.filter(function (i) { return i.apur; }).length, pend = o.lhs.length - ok + o.faltaLeitura.length;
@@ -576,7 +578,7 @@
     var xr = xptReal();
     var linhas = ld.map(function (o) {
       var dsh = dashDe(M, o.id), bkP = dsh && dsh.backlog != null ? dsh.backlog : (o.backlogRom || 0), jw = jan && jan[o.id], w = cwave(cm, o.id);
-      var rv = cm && cm.recv ? cm.recv[o.id] : null, rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : null, bk = jw && jw.bk != null ? jw.bk : null;
+      var rv = cm && cm.recv ? cm.recv[o.id] : null, rt = rtOnda(rv, jw), bk = jw && jw.bk != null ? jw.bk : null;
       var rec = rt != null || bk != null ? (rt || 0) + (bk || 0) : null, aT = o.pedSPX != null ? o.pedSPX + bkP : null;
       return '<tr><td><b>' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + '</small></td><td>' + nf(o.romaneio) + '</td><td>' + (o.pedSPX == null ? '—' : nf(o.pedSPX)) + '</td><td>' + nf(bkP) + '</td><td><b>' + (aT == null ? '—' : nf(aT)) + '</b></td>' +
         '<td>' + (o.rec == null ? '—' : (o.est || o.viaRT ? '≈ ' : '') + nf(o.rec)) + ' <small>(' + pctT(o.pctSPX) + ')</small></td>' +
@@ -721,7 +723,7 @@
     M.ondas.forEach(function (o) {
       if (!o.loaded) return;
       var d = dashDe(M, o.id) || {}, rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan[o.id];
-      var rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : (rv ? rv.value : null), b = jw && jw.bk != null ? jw.bk : null;
+      var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null;
       out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
         recebido: rt != null || b ? (rt || 0) + (b || 0) : null };
