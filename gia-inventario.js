@@ -24,7 +24,7 @@
   /* ---------- sub-abas ---------- */
   var GRUPOS = [
     ['Visão do mês', [['visao', 'Visão do mês']]],
-    ['A. Fluxo do pacote no hub', [['atrasados', 'Pacotes atrasados'], ['backlog', 'Backlog (piso)'], ['bipe', 'Só primeiro bipe'], ['sweeper', 'Parcel Sweeper'], ['fmlm', 'FM/LM']]],
+    ['A. Fluxo do pacote no hub', [['atrasados', 'Pacotes atrasados'], ['backlog', 'Backlog por AT'], ['bipe', 'Só primeiro bipe'], ['sweeper', 'Parcel Sweeper'], ['fmlm', 'FM/LM']]],
     ['B. Qualidade', [['avarias', 'Avarias'], ['reemb', 'Reembalados'], ['missort', 'Missort'], ['dupl', 'Duplicados']]],
     ['C. Tratativa e destino', [['trat', 'Tratativas'], ['retidos', 'Retidos (on hold)'], ['off', 'OFF (endereço comercial)'], ['outrohub', 'Outro hub'], ['reversa', 'Reversa'], ['liquidez', 'Liquidez'], ['descarte', 'Descarte'], ['lost', 'Lost'], ['devxpt', 'Devoluções XPT']]],
     ['D. Entrega', [['endereco', 'Endereço errado e tentativas'], ['espera', 'Em espera / reentrega'], ['coube', 'Não coube no veículo'], ['autoadd', 'Auto-add'], ['retorno', 'Retorno de motorista']]]
@@ -51,6 +51,7 @@
     autoadd: ['F3 Detalhe do pedido + F9 captura do recebimento', 'Detalhe do pedido (operador "Polygon Auto Add") e bipes verdes do recebimento']
   };
   var EXPLICA = {
+    backlog: 'Pacotes de backlog que entraram nas ATs de hoje, contados pelo romaneio.',
     visao: 'Resumo do mês corrente (dia 1 até hoje), só LM 5838. Cada cartão conta o seu próprio número; nada é somado entre si.',
     devxpt: 'Viagens que os XPTs do interior mandam de volta ao hub (TOs/sacas com pacotes não entregues). Nível viagem; detalhe por TO/BR aguardando captura.',
     fmlm: 'Transferência interna: pacotes que o FM recebe dos vendedores e manda ao LM. É recebimento normal, não devolução.',
@@ -111,6 +112,26 @@
     var it = String(x.br).split(',').filter(Boolean), q = (S.brq || '').toUpperCase().trim(), f = q ? it.filter(function (b) { return b.toUpperCase().indexOf(q) >= 0; }) : it;
     var linhas = f.slice(0, 300).map(function (b) { var a = b.split('|'), extra = a[1] || ''; if (cat === 'atrasados' && /^\d+$/.test(extra)) extra = new Date(Number(extra) * 1000).toLocaleDateString('pt-BR', { timeZone: 'America/Campo_Grande' }); return '<tr><td style="font-family:monospace">' + esc(a[0]) + '</td><td>' + esc(extra) + '</td></tr>'; }).join('');
     return '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">BRs desta aba (' + nf(x.n) + (x.cortado ? ', lista cortada' : '') + ')</div><input class="form-control" placeholder="Procurar BR" value="' + esc(S.brq || '') + '" oninput="GIA_INV.brq(this.value)" style="max-width:260px;margin:6px 0"> <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'' + f.map(function (b) { return b.split('|')[0]; }).join('\\n').slice(0, 400000) + '\')">Copiar BRs</button><div style="max-height:360px;overflow:auto"><table class="data-table"><thead><tr><th>BR</th><th>' + (cat === 'atrasados' ? 'Data de coleta' : cat === 'outrohub' ? 'Estação' : cat === 'naoRecebido' ? 'Status' : '') + '</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' + (f.length > 300 ? '<div style="font-size:12px;color:var(--text-muted)">Mostrando 300 de ' + nf(f.length) + '. Use a busca ou "Copiar BRs".</div>' : '') + '</div>';
+  }
+  /* Backlog pelas ATs do romaneio: linha com LH Trip = BACKLOG. Não usa a pool nem pesquisa no SPX. */
+  function backlogAT() {
+    var T; try { T = typeof giaDayInput === 'function' ? giaDayInput().turnos : {}; } catch (_) { T = {}; }
+    var ats = {}, tot = 0, geral = 0, ondas = {}, q = (S.brq || '').toUpperCase().trim();
+    ['AM1', 'AM2', 'PM'].forEach(function (id) {
+      ((T[id] || {}).pacotes || []).forEach(function (p) {
+        var k = id + '|' + p.at, a = ats[k] || (ats[k] = { k: k, onda: id, at: p.at, cage: p.cageOriginal, rota: p.rotaNome, n: 0, br: [] }); a.n++; geral++;
+        if (/backlog/i.test(p.lhTrip || '')) { a.br.push(p.spxTn); tot++; ondas[id] = (ondas[id] || 0) + 1; }
+      });
+    });
+    if (!geral) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">Backlog por AT</div><div style="color:#fcd34d">Nenhum romaneio carregado hoje. Carregue o romaneio da onda e o backlog aparece sozinho aqui.</div></div></div>';
+    var l = Object.keys(ats).map(function (k) { return ats[k]; }).filter(function (a) { return a.br.length && (!q || a.at.toUpperCase().indexOf(q) >= 0 || String(a.cage).toUpperCase().indexOf(q) >= 0 || String(a.rota).toUpperCase().indexOf(q) >= 0 || a.br.some(function (b) { return b.indexOf(q) >= 0; })); }).sort(function (a, b) { return b.br.length - a.br.length; });
+    var linhas = l.map(function (a) {
+      var ab = S.btAt === a.k || (q.length > 6 && l.length === 1);
+      return '<tr style="cursor:pointer" onclick="GIA_INV.at(\'' + esc(a.k) + '\')"><td><b>' + esc(a.cage) + '</b></td><td>' + a.onda + '</td><td>' + esc(a.rota) + '</td><td>' + esc(a.at) + '</td><td><b>' + nf(a.br.length) + '</b></td><td>' + nf(a.n) + '</td><td>' + Math.round(a.br.length / a.n * 100) + '%</td></tr>' +
+        (ab ? '<tr><td colspan="7"><button class="btn btn-secondary btn-sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'' + a.br.map(esc).join('\\n') + '\')">Copiar ' + nf(a.br.length) + ' BRs</button><div style="font-family:monospace;font-size:12px;line-height:1.9;column-width:150px;margin-top:8px">' + a.br.map(function (b) { return '<div>' + esc(b) + '</div>'; }).join('') + '</div></td></tr>' : '');
+    }).join('');
+    return '<div class="fm-kpis">' + kpi('Backlog nas ATs de hoje', nf(tot), Object.keys(ondas).map(function (o) { return o + ' ' + nf(ondas[o]); }).join(' · ') || 'nenhum', COR.atraso) + kpi('ATs com backlog', nf(Object.keys(ats).filter(function (k) { return ats[k].br.length; }).length), 'de ' + nf(Object.keys(ats).length) + ' ATs', '#64748b') + kpi('Do total roteirizado', Math.round(tot / geral * 100) + '%', nf(tot) + ' de ' + nf(geral) + ' pacotes', COR.bipe) + '</div>' +
+      '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Backlog por AT</div><input class="form-control" id="inv-bt-q" placeholder="Procurar BR, AT, gaiola ou rota" value="' + esc(S.brq || '') + '" oninput="GIA_INV.brq(this.value)" style="max-width:300px;margin:6px 0"><div style="overflow:auto;max-height:560px"><table class="data-table"><thead><tr><th>Gaiola</th><th>Onda</th><th>Rota</th><th>AT</th><th>Backlog</th><th>Pacotes</th><th>%</th></tr></thead><tbody>' + (linhas || '<tr><td colspan="7">Nada encontrado.</td></tr>') + '</tbody></table></div><div style="font-size:12px;color:var(--text-muted);margin-top:6px">Clique na linha para ver os BRs. Vem do romaneio carregado: diz em qual AT o backlog está, não se ele já foi bipado hoje.</div></div>';
   }
   function poolSub(id) {
     var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : (ym === nowYm() ? hoje : ym + '-01');
@@ -233,15 +254,18 @@
     var ym = S.ym || nowYm();
     var tabs = []; GRUPOS.forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
     var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
-    var body = CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : aguardando(S.sub, nomeSub(S.sub));
+    var foco = doc.activeElement && doc.activeElement.id === 'inv-bt-q' ? doc.activeElement.selectionStart : -1;
+    var body = S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : aguardando(S.sub, nomeSub(S.sub));
     root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div></div><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></div>' +
       '<div class="fm-layout">' + menu + '<div style="min-width:0">' + body + '</div></div></div>';
-    if (CAT[S.sub] || S.sub === 'visao') { try { loadPool(ym); } catch (e) { S.poolBusy = false; } }
+    if (foco >= 0 && $('inv-bt-q')) { $('inv-bt-q').focus(); $('inv-bt-q').setSelectionRange(foco, foco); }
+    if (S.sub !== 'backlog' && CAT[S.sub] || S.sub === 'visao') { try { loadPool(ym); } catch (e) { S.poolBusy = false; } }
     if (S.sub === 'visao' || S.sub === 'missort') { try { loadMiss(ym); } catch (e) { S.missBusy = false; console.warn('[GIA-INV]', e); } }
   }
   global.GIA_INV = {
     sub: function (id) { S.sub = id; render(); },
     dia: function (v) { if (v) { S.dia = v; render(); } },
+    at: function (k) { S.btAt = S.btAt === k ? '' : k; render(); },
     brq: function (v) { S.brq = v; clearTimeout(S.brqT); S.brqT = setTimeout(render, 300); },
     mes: function (v) { if (v) { S.ym = v; S.bound = ''; S.miss = {}; S.missAt = 0; S.pool = {}; S.poolAt = 0; bind(); render(); } },
     state: S, invViagens: invViagens, recMes: recMes, missMes: missMes, daysOf: daysOf

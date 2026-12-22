@@ -116,12 +116,12 @@
     var fins = all.filter(function (c) { return c.fim && c.fim >= w[0] && c.fim < w[1]; }).sort(function (a, b) { return b.fim - a.fim; });
     var ativas = all.filter(function (c) { return !c.fim; });
     var deHoje = function (c) { return c.dia ? c.dia >= day : (c.ref >= w[0] && c.ref < w[1]); };
-    var ativasOk = ativas.filter(function (c) { return deHoje(c) || c.sit === 'Aguardando' || c.sit === 'Descarregando'; });
+    var ativasOk = ativas.filter(function (c) { if (c.sit === 'Carregando no SoC') return false; return deHoje(c) || c.sit === 'Aguardando' || c.sit === 'Descarregando'; });
     var by = function (st) { return ativasOk.filter(function (c) { return c.sit === st; }); };
     var desc = by('Descarregando').sort(function (a, b) { return a.lacre - b.lacre; }), patio = by('Aguardando').sort(function (a, b) { return (a.cheg || 9e15) - (b.cheg || 9e15); });
-    var estrada = by('Na estrada').sort(function (a, b) { return (a.v.eta || a.v.sta || 9e15) - (b.v.eta || b.v.sta || 9e15); }), soc = by('Carregando no SoC').sort(function (a, b) { return (a.v.o_std || a.v.sta || 9e15) - (b.v.o_std || b.v.sta || 9e15); });
+    var estrada = by('Na estrada').sort(function (a, b) { return (a.v.eta || a.v.sta || 9e15) - (b.v.eta || b.v.sta || 9e15); });
     var cnt = function (t, n, cor) { var cls = cor === '#22c55e' ? 'ok' : cor === '#f59e0b' ? 'warn' : ''; return global.GIA_VIZ.kpi(t, n, '', cls); };
-    var faixa = '<div class="fm-kpis">' + cnt('Descarregadas no dia', fins.length, '#22c55e') + cnt('Descarregando agora', desc.length, '#38bdf8') + cnt('Aguardando descarga', patio.length, '#f59e0b') + cnt('Na estrada', estrada.length, '#94a3b8') + cnt('Carregando no SoC', soc.length, '#64748b') + '</div>';
+    var faixa = '<div class="fm-kpis">' + cnt('Descarregadas no dia', fins.length, '#22c55e') + cnt('Descarregando agora', desc.length, '#38bdf8') + cnt('Aguardando descarga', patio.length, '#f59e0b') + cnt('Na estrada', estrada.length, '#94a3b8') + '</div>';
     var box = function (titulo, n, corpo, extra) { return '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt"><span>' + titulo + ' · ' + n + '</span>' + (extra || '') + '</div>' + corpo + '</div>'; };
 
     /* 1) Descarregadas no dia */
@@ -147,17 +147,14 @@
     var b4 = tabela(['LH · onda · origem', 'Saída do SoC', 'ETA', 'Chega em', 'TOs'], estrada.map(function (c) {
       var v = c.v, eta = v.eta || 0; return '<tr><td>' + cab(c) + '</td><td>' + dm(v.o_atd) + '</td><td>' + dm(eta) + (v.pontd || v.pont ? '<br><small>' + esc(v.pontd || v.pont) + '</small>' : '') + '</td><td>' + (eta ? (eta > agora ? dur(eta - agora) : 'atrasada ' + dur(agora - eta)) : 'aguardando') + '</td><td>' + (v.esp || '—') + '</td></tr>'; }), 'Nenhuma carreta na estrada.');
 
-    /* 5) Carregando no SoC */
-    var b5 = tabela(['LH · onda · origem', 'STD previsto (saída planejada)', 'STA (chegada prevista)', 'TOs'], soc.map(function (c) { return '<tr><td>' + cab(c) + '</td><td>' + dm(c.v.o_std || 0) + '</td><td>' + dm(c.v.sta) + '</td><td>' + (c.v.esp || '—') + '</td></tr>'; }), 'Nenhuma carreta carregando no SoC.');
-
     /* ranking do dia: uma vez por LH, pelo operador que finalizou (ou, sem ele, o que abriu o lacre) */
     var rk = {}; fins.forEach(function (c) { var o = c.v.fn || c.v.ab; if (!o) return; var r = rk[o.o] || (rk[o.o] = { o: o.o, n: o.n, q: 0, t: 0, nt: 0 }); r.q++; if (c.dec > 0) { r.t += c.dec; r.nt++; } });
     var rank = Object.keys(rk).map(function (k) { return rk[k]; }).sort(function (a, b) { return b.q - a.q || a.t - b.t; });
     var semOp = fins.filter(function (c) { return !(c.v.fn || c.v.ab); }).length;
     var bRank = tabela(['#', 'Operador', 'Carretas descarregadas', 'Tempo médio de descarga'], rank.map(function (r, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.o) + ' · ' + esc(curto(r.n)) + '</td><td><b>' + r.q + '</b></td><td>' + (r.nt ? dur(r.t / r.nt) : '—') + '</td></tr>'; }), 'Sem operador registrado ainda.') + (semOp ? '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">' + semOp + ' carreta(s) sem operador registrado (a extensão não viu a mudança). Cada carreta conta uma vez.</div>' : '');
     /* por onda (esperadas, descarregadas, tempo da onda) — cada onda conta só as suas carretas */
-    /* carretas do dia = as que aparecem nos blocos (descarregadas no dia + descarregando + pátio + estrada + SoC), inclusive herdadas */
-    var doDia = fins.concat(desc, patio, estrada, soc), ondas = {};
+    /* carretas do dia = as que aparecem nos blocos (descarregadas no dia + descarregando + pátio + estrada), inclusive herdadas; carreta que ainda não saiu do SoC não entra */
+    var doDia = fins.concat(desc, patio, estrada), ondas = {};
     doDia.forEach(function (c) { (ondas[c.onda] = ondas[c.onda] || []).push(c); });
     var porOnda = ORD.filter(function (o) { return ondas[o]; }).map(function (nm) { var r = resumo(ondas[nm]);
       return '<div style="flex:1;min-width:230px;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.05)"><b>' + esc(nm) + '</b> <small style="color:var(--text-muted)">' + r.n + (r.n === 1 ? ' carreta' : ' carretas') + ' · ' + (r.andamento ? 'em andamento' : 'concluída') + '</small><div style="font-size:12px;line-height:1.6">TOs: <b>' + r.desc + '</b> descarregados de <b>' + r.esp + '</b> esperados<br>Primeiro lacre: <b>' + dm(r.inicio) + '</b> · Tempo da onda: <b>' + (r.total ? dur(r.total) : (r.inicio ? 'em andamento' : '—')) + '</b></div></div>'; }).join('');
@@ -171,7 +168,7 @@
     var rkBars = rank.slice(0, 10).map(function (r) { return { l: String(r.o), v: r.q }; });
     var charts = '<div class="fm-gridc2">' +
       Z.chart('Meta do dia · TOs descarregados', Z.gauges([{ l: 'TOs do dia', c: '#38bdf8', cur: tosDesc, goal: tosEsp, sub: 'dos TOs esperados', un: ' TOs' }])) +
-      Z.chart('Carretas por situação', Z.donut([{ l: 'Descarregadas', v: fins.length, c: '#22c55e' }, { l: 'Descarregando', v: desc.length, c: '#38bdf8' }, { l: 'Aguardando', v: patio.length, c: '#f59e0b' }, { l: 'Na estrada', v: estrada.length, c: '#94a3b8' }, { l: 'Carregando no SoC', v: soc.length, c: '#64748b' }], 'carretas')) +
+      Z.chart('Carretas por situação', Z.donut([{ l: 'Descarregadas', v: fins.length, c: '#22c55e' }, { l: 'Descarregando', v: desc.length, c: '#38bdf8' }, { l: 'Aguardando', v: patio.length, c: '#f59e0b' }, { l: 'Na estrada', v: estrada.length, c: '#94a3b8' }], 'carretas')) +
       Z.chart('Duração da descarga por carreta (min)', Z.bars(durBars, '#38bdf8', 'min')) +
       Z.chart('Carretas descarregadas por operador', Z.bars(rkBars, '#22c55e', 'carretas')) + '</div>';
     root.innerHTML =
@@ -180,7 +177,7 @@
       '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:' + (h.ok ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.16)') + ';color:' + (h.ok ? '#86efac' : '#fca5a5') + '">' + esc(h.ok ? h.msg : (h.msg.indexOf('Dados parados') === 0 ? 'Extensão sem leitura. ' : '') + h.msg) + '</div>' +
       alerta + '<div' + (h.parado ? ' style="opacity:.45"' : '') + '>' + faixa + charts +
       (porOnda ? '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Por onda</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">' + porOnda + '</div></div>' : '') +
-      box('1. Descarregadas no dia', fins.length, b1) + box('2. Descarregando agora', desc.length, b2) + box('3. Aguardando descarga (pátio)', patio.length, b3, b3x) + box('4. Na estrada', estrada.length, b4) + box('5. Carregando no SoC', soc.length, b5) + box('Ranking do dia · quem descarregou', rank.length, bRank) +
+      box('1. Descarregadas no dia', fins.length, b1) + box('2. Descarregando agora', desc.length, b2) + box('3. Aguardando descarga (pátio)', patio.length, b3, b3x) + box('4. Na estrada', estrada.length, b4) + box('Ranking do dia · quem descarregou', rank.length, bRank) +
       '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Só Inbound com destino neste hub; canceladas nunca aparecem. Horários de Campo Grande (a tela do SPX mostra UTC). Dia operacional de ' + dm(w[0]) + ' até ' + dm(w[1]) + '. Cada bloco conta só as suas carretas.</div></div></div></div>';
   }
 
@@ -246,7 +243,7 @@
     toggleCity: function (k) { S.openCity[k] = !S.openCity[k]; renderXpt(); },
     csvDesc: function () {
       var day = S.day || opDayNow(), w = win(day), ag = Math.floor(Date.now() / 1000), rows = [['LH', 'Onda', 'Origem', 'Abriu o lacre (operador)', 'Finalizou (operador)', 'Chegada', 'Lacre aberto', 'Fim da descarga', 'TOs descarregados', 'TOs esperados', 'Com problema', 'Pedidos', 'Volume', 'Situação', 'Até abrir o lacre', 'Tempo de descarga', 'Total no hub']];
-      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, v.ab ? v.ab.o + ' ' + v.ab.n : '', v.fn ? v.fn.o + ' ' + v.fn.n : '', full(c.cheg), full(c.lacre), full(c.fim), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.ateLacre), dur(c.dec), dur(c.total)]); });
+      merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { if (c.sit === 'Carregando no SoC') return false; return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, v.ab ? v.ab.o + ' ' + v.ab.n : '', v.fn ? v.fn.o + ' ' + v.fn.n : '', full(c.cheg), full(c.lacre), full(c.fim), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.ateLacre), dur(c.dec), dur(c.total)]); });
       csv('descarregamento-' + day + '.csv', rows);
     },
     csvXpt: function () {
