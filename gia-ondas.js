@@ -196,11 +196,11 @@
           if (got[k] != null || !DASH[k].test(t)) return;
           var data = k === 'producao' || k === 'expedicao', hora = k === 'horaIni' || k === 'horaFim';
           var dir = k === 'naoRot' || k === 'intercept' || k === 'baixoAdo', bx = k === 'pool';
-          var viz = data || hora || dir ? [[0, 1], [0, 2], [0, 3], [0, 4], [1, 0]] : bx ? [[1, 0], [2, 0], [1, -1], [1, 1], [0, 1], [0, 2], [-1, 0]] : [[-1, 0], [-2, 0], [-1, -1], [-1, 1], [-2, -1], [-2, 1], [-3, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 0]];
+          var viz = data || hora || dir ? [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 0]] : bx ? [[1, 0], [2, 0], [1, -1], [1, 1], [0, 1], [0, 2], [-1, 0]] : [[-1, 0], [-2, 0], [-1, -1], [-1, 1], [-2, -1], [-2, 1], [-3, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 0]];
           for (var i = 0; i < viz.length; i++) {
             var x = cel(r + viz[i][0], c + viz[i][1]); if (!x) continue;
             if (data) { var tx = txtCel(x), m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(tx); if (m) { got[k] = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); break; } if (x.t === 'n' && x.v > 40000 && x.v < 60000) { var dd = X.SSF.parse_date_code(x.v); got[k] = dd.y + '-' + String(dd.m).padStart(2, '0') + '-' + String(dd.d).padStart(2, '0'); break; } continue; }
-            if (hora) { var th = txtCel(x); if (/^\d{1,2}:\d{2}/.test(th)) { got[k] = th.slice(0, 5); break; } if (x.t === 'n' && x.v >= 0 && x.v < 1) { var mm = Math.round(x.v * 1440); got[k] = String(Math.floor(mm / 60)).padStart(2, '0') + ':' + String(mm % 60).padStart(2, '0'); break; } continue; }
+            if (hora) { var th = txtCel(x); if (/^\d{1,2}:\d{2}/.test(th)) { got[k] = th.slice(0, 5); break; } if (x.t === 'n' && x.v >= 0 && x.v % 1) { var mm = Math.round((x.v % 1) * 1440) % 1440; got[k] = String(Math.floor(mm / 60)).padStart(2, '0') + ':' + String(mm % 60).padStart(2, '0'); break; } continue; }
             var n = numCel(x); if (n != null) { got[k] = n; onde[k] = X.utils.encode_cell({ r: r + viz[i][0], c: c + viz[i][1] }); break; }
           }
         });
@@ -215,14 +215,43 @@
   function lerDashArquivo(file) {
     return new Promise(function (res, rej) {
       var regs = '{' + Object.keys(DASH).map(function (k) { return k + ':' + DASH[k].toString(); }).join(',') + '}';
-      var src = "var global=self;importScripts('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');var DASH=" + regs + ';var normL=' + normL.toString() + ';' + numCel.toString() + ';' + txtCel.toString() + ';' + lerDash.toString() +
-        ";onmessage=function(e){try{var wb=XLSX.read(new Uint8Array(e.data),{type:'array',cellDates:false,sheetRows:151,cellFormula:false,cellHTML:false});postMessage({ok:1,d:lerDash(wb)})}catch(x){postMessage({ok:0,e:String(x&&x.message||x)})}};";
+      var src = "var global=self;importScripts('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');var DASH=" + regs + ';var normL=' + normL.toString() + ';' + numCel.toString() + ';' + txtCel.toString() + ';' + lerDash.toString() + ';' + lerFormas.toString() +
+        ";onmessage=function(e){try{var wb=XLSX.read(new Uint8Array(e.data),{type:'array',cellDates:false,sheetRows:151,cellFormula:false,cellHTML:false,bookFiles:true}),d=lerDash(wb),R=Object.assign({},DASH);['producao','expedicao','horaIni','horaFim'].forEach(function(k){delete R[k]});var f=lerFormas(wb,R),n=0;Object.keys(f).forEach(function(k){n++;if(!d&&n>=2)d={aba:'caixas de texto'}});if(d){Object.keys(f).forEach(function(k){if(d[k]==null)d[k]=f[k]});d.ok=d.disponivel!=null&&d.lh!=null&&d.backlog!=null?Math.abs(d.disponivel-d.lh-d.backlog)<=2:null}postMessage({ok:1,d:d})}catch(x){postMessage({ok:0,e:String(x&&x.message||x)})}};";
       var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), w = new Worker(url), fim = function (f, v) { clearTimeout(tm); try { w.terminate(); } catch (_) {} URL.revokeObjectURL(url); f(v); };
       var tm = setTimeout(function () { fim(rej, new Error('tempo esgotado')); }, 120000);
       w.onmessage = function (e) { if (e.data && e.data.ok) fim(res, e.data.d); else fim(rej, new Error(e.data && e.data.e || 'falha')); };
       w.onerror = function (e) { fim(rej, new Error(e && e.message || 'falha')); };
       file.arrayBuffer().then(function (buf) { w.postMessage(buf, [buf]); }, function (e) { fim(rej, e); });
     });
+  }
+  /* Números que estão em caixas de texto/formas (não em células): usa a posição de cada caixa no desenho e casa cada título com o número mais perto. */
+  function lerFormas(wb, regs) {
+    var out = {}, F = wb.files || {}, dec = new TextDecoder('utf-8');
+    var un = function (t) { return t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(+n); }).replace(/&amp;/g, '&'); };
+    var num = function (t) { t = String(t).trim(); if (!/^-?\d{1,3}(\.\d{3})+$|^-?\d+([.,]\d+)?$/.test(t)) return null; var v = /^-?\d{1,3}(\.\d{3})+$/.test(t) ? Number(t.replace(/\./g, '')) : Number(t.replace(',', '.')); return isFinite(v) ? Math.round(v) : null; };
+    var melhor = 0;
+    Object.keys(F).forEach(function (k) {
+      if (!/xl\/drawings\/[^/]*\.xml$/i.test(k)) return;
+      var c = F[k] && F[k].content; if (!c) return; var xml = dec.decode(c instanceof Uint8Array ? c : new Uint8Array(c));
+      var cx = [], m, re = /<(?:\w+:)?sp[\s>][\s\S]*?<\/(?:\w+:)?sp>/g;
+      while ((m = re.exec(xml))) {
+        var t = m[0], off = /<a:off x="(-?\d+)" y="(-?\d+)"/.exec(t), ext = /<a:ext cx="(\d+)" cy="(\d+)"/.exec(t), linhas = t.split(/<\/a:p>/).map(function (p) { return un((p.match(/<a:t>[^<]*<\/a:t>/g) || []).map(function (x) { return x.slice(5, -6); }).join('')).trim(); }).filter(Boolean);
+        if (!linhas.length || !off) continue; var w = ext ? +ext[1] : 0, h = ext ? +ext[2] : 0;
+        linhas.forEach(function (tx, i) { cx.push({ t: tx, n: num(tx), x: +off[1] + w / 2, y: +off[2] + h * (i + 0.5) / linhas.length }); });
+      }
+      var got = {}, usado = [];
+      Object.keys(regs).forEach(function (key) {
+        cx.forEach(function (L) {
+          if (got[key] != null || L.n != null) return; var tx = normL(L.t), junto = /^(.*?)\s*(-?\d[\d.,]*)$/.exec(String(L.t).trim());
+          if (junto && regs[key].test(normL(junto[1])) && num(junto[2]) != null) { got[key] = num(junto[2]); return; }
+          if (!regs[key].test(tx)) return; var b = null, bd = Infinity;
+          cx.forEach(function (N) { if (N.n == null || usado.indexOf(N) >= 0) return; var dx = Math.abs(N.x - L.x), dy = Math.abs(N.y - L.y), d = dx + dy; if (d < bd && d < 1800000) { bd = d; b = N; } });
+          if (b) { got[key] = b.n; usado.push(b); }
+        });
+      });
+      var q = Object.keys(got).length; if (q > melhor) { melhor = q; out = got; }
+    });
+    return out;
   }
   /* Lê ao escolher o arquivo; grava só ao clicar em "Carregar Arquivo", com o turno e o dia que estão marcados nessa hora. */
   var dashArq = null;
@@ -307,22 +336,34 @@
     var root = $('gia-ondas-root'); if (root) root.__h = '';
     try { render(); } catch (_) {}
   }
+  /* Falta número da dashboard? Calcula pelo próprio romaneio (marcado com ≈). Disponível = roteirizado + não roteirizados; LH = disponível − backlog. */
+  function dashCompleta(M, o, d) {
+    var x = Object.assign({}, d), c = {}, w = o.w || null;
+    var p = function (k, v) { if (x[k] == null && v != null && isFinite(v) && v >= 0) { x[k] = Math.round(v); c[k] = 1; } };
+    p('naoRot', d.intercept != null && d.baixoAdo != null ? d.intercept + d.baixoAdo : null);
+    p('roteirizado', o.romaneio || null); p('rotas', w && w.routesExpected || null);
+    p('disponivel', x.roteirizado != null && x.naoRot != null ? x.roteirizado + x.naoRot : null);
+    p('spr', x.rotas ? x.roteirizado / x.rotas : null);
+    p('backlog', o.backlogRom || null); p('lh', x.disponivel != null && x.backlog != null ? x.disponivel - x.backlog : null);
+    x.calc = c; return x;
+  }
   function dashBloco(M) {
     var ld = M.ondas.filter(function (o) { return o.loaded; }), out = '';
     ld.forEach(function (o) {
       var d = dashDe(M, o.id); if (!d) { out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Planejado (fixo) — romaneio ' + esc(o.id) + '</span>' + chip('sem números da dashboard', 'wait') + '</div><div style="font-size:12px;color:var(--text-muted)">Carregue o romaneio de novo (o G.ia lê a dashboard do arquivo) ou digite os números abaixo.</div>' + dashForm(M, o.id, null) + '</div>'; return; }
+      var cru = d; d = dashCompleta(M, o, d); var ap = function (k) { return d.calc[k] ? '≈ ' : ''; };
       var dt = function (x) { return x ? esc(x.split('-').reverse().join('/')) : '—'; };
-      var box = function (v, t, cor) { return '<div style="flex:1;min-width:120px;border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:10px 8px;text-align:center"><div style="font-size:24px;font-weight:800;color:' + (cor || '#e2e8f0') + '">' + (v == null ? '—' : nf(v)) + '</div><div style="font-size:12px;color:var(--text-muted)">' + t + '</div></div>'; };
+      var box = function (v, t, cor, a) { return '<div style="flex:1;min-width:120px;border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:10px 8px;text-align:center"><div style="font-size:24px;font-weight:800;color:' + (cor || '#e2e8f0') + '">' + (v == null ? '—' : (a || '') + nf(v)) + '</div><div style="font-size:12px;color:var(--text-muted)">' + t + '</div></div>'; };
       var dur = '';
       if (d.horaIni && d.horaFim) { var a = d.horaIni.split(':'), b = d.horaFim.split(':'), m = (+b[0] * 60 + +b[1]) - (+a[0] * 60 + +a[1]); if (m < 0) m += 1440; dur = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
-      out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Planejado (fixo) — romaneio ' + esc(o.id) + '</span>' + chip(d.ok === false ? 'LH + backlog não fecha com o disponível' : 'números do arquivo', d.ok === false ? 'warn' : 'sync') + '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">' + box(d.disponivel, 'Total disponível') + box(d.roteirizado, 'Total roteirizado') + box(d.lh, 'Total LH') + box(d.backlog, 'Total backlog') + box(d.spr, 'SPR geral', '#38bdf8') + box(d.rotas, 'Total rotas', '#f87171') + '</div>' +
+      out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Planejado (fixo) — romaneio ' + esc(o.id) + '</span>' + chip(d.ok === false ? 'LH + backlog não fecha com o disponível' : Object.keys(d.calc).length ? 'arquivo + calculado (≈)' : 'números do arquivo', d.ok === false ? 'warn' : 'sync') + '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">' + box(d.disponivel, 'Total disponível', 0, ap('disponivel')) + box(d.roteirizado, 'Total roteirizado', 0, ap('roteirizado')) + box(d.lh, 'Total LH', 0, ap('lh')) + box(d.backlog, 'Total backlog', 0, ap('backlog')) + box(d.spr, 'SPR geral', '#38bdf8', ap('spr')) + box(d.rotas, 'Total rotas', '#f87171', ap('rotas')) + '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px">' +
         '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Produção</b> ' + dt(d.producao) + '<br><b>Expedição</b> ' + dt(d.expedicao) + '</div>' +
         '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Tempo de roteirização</b><br>' + esc(d.horaIni || '—') + ' → ' + esc(d.horaFim || '—') + (dur ? ' (' + dur + ')' : '') + '</div>' +
-        '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Pedidos não roteirizados</b> ' + (d.naoRot == null ? '—' : nf(d.naoRot)) + '<br>Intercept/Erro ordem ' + (d.intercept == null ? '—' : nf(d.intercept)) + ' · Baixo ADO ' + (d.baixoAdo == null ? '—' : nf(d.baixoAdo)) + '</div>' +
+        '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Pedidos não roteirizados</b> ' + (d.naoRot == null ? '—' : ap('naoRot') + nf(d.naoRot)) + '<br>Intercept/Erro ordem ' + (d.intercept == null ? '—' : nf(d.intercept)) + ' · Baixo ADO ' + (d.baixoAdo == null ? '—' : nf(d.baixoAdo)) + '</div>' +
         '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Cenário atual do pool</b><br>' + (d.pool == null ? '—' : nf(d.pool)) + '</div></div>' +
-        '<div style="font-size:11px;color:var(--text-muted);margin-top:6px">Lido do arquivo ' + esc(d.arquivo || '') + ' (aba ' + esc(d.aba || '') + ')' + '. No G.ia o romaneio da onda tem ' + nf(o.romaneio) + ' BRs (BRs repetidos em mais de um romaneio contam uma vez).</div>' + (canManual() ? dashForm(M, o.id, d) : '') + '</div>';
+        '<div style="font-size:11px;color:var(--text-muted);margin-top:6px">Lido do arquivo ' + esc(d.arquivo || '') + ' (aba ' + esc(d.aba || '') + ')' + '. No G.ia o romaneio da onda tem ' + nf(o.romaneio) + ' BRs (BRs repetidos em mais de um romaneio contam uma vez).' + (Object.keys(d.calc).length ? ' <b>≈ = calculado pelo romaneio</b>, porque o número não veio do arquivo.' : '') + '</div>' + (canManual() ? dashForm(M, o.id, cru) : '') + '</div>';
     });
     return out;
   }
