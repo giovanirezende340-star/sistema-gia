@@ -78,8 +78,9 @@
     var ondaNome = function (v) { var m = /_HUB_(AM|PM)0?(\d?)/i.exec(v.nome || ''); return !m ? '' : /pm/i.test(m[1]) ? 'PM' : m[2] === '2' ? 'AM2' : 'AM1'; };
     /* carreta de outro dia/onda que só deixou sobra neste romaneio: a sobra já está no hub (backlog); a carreta inteira NÃO entra de novo na conta */
     var ehAntiga = function (i, w) {
-      if (i.c.dia ? i.c.dia < day : (i.v.d1 > 0 && i.v.d1 < dia0 - 6 * 3600)) return true;
-      var n = ondaNome(i.v); return !!n && i.c.dia === day && IDX[n] < IDX[w.id] && i.apur && i.pt > 0 && i.prev < i.pt * 0.5;
+      if (i.apur && D().antiga(i.c, day)) return true;                    // chegou antes de ontem e já foi descarregada (regra única com a aba Descarregamento)
+      var n = ondaNome(i.v), antes = (n && IDX[n] < IDX[w.id]) || (i.v.d1 > 0 && i.v.d1 < D().win(day)[0]);
+      return !!antes && i.apur && i.pt > 0 && i.prev < i.pt * 0.5;        // descarregada antes desta onda e só deixou uma parte menor aqui
     };
     om.waves.forEach(function (w) {
       var o = { id: w.id, loaded: !!w.loaded, w: w, romaneio: w.expected || 0, lhs: [], faltaLeitura: [], finalizado: !!w.finalized };
@@ -111,7 +112,7 @@
       var rem = (S.fb[w.id] || {}).inicio;
       if (rem && rem.regra === 'manual') o.inicio = { hora: rem.hora, regra: 'manual', lh: rem.lh || '', ops: rem.ops || '', nome: rem.nome || '' };
       else if (d0) o.inicio = { hora: d0.v.d0, regra: 'unseal', lh: d0.v.n, ops: d0.v.ab ? d0.v.ab.o : '', nome: d0.v.ab ? d0.v.ab.n : '' };
-      else if (rem && rem.hora) o.inicio = rem;
+      else if (rem && rem.hora && rem.hora >= D().limiteDia(day)) o.inicio = rem;
       else o.inicio = null;
       var tudo = o.lhs.length > 0 && o.lhs.every(function (i) { return i.apur; });
       var fimHora = tudo ? Math.max.apply(null, o.lhs.map(function (i) { return i.v.d1 || 0; })) : 0;
