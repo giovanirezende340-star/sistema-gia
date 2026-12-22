@@ -211,30 +211,62 @@
     var v = best.v; v.aba = best.aba; v.ok = v.disponivel != null && v.lh != null && v.backlog != null ? Math.abs(v.disponivel - v.lh - v.backlog) <= 2 : null;
     return v;
   }
-  function salvarDash(file, shift) {
-    var go = function (tries) {
-      if (!global.XLSX || !global.XLSX.read) { if (tries < 40) setTimeout(function () { go(tries + 1); }, 500); return; }
-      var fr = new FileReader();
-      fr.onload = function () {
-        try {
-          var wb = global.XLSX.read(new Uint8Array(fr.result), { type: 'array', cellDates: false }), d = lerDash(wb);
-          if (!d) return;
-          var day = d.expedicao || (D() ? D().opDayNow() : new Date().toLocaleDateString('en-CA', { timeZone: TZ }));
-          d.arquivo = String(file.name || '').slice(0, 80); d.at = new Date().toISOString(); d.onda = shift;
-          try { localStorage.setItem('giaRomDash_' + day + '_' + shift, JSON.stringify(d)); } catch (_) {}
-          S.dash = S.dash || {}; S.dash[day + '_' + shift] = d;
-          var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + day + '/' + shift).set(d); } catch (_) {} }
-          try { if (global.GIA_ROMSTASH && d.expedicao) global.GIA_ROMSTASH.sugerirDia(d.expedicao); } catch (_) {}
-        } catch (e) { console.warn('[GIA-ONDAS] dashboard do romaneio', e); }
-      };
-      fr.readAsArrayBuffer(file);
-    };
-    go(0);
+  /* A leitura da dashboard roda FORA da tela (worker) e só nas primeiras linhas de cada aba: no celular, abrir a planilha inteira na tela congelava a página. */
+  function lerDashArquivo(file) {
+    return new Promise(function (res, rej) {
+      var regs = '{' + Object.keys(DASH).map(function (k) { return k + ':' + DASH[k].toString(); }).join(',') + '}';
+      var src = "var global=self;importScripts('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');var DASH=" + regs + ';var normL=' + normL.toString() + ';' + numCel.toString() + ';' + txtCel.toString() + ';' + lerDash.toString() +
+        ";onmessage=function(e){try{var wb=XLSX.read(new Uint8Array(e.data),{type:'array',cellDates:false,sheetRows:151,cellFormula:false,cellHTML:false});postMessage({ok:1,d:lerDash(wb)})}catch(x){postMessage({ok:0,e:String(x&&x.message||x)})}};";
+      var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), w = new Worker(url), fim = function (f, v) { clearTimeout(tm); try { w.terminate(); } catch (_) {} URL.revokeObjectURL(url); f(v); };
+      var tm = setTimeout(function () { fim(rej, new Error('tempo esgotado')); }, 120000);
+      w.onmessage = function (e) { if (e.data && e.data.ok) fim(res, e.data.d); else fim(rej, new Error(e.data && e.data.e || 'falha')); };
+      w.onerror = function (e) { fim(rej, new Error(e && e.message || 'falha')); };
+      file.arrayBuffer().then(function (buf) { w.postMessage(buf, [buf]); }, function (e) { fim(rej, e); });
+    });
   }
+  /* Lê ao escolher o arquivo; grava só ao clicar em "Carregar Arquivo", com o turno e o dia que estão marcados nessa hora. */
+  var dashArq = null;
+  function dashAviso(txt, ruim) {
+    var i = $('file-romaneio'); if (!i) return; var b = $('gia-dash-aviso');
+    if (!b) { b = doc.createElement('div'); b.id = 'gia-dash-aviso'; b.style.cssText = 'margin-top:10px;font-size:13px;padding:8px 12px;border-radius:8px'; var h = i.closest('div'); h.parentNode.insertBefore(b, h.nextSibling); }
+    b.textContent = txt; b.style.background = ruim ? 'rgba(245,158,11,.12)' : 'rgba(56,189,248,.12)'; b.style.border = '1px solid ' + (ruim ? 'rgba(245,158,11,.5)' : 'rgba(56,189,248,.5)');
+  }
+  function lerEscolhido(file) {
+    var me = { file: file }; dashArq = me; dashAviso('Procurando os números da dashboard no arquivo…');
+    me.p = lerDashArquivo(file).then(function (d) {
+      if (dashArq !== me) return d;
+      if (!d) dashAviso('Este arquivo não traz os números da dashboard em células (no Excel eles podem ter saído como gráfico ou imagem). O romaneio carrega normalmente; depois digite os números no quadro "Planejado" do Recebimento.', true);
+      else {
+        dashAviso('Dashboard lida: ' + [['disponivel', 'disponível'], ['roteirizado', 'roteirizado'], ['lh', 'LH'], ['backlog', 'backlog'], ['spr', 'SPR'], ['rotas', 'rotas']].filter(function (x) { return d[x[0]] != null; }).map(function (x) { return x[1] + ' ' + nf(d[x[0]]); }).join(' · ') + (d.expedicao ? ' · expedição ' + d.expedicao.split('-').reverse().join('/') : '') + '. Agora clique em "Carregar Arquivo".');
+        try { if (global.GIA_ROMSTASH && d.expedicao) global.GIA_ROMSTASH.sugerirDia(d.expedicao); } catch (_) {}
+      }
+      return d;
+    }).catch(function (e) { if (dashArq === me) dashAviso('Não consegui ler a dashboard deste arquivo (' + (e && e.message || e) + '). O romaneio ainda pode ser carregado.', true); return null; });
+    return me;
+  }
+  function gravarDash(file, shift, dia) {
+    var me = dashArq && dashArq.file === file ? dashArq : lerEscolhido(file);
+    return me.p.then(function (d) {
+      if (!d) return;
+      d = Object.assign({}, d, { arquivo: String(file.name || '').slice(0, 80), at: new Date().toISOString(), onda: shift });
+      var day = dia || d.expedicao || (D() ? D().opDayNow() : new Date().toLocaleDateString('en-CA', { timeZone: TZ }));
+      try { localStorage.setItem('giaRomDash_' + day + '_' + shift, JSON.stringify(d)); } catch (_) {}
+      S.dash = S.dash || {}; S.dash[day + '_' + shift] = d;
+      var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + day + '/' + shift).set(d); } catch (_) {} }
+      var root = $('gia-ondas-root'); if (root) root.__h = ''; try { render(); } catch (_) {}
+    });
+  }
+  doc.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('#gia-import-button'); if (!b || b.disabled) return;
+    var f = $('file-romaneio'), file = f && f.files && f.files[0]; if (!file) return;
+    gravarDash(file, String(($('romaneio-turno') || {}).value || 'AM1').toUpperCase(), ($('romaneio-dia') || {}).value || '');
+  }, true);
+  /* No Android o filtro por extensão deixa o romaneio "apagado" (não dá para tocar nele). No celular aceita qualquer arquivo; o leitor confere o conteúdo. */
+  function liberarArquivo() { var i = $('file-romaneio'); if (i && i.hasAttribute('accept') && (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (global.matchMedia && matchMedia('(pointer:coarse)').matches))) i.removeAttribute('accept'); }
+  liberarArquivo(); setTimeout(liberarArquivo, 1500);
   doc.addEventListener('change', function (e) {
-    var t = e.target; if (!t || t.id !== 'file-romaneio' || !t.files || !t.files[0] || !/\.xlsx?$/i.test(t.files[0].name || '')) return;
-    var el = $('romaneio-turno'), sh = String(el && el.value || 'AM1').toUpperCase();
-    salvarDash(t.files[0], sh);
+    var t = e.target; if (!t || t.id !== 'file-romaneio' || !t.files || !t.files[0] || /\.(csv|tsv|txt)$/i.test(t.files[0].name || '')) return;
+    lerEscolhido(t.files[0]);
   }, true);
   function bindDash(day) {
     var db = fbdb(); if (!db || S.dashDay === day) return; S.dashDay = day; S.dash = S.dash || {};

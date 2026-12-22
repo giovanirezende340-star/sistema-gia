@@ -6047,6 +6047,9 @@ window.GIA_I18N.hook(function(event) { if (event.reason === 'language' && typeof
     setStage(metrics, 'read', 'Lendo o arquivo local…', 0, 1);
     return readArrayBuffer(file).then(function (buffer) {
       metrics.readMs = Date.now() - metrics.startedMs;
+      var sig = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength));   /* pelo conteúdo: arquivo baixado no celular pode vir sem .xlsx no nome */
+      if ((sig[0] === 0x50 && sig[1] === 0x4B) || (sig[0] === 0xD0 && sig[1] === 0xCF)) { format = 'XLSX'; metrics.format = format; }
+      if (!buffer.byteLength) throw new Error('O arquivo chegou vazio (0 bytes). Baixe de novo no celular e escolha o arquivo baixado.');
       setStage(metrics, 'worker', 'Preparando no Web Worker…', 0, 1);
       return runWorker({ type: 'prepare', format: format, fileName: text(file.name), shift: capturedShift, operationDay: capturedOperationDay, bufferBytes: buffer.byteLength }, buffer, metrics);
     }).then(function (result) {
@@ -6154,6 +6157,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=44"></script>
+  <script src="gia-central.js?v=46"></script>
 </body>
 </html>
