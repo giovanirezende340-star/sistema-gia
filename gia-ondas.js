@@ -235,7 +235,7 @@
     var me = { file: file }; dashArq = me; dashAviso('Procurando os números da dashboard no arquivo…');
     me.p = lerDashArquivo(file).then(function (d) {
       if (dashArq !== me) return d;
-      if (!d) dashAviso('Este arquivo não traz os números da dashboard em células (no Excel eles podem ter saído como gráfico ou imagem). O romaneio carrega normalmente; depois digite os números no quadro "Planejado" do Recebimento.', true);
+      if (!d) dashAviso('Este arquivo não traz os números da dashboard em células (no Excel eles podem ter saído como gráfico ou imagem). O romaneio carrega normalmente; depois digite os números no quadro "Planejado (fixo)" da Visão Geral do Dia.', true);
       else {
         dashAviso('Dashboard lida: ' + [['disponivel', 'disponível'], ['roteirizado', 'roteirizado'], ['lh', 'LH'], ['backlog', 'backlog'], ['spr', 'SPR'], ['rotas', 'rotas']].filter(function (x) { return d[x[0]] != null; }).map(function (x) { return x[1] + ' ' + nf(d[x[0]]); }).join(' · ') + (d.expedicao ? ' · expedição ' + d.expedicao.split('-').reverse().join('/') : '') + '. Agora clique em "Carregar Arquivo".');
         try { if (global.GIA_ROMSTASH && d.expedicao) global.GIA_ROMSTASH.sugerirDia(d.expedicao); } catch (_) {}
