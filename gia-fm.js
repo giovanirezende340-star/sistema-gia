@@ -138,6 +138,7 @@
     input[type=date],input[type=time],input[type=datetime-local],input[type=month]{color:#e6f1ff;color-scheme:dark}
     input[type=date]::-webkit-calendar-picker-indicator,input[type=time]::-webkit-calendar-picker-indicator,input[type=datetime-local]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-calendar-picker-indicator{opacity:1;cursor:pointer}
 
+    @media (max-width:760px){#gia-fm-tv .tv-top>div:first-child{min-width:0;flex:1}#gia-fm-tv .tv-title{font-size:17px!important;line-height:1.25;overflow-wrap:anywhere}#gia-fm-tv .tv-sub{font-size:12px!important}#gia-fm-tv .tv-clock{font-size:22px!important;flex:none}#gia-fm-tv .tv-x{flex:none}#gia-fm-tv .tv-alerts b{font-size:14px!important}}
     #gia-fm-tv{position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 20% 0,#13203f,#070b17 70%);color:#e6f1ff;display:flex;flex-direction:column;padding:1.4vh 1.6vw;font-family:inherit;overflow:hidden}
     #gia-fm-tv .tv-top{display:flex;align-items:center;justify-content:space-between;gap:2vw}
     #gia-fm-tv .tv-title{font-size:3.4vh;font-weight:800}#gia-fm-tv .tv-sub{font-size:1.8vh;color:#9fb3d1}
@@ -930,7 +931,7 @@
   const fmLastGood = (d, cur, k) => { if (Number(cur) > 0) return null; const h = Object.values((d && d.history) || {}).filter((p) => p && Number(p[k]) > 0).sort((a, b) => b.t - a.t)[0]; return h ? { v: Number(h[k]), t: h.t } : null; };
   /* Recebimento/TOs em 0 mas outra etapa do mesmo dia prova que houve pacote: é falha de leitura -> "—", não 0. */
   const fmRecFail = (d) => !(Number(((d && d.receiving) || {}).total) > 0) && Number(((d && d.handovers) || {}).recv) > 0;
-  const fmToFail = (d) => !(Number(((d && d.packing) || {}).total) > 0) && Object.values((((d && d.totals) || {}).byDest) || {}).some((v) => Number(v && v.qty != null ? v.qty : v) > 0);
+  const fmToFail = (d) => !(Number(((d && d.packing) || {}).total) > 0) && (Number(((((d && d.sorting) || {}).stage2) || {}).tos) > 0 || Object.values((((d && d.totals) || {}).byDest) || {}).some((v) => Number(v && v.qty != null ? v.qty : v) > 0));
   const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}</div>`; };
   const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
   const fmHoursItems = (arr) => { const a = (arr || []).map((v) => Number(v) || 0); const first = a.findIndex((v) => v > 0); if (first < 0) return []; const to = Math.max(fmHourNow(), a.length ? a.reduce((m, v, i) => (v > 0 ? i : m), 0) : 0); const out = []; for (let h = first; h <= to; h++) out.push({ l: h + 'h', v: a[h] || 0 }); return out; };
@@ -1235,9 +1236,16 @@
     if (d.closed) { root.querySelector('.tv-alerts').className = 'tv-alerts'; root.querySelector('.tv-alerts').innerHTML = ''; root.querySelector('.tv-body').innerHTML = tvThanks(d, rec, so, pk); root.querySelector('.tv-body').className = 'tv-body tv-end'; root.querySelector('.tv-sub').innerHTML = `Turno finalizado ${esc(hhmm(d.closed.at))}`; root.querySelector('.tv-title').textContent = `${(d.station && d.station.name) || 'FM'} · ${d.day || ''}`; return; }
     root.querySelector('.tv-body').className = 'tv-body';
     const mt = o.meta || {};
-    const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, live, mt.rec),
-      tvProc('Separação', '#a78bfa', soPk(so), so.teamByHour, so.operators, nowHour, minInHour, live, mt.sep),
-      tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, live, mt.car)];
+    /* Etapa cuja leitura falhou agora: sem alerta de "parado" (o número está atrasado, não a equipe) e sem 0 falso. */
+    const errs = today ? Object.values(d.apiErrors || {}).map((x) => String(x).split(':')[0]) : [];
+    const lk = (n) => live && !errs.includes(n);
+    const semLeitura = (p, title, color, g) => { p.alerts = [`${title}: sem leitura do SPX agora`]; p.html = `<section class="tv-col tv-s-warn" style="--c:${color}"><header><h2>${esc(title)}</h2><span class="tv-flag" style="background:#b45309">SEM LEITURA</span></header><div class="tv-big"><b>${g ? num(g.v) : '—'}</b><span>${g ? `última leitura boa às ${hm(g.t)}` : 'o SPX não respondeu esta etapa · não é zero'}</span></div></section>`; return p; };
+    const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, lk('recebimento'), mt.rec),
+      tvProc('Separação', '#a78bfa', soPk(so), so.teamByHour, so.operators, nowHour, minInHour, lk('separação'), mt.sep),
+      tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, lk('TOs'), mt.car)];
+    { const gR = fmLastGood(d, rec.total, 'rc'), gP = fmLastGood(d, pk.total, 'pack');
+      if (gR || fmRecFail(d)) semLeitura(P[0], 'Recebimento', '#38bdf8', gR);
+      if (gP || fmToFail(d)) semLeitura(P[2], 'Carregamento', '#34d399', gP); }
     const al = P.flatMap((p) => p.alerts);
     { const ex = today ? fmExtProblem(o) : ''; if (ex) al.unshift(ex); }
     const age = d.updatedAt ? Date.now() - Date.parse(d.updatedAt) : Infinity;
