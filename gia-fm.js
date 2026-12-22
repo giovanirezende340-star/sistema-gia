@@ -926,6 +926,9 @@
     v.addEventListener('click', (e) => { if (e.target === v || e.target.closest('[data-close]')) close(); });
   }
   const fmChart = (title, inner) => `<div class="fm-glass fm-zoomable" title="Clique para ampliar"><div class="fm-gt">${esc(title)} <span>⤢</span></div>${inner}</div>`;
+  /* Zero falso: o SPX respondeu vazio, mas hoje já houve valor -> mostra o último número bom (linha do tempo) com a hora, nunca "0". */
+  const fmLastGood = (d, cur, k) => { if (Number(cur) > 0) return null; const h = Object.values((d && d.history) || {}).filter((p) => p && Number(p[k]) > 0).sort((a, b) => b.t - a.t)[0]; return h ? { v: Number(h[k]), t: h.t } : null; };
+  const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}</div>`; };
   const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
   const fmHoursItems = (arr) => { const a = (arr || []).map((v) => Number(v) || 0); const first = a.findIndex((v) => v > 0); if (first < 0) return []; const to = Math.max(fmHourNow(), a.length ? a.reduce((m, v, i) => (v > 0 ? i : m), 0) : 0); const out = []; for (let h = first; h <= to; h++) out.push({ l: h + 'h', v: a[h] || 0 }); return out; };
   function fmPending(d) {
@@ -989,17 +992,18 @@
       const notLoaded = Math.max(0, (pkg.total || 0) - loadedQty);
       if (tab === 'geral') {
         const tt = d.totals || {};
-        body = `<div class="fm-gridk">
+        const gR = fmLastGood(d, rec.total, 'rc'), gP = fmLastGood(d, pkg.total, 'pack');
+        body = `${fmPartialBar(d, !o.date || o.date === todayStr())}<div class="fm-gridk">
           ${fmCard('1 · Coleta (pedidos criados hoje)', pk ? num(pk.total) : '—', 'pedidos de coleta')}
           ${fmCard('2 · Descarga dos motoristas', hv ? num(hv.drivers) : '—', hv ? `${num(hv.recv)} recebidos de ${num(hv.qty)} · ${num(hv.hold)} retidos` : 'sem dado')}
-          ${fmCard('3 · Recebimento (ao vivo)', num(rec.total || 0), `${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}`)}
+          ${gR ? fmCard('3 · Recebimento', num(gR.v), `última leitura boa às ${hm(gR.t)} · agora o SPX veio vazio`, 'warn') : fmCard('3 · Recebimento (ao vivo)', num(rec.total || 0), `${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}`)}
           ${fmCard('4 · Separação', so ? num(soPk(so)) : '—', so && so.stage2 ? `2ª etapa: ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tos)} TOs` : '1ª etapa')}
-          ${fmCard('5 · Carregamento (TOs)', num(pkg.total || 0), `${num(pkg.tos || 0)} TOs com pacotes`)}
+          ${gP ? fmCard('5 · Carregamento (TOs)', num(gP.v), `última leitura boa às ${hm(gP.t)} · agora o SPX veio vazio`, 'warn') : fmCard('5 · Carregamento (TOs)', num(pkg.total || 0), `${num(pkg.tos || 0)} TOs com pacotes`)}
           ${fmCard('Total descarregado', hv ? num(hv.recv) : '—', 'recebido na descarga dos motoristas')}
           ${(() => { const f = fmFloor(d); return hv ? fmCard('Falta descarregar', num(f.falta), `${num(f.previsto)} previstos − ${num(f.recebido)} recebidos`, f.falta > 0 ? 'warn' : 'ok') + fmCard('Descarregado aguardando separação', num(f.aguardando), `${num(f.recebido)} descarregados − ${num(f.separado)} separados (1ª etapa)`, f.aguardando > 0 ? 'warn' : 'ok') : ''; })()}
           ${d.closed && d.closed.fechamento ? (() => { const ps = fmPending(d).filter((x) => x.kind === 'piso'), okq = ps.filter((x) => x.v === 'ok').reduce((n, x) => n + (x.cq != null ? x.cq : (x.qty || 0)), 0), wait = ps.filter((x) => !x.v).length; return fmCard('Ficou para trás (confirmado)', num(okq), wait ? `${wait} item(ns) aguardando sua confirmação na aba Pendências` : (ps.length ? 'conferido no físico' : 'nada ficou'), wait ? 'warn' : (okq > 0 ? 'warn' : 'ok')); })() : ''}
-          ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
-          ${fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
+          ${gP ? fmCard('Embalado ainda não carregado', '—', 'aguardando nova leitura do SPX') : fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
+          ${gP ? fmCard('Cargas', '—', 'aguardando nova leitura do SPX') : fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
           ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
         ${fmColetaBlock(d)}
         <div class="fm-gridc">${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}${fmChart('Separação por hora', fmLine(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos', mt.sep))}${fmChart('Carregamento por hora', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}</div>
