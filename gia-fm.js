@@ -715,7 +715,7 @@
     const day = o.date || todayStr();
     try {
       const d = await fb(); const ref = d.ref(`giaFmDay/${o.sel}/${day}`);
-      const h = ref.on('value', (sn) => { o.data = sn.val() || null; fmOpsRender(); try { ritmoRender(); } catch (_) {}
+      const h = ref.on('value', (sn) => { o.data = sn.val() || null; try { fmFill(o.data); } catch (_) {} fmOpsRender(); try { ritmoRender(); } catch (_) {}
         /* cartões de conferência (fora do bloco SPX) acompanham a descarga do SPX; só redesenha quando esses números mudam */
         try { const hv = o.data && o.data.handovers, sig = hv ? [hv.drivers, hv.open, hv.recv, hv.qty, hv.hold, (hv.items || []).filter((x) => x.st === 3).length].join('|') : ''; if (sig !== o.kSig) { o.kSig = sig; const root = $('fm-ops'); if (root && typeof fmRender === 'function') fmRender(true); } } catch (_) {} });
       const mref = d.ref(`giaFm/cfg_${o.sel}/meta`);
@@ -927,18 +927,9 @@
     v.addEventListener('click', (e) => { if (e.target === v || e.target.closest('[data-close]')) close(); });
   }
   const fmChart = (title, inner) => `<div class="fm-glass fm-zoomable" title="Clique para ampliar"><div class="fm-gt">${esc(title)} <span>⤢</span></div>${inner}</div>`;
-  /* Zero falso: o SPX respondeu vazio, mas hoje já houve valor -> mostra o último número bom (linha do tempo) com a hora, nunca "0". */
-  /* Também guarda neste aparelho o último valor bom de cada etapa (por estação e dia), caso a linha do tempo só tenha leituras falhas. */
-  const fmGoodMem = {};
-  const fmLastGood = (d, cur, k) => {
-    const key = `giaFmGood_${(d && d.station && d.station.id) || ''}_${k}`, day = String((d && d.day) || '');
-    if (Number(cur) > 0) { const t = Date.parse((d && d.updatedAt) || '') || Date.now(); if (day) { fmGoodMem[key] = { day, v: Number(cur), t }; try { localStorage.setItem(key, JSON.stringify(fmGoodMem[key])); } catch (_) {} } return null; }
-    const h = Object.values((d && d.history) || {}).filter((p) => p && Number(p[k]) > 0).sort((a, b) => b.t - a.t)[0];
-    let m = fmGoodMem[key]; if (!m) { try { m = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { m = null; } }
-    if (!m || m.day !== day || !day) m = null;
-    const g = h ? { v: Number(h[k]), t: h.t } : null;
-    return m && (!g || m.t > g.t) ? { v: m.v, t: m.t } : g;
-  };
+  /* Zero falso: a etapa veio vazia, mas o próprio dia prova que houve pacote -> usa o último bloco bom guardado neste aparelho (total, horas e auxiliares). */
+  const fmLastGood = (d, cur, k) => { const f = d && d._fb && d._fb[k]; return f ? { v: f.v, t: f.t, src: f.src } : null; };
+  const fmFbTxt = (g) => (g.src === 'desc' ? `pela descarga dos motoristas · leitura das ${hm(g.t)}` : `última leitura boa às ${hm(g.t)}`);
   /* Recebimento/TOs em 0 mas outra etapa do mesmo dia prova que houve pacote: é falha de leitura -> "—", não 0. */
   const fmRecFail = (d) => !(Number(((d && d.receiving) || {}).total) > 0) && Number(((d && d.handovers) || {}).recv) > 0;
   const fmToFail = (d) => !(Number(((d && d.packing) || {}).total) > 0) && (Number(((((d && d.sorting) || {}).stage2) || {}).tos) > 0 || Object.values((((d && d.totals) || {}).byDest) || {}).some((v) => Number(v && v.qty != null ? v.qty : v) > 0));
@@ -1010,14 +1001,14 @@
         body = `${fmPartialBar(d, !o.date || o.date === todayStr())}<div class="fm-gridk">
           ${fmCard('1 · Coleta (pedidos criados hoje)', pk ? num(pk.total) : '—', 'pedidos de coleta')}
           ${fmCard('2 · Descarga dos motoristas', hv ? num(hv.drivers) : '—', hv ? `${num(hv.recv)} recebidos de ${num(hv.qty)} · ${num(hv.hold)} retidos` : 'sem dado')}
-          ${gR ? fmCard('3 · Recebimento', num(gR.v), `última leitura boa às ${hm(gR.t)} · agora o SPX veio vazio`, 'warn') : fmRecFail(d) ? fmCard('3 · Recebimento', '—', `leitura falhou · a descarga mostra ${num(d.handovers.recv)} recebidos`, 'warn') : fmCard('3 · Recebimento (ao vivo)', num(rec.total || 0), `${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}`)}
+          ${gR ? fmCard('3 · Recebimento', num(gR.v), fmFbTxt(gR), 'warn') : fmRecFail(d) ? fmCard('3 · Recebimento', '—', `leitura falhou · a descarga mostra ${num(d.handovers.recv)} recebidos`, 'warn') : fmCard('3 · Recebimento (ao vivo)', num(rec.total || 0), `${num(rec.done || 0)} RTs${rec.doing ? ` · ${num(rec.doing)} em andamento` : ''}`)}
           ${fmCard('4 · Separação', so ? num(soPk(so)) : '—', so && so.stage2 ? `2ª etapa: ${num(so.stage2.orders)} pedidos · ${num(so.stage2.tos)} TOs` : '1ª etapa')}
-          ${gP ? fmCard('5 · Carregamento (TOs)', num(gP.v), `última leitura boa às ${hm(gP.t)} · agora o SPX veio vazio`, 'warn') : fmToFail(d) ? fmCard('5 · Carregamento (TOs)', '—', 'leitura falhou · aguardando nova leitura do SPX', 'warn') : fmCard('5 · Carregamento (TOs)', num(pkg.total || 0), `${num(pkg.tos || 0)} TOs com pacotes`)}
+          ${gP ? fmCard('5 · Carregamento (TOs)', num(gP.v), fmFbTxt(gP), 'warn') : fmToFail(d) ? fmCard('5 · Carregamento (TOs)', '—', 'leitura falhou · aguardando nova leitura do SPX', 'warn') : fmCard('5 · Carregamento (TOs)', num(pkg.total || 0), `${num(pkg.tos || 0)} TOs com pacotes`)}
           ${fmCard('Total descarregado', hv ? num(hv.recv) : '—', 'recebido na descarga dos motoristas')}
           ${(() => { const f = fmFloor(d); return hv ? fmCard('Falta descarregar', num(f.falta), `${num(f.previsto)} previstos − ${num(f.recebido)} recebidos`, f.falta > 0 ? 'warn' : 'ok') + fmCard('Descarregado aguardando separação', num(f.aguardando), `${num(f.recebido)} descarregados − ${num(f.separado)} separados (1ª etapa)`, f.aguardando > 0 ? 'warn' : 'ok') : ''; })()}
           ${d.closed && d.closed.fechamento ? (() => { const ps = fmPending(d).filter((x) => x.kind === 'piso'), okq = ps.filter((x) => x.v === 'ok').reduce((n, x) => n + (x.cq != null ? x.cq : (x.qty || 0)), 0), wait = ps.filter((x) => !x.v).length; return fmCard('Ficou para trás (confirmado)', num(okq), wait ? `${wait} item(ns) aguardando sua confirmação na aba Pendências` : (ps.length ? 'conferido no físico' : 'nada ficou'), wait ? 'warn' : (okq > 0 ? 'warn' : 'ok')); })() : ''}
-          ${gP || fmToFail(d) ? fmCard('Embalado ainda não carregado', '—', 'aguardando nova leitura do SPX') : fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
-          ${gP || fmToFail(d) ? fmCard('Cargas', '—', 'aguardando nova leitura do SPX') : fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
+          ${fmToFail(d) ? fmCard('Embalado ainda não carregado', '—', 'aguardando nova leitura do SPX') : fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
+          ${fmToFail(d) ? fmCard('Cargas', '—', 'aguardando nova leitura do SPX') : fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
           ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
         ${fmColetaBlock(d)}
         <div class="fm-gridc">${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}${fmChart('Separação por hora', fmLine(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos', mt.sep))}${fmChart('Carregamento por hora', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}</div>
@@ -1185,6 +1176,31 @@
     const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
     return p.length <= 1 ? cap(p[0] || '—') : cap(p[0]) + ' ' + cap(p[p.length - 1]);
   }
+  /* Completa o dia recebido: etapa que veio zerada por falha de leitura volta com o último bloco bom (com os auxiliares), sempre marcado em d._fb. */
+  const fmGoodMem = {};
+  function fmFill(d) {
+    if (!d || !d.day) return d;
+    const sid = (d.station && d.station.id) || '', at = Date.parse(d.updatedAt || '') || Date.now(), fb = {};
+    const read = (k) => { const key = `giaFmBlk_${sid}_${k}`; let m = fmGoodMem[key]; if (!m) { try { m = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { m = null; } } return m && m.day === d.day ? m : null; };
+    const save = (k, v) => { const key = `giaFmBlk_${sid}_${k}`, sig = JSON.stringify(v), p = fmGoodMem[key]; fmGoodMem[key] = { day: d.day, t: at, v }; if (p && p.sig === sig) { fmGoodMem[key].sig = sig; return; } fmGoodMem[key].sig = sig; try { localStorage.setItem(key, JSON.stringify({ day: d.day, t: at, v })); } catch (_) {} };
+    const rt = Number((d.receiving || {}).total) || 0, pt = Number((d.packing || {}).total) || 0, hv = d.handovers || {}, s2 = (d.sorting || {}).stage2 || {};
+    if (rt > 0) save('rec', d.receiving);
+    else {
+      const m = read('rec'), its = Object.values(hv.items || {}).filter((x) => x && Number(x.act) > 0);
+      const sum = its.reduce((a, x) => a + Number(x.act), 0);
+      if (m && Number(m.v.total) >= sum) { d.receiving = m.v; fb.rc = { v: Number(m.v.total), t: m.t }; }
+      else if (sum > 0) {                                        // sem bloco guardado: quem recebeu vem da descarga dos motoristas
+        const ops = {}, team = Array(24).fill(0); let last = 0;
+        its.forEach((x) => { const t = Number(x.end) || Number(x.at) || 0, h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date(t))) % 24, q = Number(x.act); team[h] += q; last = Math.max(last, t); const o = ops[x.o] || (ops[x.o] = { o: x.o, n: x.n, total: 0, rts: 0, h: {}, lastAt: 0 }); o.total += q; o.rts += 1; o.h[h] = (o.h[h] || 0) + q; o.lastAt = Math.max(o.lastAt, t); });
+        d.receiving = { total: sum, doneTotal: sum, done: its.length, doing: 0, teamByHour: team, operators: Object.values(ops).sort((a, b) => b.total - a.total) };
+        fb.rc = { v: sum, t: last || at, src: 'desc' };
+      }
+    }
+    if (pt > 0) { save('pack', d.packing); if (d.loads) save('loads', d.loads); }
+    else if (Number(s2.tos) > 0 || read('pack')) { const m = read('pack'), l = read('loads'); if (m) { d.packing = m.v; if (l) d.loads = l.v; fb.pack = { v: Number(m.v.total), t: m.t }; } }
+    if (fb.rc || fb.pack) d._fb = fb;
+    return d;
+  }
   function tvProc(title, color, total, teamByHour, ops, nowHour, minInHour, live, goal) {
     const hrs = (teamByHour || []).map((v) => Number(v) || 0);
     const cur = hrs[nowHour] || 0;
@@ -1249,13 +1265,17 @@
     /* Etapa cuja leitura falhou agora: sem alerta de "parado" (o número está atrasado, não a equipe) e sem 0 falso. */
     const errs = today ? Object.values(d.apiErrors || {}).map((x) => String(x).split(':')[0]) : [];
     const lk = (n) => live && !errs.includes(n);
-    const semLeitura = (p, title, color, g) => { p.alerts = [`${title}: sem leitura do SPX agora`]; p.html = `<section class="tv-col tv-s-warn" style="--c:${color}"><header><h2>${esc(title)}</h2><span class="tv-flag" style="background:#b45309">SEM LEITURA</span></header><div class="tv-big"><b>${g ? num(g.v) : '—'}</b><span>${g ? `última leitura boa às ${hm(g.t)}` : 'o SPX não respondeu esta etapa · não é zero'}</span></div></section>`; return p; };
-    const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, lk('recebimento'), mt.rec),
+    /* Painel continua normal, com os auxiliares; só ganha a hora da leitura. */
+    const marca = (p, g) => { p.alerts = []; p.html = p.html.replace('</header>', '<span class="tv-flag" style="background:#475569;color:#fff">' + (g.src === 'desc' ? 'PELA DESCARGA' : 'LEITURA DAS ' + hm(g.t)) + '</span></header>'); return p; };
+    const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, lk('recebimento') && !(d._fb && d._fb.rc), mt.rec),
       tvProc('Separação', '#a78bfa', soPk(so), so.teamByHour, so.operators, nowHour, minInHour, lk('separação'), mt.sep),
-      tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, lk('TOs'), mt.car)];
-    { const gR = fmLastGood(d, rec.total, 'rc'), gP = fmLastGood(d, pk.total, 'pack');
-      if (gR || fmRecFail(d)) semLeitura(P[0], 'Recebimento', '#38bdf8', gR);
-      if (gP || fmToFail(d)) semLeitura(P[2], 'Carregamento', '#34d399', gP); }
+      tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, lk('TOs') && !(d._fb && d._fb.pack), mt.car)];
+    { const gR = fmLastGood(d, 0, 'rc'), gP = fmLastGood(d, 0, 'pack');
+      if (gR) marca(P[0], gR);
+      if (gP) marca(P[2], gP);
+      else if (fmToFail(d)) {                                    // sem carregamento guardado: mostra quem está montando as TOs (2ª etapa da separação), sem inventar total
+        const o2 = Object.values(so.operators2 || {}), q = tvProc('Carregamento', '#34d399', 0, so.teamByHour2, o2, nowHour, minInHour, false, 0);
+        q.alerts = []; q.html = q.html.replace(/<div class="tv-big">.*?<\/div>/s, '<div class="tv-big"><b>—</b><span>sem leitura do carregamento · abaixo, quem montou as TOs (2ª separação)</span></div>'); P[2] = q; } }
     const al = P.flatMap((p) => p.alerts);
     { const ex = today ? fmExtProblem(o) : ''; if (ex) al.unshift(ex); }
     const age = d.updatedAt ? Date.now() - Date.parse(d.updatedAt) : Infinity;
