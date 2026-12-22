@@ -22,6 +22,8 @@
   var D = function () { return global.GIA_DESC; };
   var C = function () { return global.GIA_CENTRAL; };
   var V = function () { return global.GIA_VIZ; };
+  /* dia do romaneio (vira à 00h, igual aos cards); o dia operacional das carretas vira às 20h e só vale na aba Descarregamento */
+  function diaRom() { return typeof giaDayKey === 'function' ? giaDayKey() : D().opDayNow(); }
   var S = { fb: {}, day: '', unsub: null, samples: {}, wrote: {}, busy: false, ui: { open: {} }, tot: {}, totW: {}, totBound: false, last: null };
 
   /* ---------- total de pedidos da LH (campo do SPX a confirmar; a extensão manda oq = campos numéricos de pedido/pacote) ---------- */
@@ -71,7 +73,7 @@
   /* ---------- modelo ---------- */
   function model() {
     if (!D() || !C()) return null;
-    var om = C().overviewModel(), m = D().merged(), agora = Math.floor(Date.now() / 1000), day = D().opDayNow();
+    var om = C().overviewModel(), m = D().merged(), agora = Math.floor(Date.now() / 1000), day = diaRom();
     var trips = {}; m.trips.forEach(function (v) { trips[compact(v.n)] = v; });
     var usados = {}, ondas = [], IDX = { AM1: 0, AM2: 1, PM: 2 }, dia0 = Date.parse(day + 'T00:00:00-04:00') / 1000, noRom = {};
     om.waves.forEach(function (w) { if (w.loaded) w.lhs.forEach(function (lh) { noRom[compact(lh.id)] = 1; }); });
@@ -92,7 +94,7 @@
         o.lhs.push(i);
       });
       /* o romaneio não trouxe a LH das carretas de hoje: usa as carretas do dia e da onda pelo nome da viagem no SPX */
-      if (w.loaded && !o.lhs.length && !o.faltaLeitura.length) m.trips.forEach(function (v) {
+      if (w.loaded && !o.lhs.length && !o.faltaLeitura.length && !w.lhs.some(function (lh) { return !/backlog/i.test(lh.id); })) m.trips.forEach(function (v) {
         var k = compact(v.n); if (usados[k] || noRom[k] || ondaNome(v) !== w.id) return;
         if (/^XPT[_-]/i.test(v.orig || '') || /^FM\b/i.test(v.orig || '') || /LH INTERNO/i.test(v.mot || '') || v.placa === 'AAA1234') return;
         var i = lhInfo(v, agora, 0); if (i.c.dia !== day) return; i.prev = 0; i.lhId = v.n; i.porNome = 1; usados[k] = 1; o.porNome = 1; o.lhs.push(i);
@@ -194,17 +196,22 @@
     var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, out = {};
     var ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { o: o, ini: bipIni(M, cm, o) }; }).sort(function (a, b) { return a.ini - b.ini; });
     if (!ld.length) return out;
+    /* 1º lacre de carreta que não está em nenhum romaneio de hoje: dali em diante o bipe é do AM de amanhã, não do PM */
+    var am = Infinity; try { D().merged().trips.forEach(function (v) { if (v.d0 > 0 && v.d0 < am && /amanhã$/.test(D().onda(v))) am = v.d0; }); } catch (_) {}
+    var ultD1 = Math.max.apply(null, [0].concat(M.ondas.filter(function (o) { return o.id === 'PM'; }).map(function (o) { return o.lhs.reduce(function (t, i) { return Math.max(t, i.v.d1 || 0); }, 0); })));
+    if (am < ultD1) am = ultD1;
     if (ld[0].o.id === 'AM1') ld[0].ini = -Infinity;                 // o AM1 fica com tudo desde 00h; PM/AM2 sozinhos só contam depois que a onda começa
     var hm = cm && cm.hm, team = hm && hm.team ? hm.team : null, horas = bk && bk.horas ? bk.horas : {};
     ld.forEach(function (x, i) {
-      var fim = i + 1 < ld.length ? ld[i + 1].ini : Infinity, rt = 0, b = 0, temRt = !!team;
+      var ult = i + 1 >= ld.length, fim = ult ? (x.o.id === 'PM' ? am : Infinity) : ld[i + 1].ini, rt = 0, b = 0, temRt = !!team, depois = 0;
       for (var h = 0; h < 24; h++) {
-        var meio = d0 + h * 3600 + 1800; if (!(meio >= x.ini && meio < fim)) continue;
+        var meio = d0 + h * 3600 + 1800; if (ult && meio >= fim && team) depois += Number(team[h] || 0);
+        if (!(meio >= x.ini && meio < fim)) continue;
         if (team) rt += Number(team[h] || 0);
         b += Number(horas[String(h).padStart(2, '0')] || horas[h] || 0);
       }
       if (i === 0 && x.ini === -Infinity && hm) rt += Number(hm.pre || 0);
-      out[x.o.id] = { rt: temRt && (x.ini !== Infinity) ? rt : null, bk: x.ini !== Infinity && bk ? b : null, ate: isFinite(fim) && fim > 0 ? fim : null };
+      out[x.o.id] = { rt: temRt && (x.ini !== Infinity) ? rt : null, bk: x.ini !== Infinity && bk ? b : null, ate: isFinite(fim) && fim > 0 ? fim : null, amanha: depois };
     });
     return out;
   }
@@ -344,7 +351,7 @@
     return me.p.then(function (d) {
       if (!d) return;
       d = Object.assign({}, d, { arquivo: String(file.name || '').slice(0, 80), at: new Date().toISOString(), onda: shift });
-      var day = dia || d.expedicao || (D() ? D().opDayNow() : new Date().toLocaleDateString('en-CA', { timeZone: TZ }));
+      var day = dia || d.expedicao || (D() ? diaRom() : new Date().toLocaleDateString('en-CA', { timeZone: TZ }));
       try { localStorage.setItem('giaRomDash_' + day + '_' + shift, JSON.stringify(d)); } catch (_) {}
       S.dash = S.dash || {}; S.dash[day + '_' + shift] = d;
       var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + day + '/' + shift).set(d); } catch (_) {} }
@@ -544,7 +551,7 @@
       (canManual() && !o.inicio && !o.concluida ? '<div style="margin-top:8px"><button class="btn btn-secondary btn-sm" onclick="GIA_ONDAS.iniciar(\'' + esc(o.id) + '\')">Iniciar onda (manual)</button></div>' : '') + '</div>';
   }
   /* XPT de hoje (TOs criadas desde 00:00 de Campo Grande) — compara só com o excedente das LHs de hoje */
-  function xptHoje() { var day = D().opDayNow(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else o += k.q || 0; }); return { hoje: h, ontem: o, ini: ini, tos: n, tosFechadas: fech }; }
+  function xptHoje() { var day = diaRom(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else o += k.q || 0; }); return { hoje: h, ontem: o, ini: ini, tos: n, tosFechadas: fech }; }
   function xptReal() { var r = D() && D().xptReal ? D().xptReal() : null, x = xptHoje(); if (!r) return { v: x.hoje, txt: x.tos + ' TOs de hoje' }; var v = r.saidas != null ? Math.max(r.saidas, r.tos) : r.tos; return { v: v, txt: r.nTos + ' TOs criadas hoje (' + nf(r.tos) + ' pac.)' + (r.saidas != null ? ' · viagens de saída SPX ' + nf(r.saidas) : '') }; }
   function xptLinha(M) { if (M.excTotal == null) return ''; var h = xptHoje().hoje; return '<br>XPT de hoje separado ' + nf(h) + ' · a separar ≈ ' + nf(Math.max(0, M.excTotal - h)); }
   function xptSeparado(M) { var x = D().merged().xpt || []; return x.reduce(function (t, k) { return t + (k.q || 0); }, 0); }
@@ -721,8 +728,8 @@
     if (!canManual()) return; var db = fbdb(), u = curUser(); if (!db) return;
     if (!global.confirm('Marcar o início da onda ' + id + ' agora? Fica registrado no log (quem e hora).')) return;
     var agora = Math.floor(Date.now() / 1000), d = { hora: agora, regra: 'manual', lh: '', ops: String((u && (u.username || u.name)) || ''), nome: String((u && (u.name || u.username)) || '') };
-    db.ref('giaFm/ondas/' + (D().opDayNow()) + '/' + id + '/inicio').set(d);
-    db.ref('giaFm/ondas/' + (D().opDayNow()) + '/' + id + '/log/' + agora).set({ acao: 'iniciar', quem: d.nome, hora: agora });
+    db.ref('giaFm/ondas/' + (diaRom()) + '/' + id + '/inicio').set(d);
+    db.ref('giaFm/ondas/' + (diaRom()) + '/' + id + '/log/' + agora).set({ acao: 'iniciar', quem: d.nome, hora: agora });
     render();
   }
 
@@ -733,7 +740,7 @@
     var root = $('gia-ondas-root');
     if (!root) { root = doc.createElement('div'); root.id = 'gia-ondas-root'; root.setAttribute('data-gia-no-translate', ''); root.style.marginBottom = '12px'; var ov = $('gia-ov-root'), head = view.querySelector('.day-heading'); if (ov) ov.after(root); else if (head) head.after(root); else view.prepend(root); }
     root.style.display = '';
-    try { if (D()) bind(D().opDayNow()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); bindBk(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
+    try { if (D()) bind(diaRom()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); bindBk(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
   }
   /* números dos cards AM1/AM2/PM: backlog e roteirizados da dashboard do romaneio + recebido pela hora do bipe */
   function cards(cm) {
@@ -746,7 +753,7 @@
       var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null;
       out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null,
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
-        bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
+        bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, amanha: jw ? jw.amanha : 0, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
         recebido: rt != null || b ? (rt || 0) + (b || 0) : null };
     });

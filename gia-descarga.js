@@ -68,7 +68,15 @@
     if (agora - ROM.at > 10000) { ROM.at = agora; ROM.map = {}; try { var C = global.GIA_CENTRAL; if (C && C.overviewModel) C.overviewModel().waves.forEach(function (w) { if (w.loaded) (w.lhs || []).forEach(function (lh) { ROM.map[String(lh.id || '').toUpperCase().replace(/\s/g, '')] = w.id; }); }); } catch (_) {} }
     return ROM.map[String(v.n || '').toUpperCase().replace(/\s/g, '')] || '';
   }
-  function onda(v) { var r = ondaRomaneio(v); return r || ondaSpx(v); }
+  /* Regra da onda: a LH está no romaneio de hoje = é daquela onda. O romaneio do PM (último do dia) já foi carregado e a LH não está em nenhum = vai ser roteirizada para amanhã. */
+  function onda(v) {
+    var r = ondaRomaneio(v); if (r) return r;
+    var sx = ondaSpx(v), temPM = Object.keys(ROM.map).some(function (k) { return ROM.map[k] === 'PM' && /^LT/.test(k); });
+    if (!temPM || sx === OUTRAS || (S.day && S.day !== opDayNow())) return sx;
+    var d0 = dayStartUnix(cgDate(Date.now()), 0), t = v.ata || v.eta || v.sta || 0;
+    if (v.ata && v.ata < d0 + 6 * 3600) return sx;                              // já estava no hub antes do PM: não é de amanhã
+    return /^PM/.test(sx) && !(t && t < d0 + 27 * 3600) ? 'PM amanhã' : 'AM amanhã';
+  }
   function ondaSpx(v) {
     var n = v.nome || '';
     if (/_HUB_AM0?1\b|_AM01/i.test(n)) return 'AM1';
@@ -77,7 +85,7 @@
     if (/PM101|_PM1\b|_HUB_PM1/i.test(n)) return 'PM1';
     return OUTRAS;
   }
-  var ORD = ['AM1', 'AM2', 'PM', 'PM1', 'PM2', OUTRAS];
+  var ORD = ['AM1', 'AM2', 'PM', 'PM1', 'PM2', 'AM amanhã', 'PM amanhã', OUTRAS];
   /* dia operacional da carreta = data no começo do nome da viagem (20261220F0_… = dia 20; a AM1 chega na noite anterior) */
   function opdia(v) { var m = /^(\d{4})(\d{2})(\d{2})/.exec(v.nome || ''); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
   function carreta(v, agora) {
