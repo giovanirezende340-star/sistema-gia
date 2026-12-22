@@ -223,6 +223,19 @@
           }
         });
       }
+      /* modelo com linha pronta: título em cima e número embaixo ("PEDIDOS ROTEIRIZADOS", "BACKLOG INFORMADO PELO HUB"...) */
+      var CAB = { 'pedidos disponiveis': 'disponivel', 'pedidos roteirizados': 'roteirizado', 'backlog informado pelo hub': 'backlog', rotas: 'rotas', spr: 'spr', inicio: 'horaIni', termino: 'horaFim' };
+      for (var hr = rg.s.r; hr <= r1; hr++) {
+        var cols = {}; for (var hc = rg.s.c; hc <= c1; hc++) { var ht = cel(hr, hc); if (ht && ht.t === 's') { var ck = CAB[normL(ht.v)]; if (ck && cols[ck] == null) cols[ck] = hc; } }
+        if (cols.roteirizado == null || cols.backlog == null) continue;
+        Object.keys(cols).forEach(function (k) {
+          var x = cel(hr + 1, cols[k]); if (!x) return;
+          if (k === 'horaIni' || k === 'horaFim') { if (x.t === 'n') { var mi = Math.round((x.v % 1) * 1440) % 1440; got[k] = String(Math.floor(mi / 60)).padStart(2, '0') + ':' + String(mi % 60).padStart(2, '0'); } return; }
+          var n = numCel(x); if (n != null) got[k] = n;
+        });
+        if (got.disponivel != null && got.backlog != null && got.lh == null) got.lh = got.disponivel - got.backlog;
+        break;
+      }
       var nk = Object.keys(got).length; if (nk >= 3 && (!best || nk > best.n)) best = { n: nk, aba: nm, v: got, onde: onde };
     });
     if (!best) return null;
