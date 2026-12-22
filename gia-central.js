@@ -524,33 +524,37 @@
     return `<div class="day-table-scroll" style="margin-top:12px;"><table><thead><tr><th>${esc(T('LH prevista'))}</th><th>${esc(T('Previstos'))}</th><th>${esc(T('Descarregado / total SPX'))}</th><th>${esc(T('Descarregado × previsto'))}</th><th>${esc(T('Sem confirmação'))}</th><th>${esc(T('Em outra LH'))}</th></tr></thead><tbody>${rows || `<tr><td colspan="6">${esc(T('Este romaneio não tem LH identificada. Nenhum recebido foi distribuído proporcionalmente.'))}</td></tr>`}</tbody></table></div>`;
   }
 
-  function waveCard(w, m) {
+  const somaCard = (cs, k, arq) => { const v = Object.values(cs).filter((c) => c[k] != null); return v.length ? (v.every((c) => c[arq]) ? '' : '≈ ') + num(v.reduce((t, c) => t + c[k], 0)) : '—'; };
+  function waveCard(w, m, c) {
     const badge = { live: ['badge-progress', T('AO VIVO')], done: ['badge-validated', T('CONCLUÍDA')], waiting: ['', T('SEM ROMANEIO')] }[w.state];
     if (w.state === 'waiting') {
       return `<article class="day-wave day-wave-placeholder state-waiting"><div class="day-wave-head"><h3>${w.id}</h3><span class="day-tag">${esc(badge[1])}</span></div><div class="day-wave-empty">${esc(T('Aguardando o romaneio desta onda.'))}<br>${esc(T('A previsão e as LHs aparecem quando o arquivo for carregado.'))}</div><button class="btn btn-secondary btn-sm" data-act="load" data-wave="${w.id}">${esc(T('Carregar __GIA3__', w.id))}</button></article>`;
     }
-    const rv = m.recv[w.id];
-    const recvPct = rv && w.expected ? Math.min(100, rv.value / w.expected * 100) : null;
+    const rv = c ? (c.recebido != null ? { value: c.recebido } : null) : m.recv[w.id];
+    const meta = c && c.roteirizado ? c.roteirizado : w.expected;
+    const recvPct = rv && meta ? Math.min(100, rv.value / meta * 100) : null;
+    const topo = c ? `<div><small>Backlog</small><strong class="day-yellow">${c.backlog == null ? '—' : (c.bkArq ? '' : '≈ ') + num(c.backlog)}</strong></div><div><small>Roteirizados</small><strong>${c.roteirizado == null ? '—' : (c.rotArq ? '' : '≈ ') + num(c.roteirizado)}</strong></div>` : `<div><small>${esc(T('Produção prevista'))}</small><strong>${num(w.expected)}</strong></div>`;
     const close = isAdmin() ? (w.finalized ? `<button class="btn btn-secondary btn-sm" data-act="reopen" data-wave="${w.id}">${esc(T('Reabrir recebimento'))}</button>` : `<button class="btn btn-success btn-sm" data-act="finish" data-wave="${w.id}">${esc(T('Finalizar recebimento'))}</button>`) : '';
     return `<article class="day-wave state-${w.state}"><div class="day-wave-head"><h3>${w.id}</h3><span class="badge ${badge[0]}">${esc(badge[1])}</span></div>
-      <div class="day-wave-stats"><div><small>${esc(T('Produção prevista'))}</small><strong>${num(w.expected)}</strong></div><div><small>${esc(T('Recebidos na onda'))}</small><strong class="${rv ? 'day-blue' : 'not-known'}">${rv ? (rv.est ? '≈ ' : '') + num(rv.value) : '—'}</strong></div>
+      <div class="day-wave-stats">${topo}<div><small>${esc(T('Recebidos na onda'))}</small><strong class="${rv ? 'day-blue' : 'not-known'}">${rv ? (rv.est ? '≈ ' : '') + num(rv.value) : '—'}</strong></div>
       <div><small>${esc(T('Pacotes em rotas validadas'))}</small><strong class="day-green">${releaseText(w)}</strong></div><div><small>${esc(T('Rotas finalizadas / totais'))}</small><strong>${num(w.routesValidated)} / ${num(w.routesExpected)}</strong></div></div>
       <div class="day-wave-rule"><div class="day-wave-mini"><span>${esc(T('Volumosos identificados'))}</span><b>${num(w.volumosos)}</b></div><div class="day-wave-mini"><span>${esc(T('LHs previstas'))}</span><b>${num(w.lhs.length)}</b></div>
-      <div class="day-wave-progress"><i style="width:${recvPct === null ? 0 : recvPct}%"></i></div><div class="day-wave-mini"><span>${esc(T('Recebimento × previsto'))}</span><b>${pctText(recvPct)}</b></div></div>
+      <div class="day-wave-progress"><i style="width:${recvPct === null ? 0 : recvPct}%"></i></div><div class="day-wave-mini"><span>${esc(c ? 'Recebido × roteirizado' : T('Recebimento × previsto'))}</span><b>${pctText(recvPct)}</b></div></div>
       <div class="day-wave-footer"><button class="btn btn-secondary btn-sm" data-act="lhs" data-wave="${w.id}">${esc(T('Ver LHs e diferenças'))}</button>${close}</div>
+      ${c && ((c.roteirizado != null && !c.rotArq) || (c.backlog != null && !c.bkArq)) ? '<div class="day-footnote">≈ contado pelo romaneio: a dashboard do arquivo não trouxe este número.</div>' : ''}
       ${w.finalizedAt ? `<div class="day-footnote">${esc(T('Encerrado __GIA0__ · contagens preservadas', new Date(w.finalizedAt).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande' })))}</div>` : ''}${ui.open[w.id] ? lhTable(w) : ''}</article>`;
   }
 
-  function totalPanel(m, hasLive) {
+  function totalPanel(m, hasLive, cs) {
     const d = m.base.daily, loaded = m.waves.filter((w) => w.loaded);
     const pending = hasLive || m.waves.some((w) => !w.loaded);
     const sum = (f) => loaded.reduce((s, w) => s + f(w), 0);
     const unknown = loaded.reduce((s, w) => s + w.releaseUnknownRoutes, 0);
     const release = sum((w) => w.releaseKnown);
     const observed = m.hm ? m.hm.total : (d.receivedSource !== 'legacy' || d.receivedObserved > 0 ? d.receivedObserved : null);
-    return `<section class="day-panel ${hasLive ? '' : 'gia-total-order-first'}" style="margin-bottom:20px;"><div class="gia-live-title"><h2 style="color:var(--text-main);font-size:18px;">${esc(T('Resultado do dia — todas as ondas'))}</h2><span class="badge ${pending ? 'badge-progress' : 'badge-not-val'}">${esc(pending ? T('PARCIAL') : T('FINAL'))}</span></div>
+    return `<section class="day-panel ${hasLive || cs ? '' : 'gia-total-order-first'}" style="margin-bottom:20px;"><div class="gia-live-title"><h2 style="color:var(--text-main);font-size:18px;">${esc(T('Resultado do dia — todas as ondas'))}</h2><span class="badge ${pending ? 'badge-progress' : 'badge-not-val'}">${esc(pending ? T('PARCIAL') : T('FINAL'))}</span></div>
       <div class="gia-kpis">
-        ${kpi(T('Produção prevista'), num(d.expected), `${loaded.map((w) => w.id).join(' + ') || '—'}`)}
+        ${cs ? kpi('Backlog do dia', somaCard(cs, 'backlog', 'bkArq'), loaded.map((w) => w.id).join(' + '), 'day-yellow') + kpi('Roteirizados do dia', somaCard(cs, 'roteirizado', 'rotArq'), loaded.map((w) => w.id).join(' + ')) : kpi(T('Produção prevista'), num(d.expected), `${loaded.map((w) => w.id).join(' + ') || '—'}`)}
         ${kpi('Recebido — produção do dia (tarefas RT)', observed === null ? '—' : num(observed), m.hm ? T('__GIA0__ tarefas RT', num(m.hm.rtCount)) : (d.summaryTasks ? T('__GIA0__ tarefas RT', num(d.summaryTasks)) : ''), 'day-blue')}
         ${kpi(T('Pacotes em rotas validadas'), unknown ? (release ? `≥ ${num(release)}` : T('Não apurado')) : num(release), '', 'day-green')}
         ${kpi(T('Rotas finalizadas / previstas'), `${num(d.routesValidated)} <em>/</em> ${num(d.routesExpected)}`, '')}
@@ -564,10 +568,11 @@
     const loaded = m.waves.filter((w) => w.loaded);
     const doneAny = m.waves.some((w) => w.state === 'done');
     const nextWave = m.waves.find((w) => !w.loaded);
-    if (window.GIA_ONDAS && m.waves.some((w) => w.loaded)) {
-      const acts = m.waves.map((w) => !w.loaded ? `<button class="btn btn-secondary btn-sm" data-act="load" data-wave="${w.id}">Carregar ${w.id}</button>` : isAdmin() ? (w.finalized ? `<button class="btn btn-secondary btn-sm" data-act="reopen" data-wave="${w.id}">Reabrir recebimento ${w.id}</button>` : `<button class="btn btn-success btn-sm" data-act="finish" data-wave="${w.id}">Finalizar recebimento ${w.id}</button>`) : '').join('');
-      return `<div class="day-section-heading"><div><h2>Resultado do dia</h2><p>O andamento de cada onda (carreta → descarregado → recebido → expedido) está nos cartões das ondas acima.</p></div><button class="btn btn-secondary btn-sm" data-act="loadAny">${esc(T('Carregar romaneio'))}</button></div>
-      ${totalPanel(m, live.length > 0)}<div class="gia-actions" style="margin:-8px 0 18px;flex-wrap:wrap">${acts}</div>`;
+    if (window.GIA_ONDAS && window.GIA_ONDAS.cards) {
+      let cs = {}; try { cs = window.GIA_ONDAS.cards(m); } catch (e) { console.warn('[GIA] cards das ondas', e); }
+      return `<div class="day-section-heading"><div><h2>Ondas do dia</h2><p>Backlog e roteirizados vêm da dashboard de cada romaneio.</p></div><button class="btn btn-secondary btn-sm" data-act="loadAny">${esc(T('Carregar romaneio'))}</button></div>
+      <div class="day-wave-grid">${m.waves.map((w) => waveCard(w, m, cs[w.id])).join('')}</div>
+      ${totalPanel(m, live.length > 0, cs)}`;
     }
     let liveHtml;
     if (live.length) liveHtml = `<div class="gia-live-grid ${live.length > 1 ? 'multi' : ''}">${live.map((w) => liveBlock(w, m)).join('')}</div>`;
@@ -927,4 +932,4 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=31'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=35'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=1'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=31'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=36'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=1'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();

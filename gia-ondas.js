@@ -331,7 +331,7 @@
     d = d || {};
     var v = function (k) { var x = d[k]; if (x == null) return ''; if (k === 'producao' || k === 'expedicao') return String(x).split('-').reverse().join('/'); return String(x); };
     return '<details style="margin-top:6px"' + (d.disponivel == null ? ' open' : '') + '><summary style="cursor:pointer;font-size:12px">' + (d.disponivel == null ? 'Preencher os números da dashboard do romaneio ' + esc(id) : 'Corrigir os números') + '</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px;margin-top:6px">' +
-      DCAMPOS.map(function (c) { return '<label style="font-size:11px;color:var(--text-muted)">' + c[1] + '<input data-dash="' + esc(id) + '" data-k="' + c[0] + '" value="' + esc(v(c[0])) + '" style="width:100%;padding:4px;border-radius:6px;border:1px solid rgba(148,163,184,.4);background:transparent;color:inherit"></label>'; }).join('') +
+      DCAMPOS.filter(function (c) { return c[0] === 'backlog' || c[0] === 'roteirizado'; }).map(function (c) { return '<label style="font-size:11px;color:var(--text-muted)">' + c[1] + '<input data-dash="' + esc(id) + '" data-k="' + c[0] + '" value="' + esc(v(c[0])) + '" style="width:100%;padding:4px;border-radius:6px;border:1px solid rgba(148,163,184,.4);background:transparent;color:inherit"></label>'; }).join('') +
       '</div><button class="btn btn-primary btn-sm" style="margin-top:6px" onclick="GIA_ONDAS.salvarDashManual(\'' + esc(id) + '\')">Salvar números do romaneio ' + esc(id) + '</button></details>';
   }
   function salvarDashManual(id) {
@@ -344,6 +344,7 @@
       else { var n = Number(t.replace(/\./g, '').replace(',', '.')); if (isFinite(n)) { d[k] = n; ok++; } }
     });
     if (!ok) { alert('Preencha pelo menos um número.'); return; }
+    d = Object.assign({}, dashDe(M, id) || {}, d);                    // corrige só o que foi digitado; o resto do arquivo continua
     d.ok = d.disponivel != null && d.lh != null && d.backlog != null ? Math.abs(d.disponivel - d.lh - d.backlog) <= 2 : null;
     d.arquivo = 'digitado no G.ia'; d.aba = 'manual'; d.at = new Date().toISOString(); d.onda = id;
     S.dash = S.dash || {}; S.dash[M.day + '_' + id] = d;
@@ -351,37 +352,6 @@
     var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + M.day + '/' + id).set(d); } catch (_) {} }
     var root = $('gia-ondas-root'); if (root) root.__h = '';
     try { render(); } catch (_) {}
-  }
-  /* Falta número da dashboard? Calcula pelo próprio romaneio (marcado com ≈). Disponível = roteirizado + não roteirizados; LH = disponível − backlog. */
-  function dashCompleta(M, o, d) {
-    var x = Object.assign({}, d), c = {}, w = o.w || null;
-    var p = function (k, v) { if (x[k] == null && v != null && isFinite(v) && v >= 0) { x[k] = Math.round(v); c[k] = 1; } };
-    p('naoRot', d.intercept != null && d.baixoAdo != null ? d.intercept + d.baixoAdo : null);
-    p('roteirizado', o.romaneio || null); p('rotas', w && w.routesExpected || null);
-    p('disponivel', x.roteirizado != null && x.naoRot != null ? x.roteirizado + x.naoRot : null);
-    p('spr', x.rotas ? x.roteirizado / x.rotas : null);
-    p('backlog', o.backlogRom || null); p('lh', x.disponivel != null && x.backlog != null ? x.disponivel - x.backlog : null);
-    x.calc = c; return x;
-  }
-  function dashBloco(M) {
-    var ld = M.ondas.filter(function (o) { return o.loaded; }), out = '';
-    ld.forEach(function (o) {
-      var d = dashDe(M, o.id); if (!d) { out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Planejado (fixo) — romaneio ' + esc(o.id) + '</span>' + chip('sem números da dashboard', 'wait') + '</div><div style="font-size:12px;color:var(--text-muted)">Carregue o romaneio de novo (o G.ia lê a dashboard do arquivo) ou digite os números abaixo.</div>' + dashForm(M, o.id, null) + '</div>'; return; }
-      var cru = d; d = dashCompleta(M, o, d); var ap = function (k) { return d.calc[k] ? '≈ ' : ''; };
-      var dt = function (x) { return x ? esc(x.split('-').reverse().join('/')) : '—'; };
-      var box = function (v, t, cor, a) { return '<div style="flex:1;min-width:120px;border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:10px 8px;text-align:center"><div style="font-size:24px;font-weight:800;color:' + (cor || '#e2e8f0') + '">' + (v == null ? '—' : (a || '') + nf(v)) + '</div><div style="font-size:12px;color:var(--text-muted)">' + t + '</div></div>'; };
-      var dur = '';
-      if (d.horaIni && d.horaFim) { var a = d.horaIni.split(':'), b = d.horaFim.split(':'), m = (+b[0] * 60 + +b[1]) - (+a[0] * 60 + +a[1]); if (m < 0) m += 1440; dur = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
-      out += '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt"><span>Planejado (fixo) — romaneio ' + esc(o.id) + '</span>' + chip(d.ok === false ? 'LH + backlog não fecha com o disponível' : Object.keys(d.calc).length ? 'arquivo + calculado (≈)' : 'números do arquivo', d.ok === false ? 'warn' : 'sync') + '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">' + box(d.disponivel, 'Total disponível', 0, ap('disponivel')) + box(d.roteirizado, 'Total roteirizado', 0, ap('roteirizado')) + box(d.lh, 'Total LH', 0, ap('lh')) + box(d.backlog, 'Total backlog', 0, ap('backlog')) + box(d.spr, 'SPR geral', '#38bdf8', ap('spr')) + box(d.rotas, 'Total rotas', '#f87171', ap('rotas')) + '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px">' +
-        '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Produção</b> ' + dt(d.producao) + '<br><b>Expedição</b> ' + dt(d.expedicao) + '</div>' +
-        '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Tempo de roteirização</b><br>' + esc(d.horaIni || '—') + ' → ' + esc(d.horaFim || '—') + (dur ? ' (' + dur + ')' : '') + '</div>' +
-        '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Pedidos não roteirizados</b> ' + (d.naoRot == null ? '—' : ap('naoRot') + nf(d.naoRot)) + '<br>Intercept/Erro ordem ' + (d.intercept == null ? '—' : nf(d.intercept)) + ' · Baixo ADO ' + (d.baixoAdo == null ? '—' : nf(d.baixoAdo)) + '</div>' +
-        '<div style="flex:1;min-width:150px;border:1px solid rgba(148,163,184,.25);border-radius:8px;padding:6px 8px"><b>Cenário atual do pool</b><br>' + (d.pool == null ? '—' : nf(d.pool)) + '</div></div>' +
-        '<div style="font-size:11px;color:var(--text-muted);margin-top:6px">Lido do arquivo ' + esc(d.arquivo || '') + ' (aba ' + esc(d.aba || '') + ')' + '. No G.ia o romaneio da onda tem ' + nf(o.romaneio) + ' BRs (BRs repetidos em mais de um romaneio contam uma vez).' + (Object.keys(d.calc).length ? ' <b>≈ = calculado pelo romaneio</b>, porque o número não veio do arquivo.' : '') + '</div>' + (canManual() ? dashForm(M, o.id, cru) : '') + '</div>';
-    });
-    return out;
   }
   /* ---------- planejado (fixo, do romaneio/dashboard) × realizado (ao vivo) ---------- */
 
@@ -582,16 +552,19 @@
     var bk = bipStats(), jan = janelas(M, cm, bk); try { bindDash(M.day); } catch (_) {}
     var ord = { 'Em produção': 0, 'Aguardando': 1, 'Concluída': 2, 'Sem romaneio': 3 };
     var ondas = M.ondas.slice().sort(function (a, b) { return (ord[a.status] || 0) - (ord[b.status] || 0); });
+    /* os números da onda (backlog + roteirizados) ficam nos cards AM1/AM2/PM da Visão Geral; aqui só o detalhe, fechado */
+    var numeros = canManual() ? M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return dashForm(M, o.id, dashDe(M, o.id) || { disponivel: 0 }).replace('Corrigir os números', 'Corrigir backlog e roteirizados · ' + esc(o.id)); }).join('') : '';
     var h =
+      '<details class="gia-ondas-det"' + (S.ui.open._det ? ' open' : '') + ' ontoggle="GIA_ONDAS.tog(\'_det\',this.open)"><summary style="cursor:pointer;font-size:14px;font-weight:700;padding:10px 0">Detalhes das carretas, XPT e backlog</summary>' +
       '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><div style="font-size:16px"><span class="fm-chip ' + (prod.length ? 'sync' : 'wait') + '"' + (prod.length ? ' style="animation:giaPulse 1.4s ease-in-out infinite"' : '') + '>●</span> ' + faixa + '</div><div>' + frescor() + '</div></div>' +
       '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
-      dashBloco(M) + '<div style="font-size:15px;font-weight:700;margin:6px 0">Produção ao vivo</div><div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
+      '<div style="font-size:15px;font-weight:700;margin:6px 0">Produção ao vivo</div><div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
       comparaBloco(M, cm, jan) +
       xptBloco(M) +
       backlogCard(M, bk) +
       conciliacao(M, cm, jan) +
-      semRomaneio(M) + diag(M) + '</div>';
+      semRomaneio(M) + numeros + diag(M) + '</div></details>';
     var foco = doc.activeElement; if (foco && foco.getAttribute && foco.getAttribute('data-dash')) return;
     if (root.__h !== h) { root.innerHTML = h; root.__h = h; }
     persistir(M);
@@ -736,15 +709,30 @@
     var view = $('view-dashboard'); if (!view) return;
     if (!canSee()) { var r0 = $('gia-ondas-root'); if (r0) r0.style.display = 'none'; return; }
     var root = $('gia-ondas-root');
-    if (!root) { root = doc.createElement('div'); root.id = 'gia-ondas-root'; root.setAttribute('data-gia-no-translate', ''); root.style.marginBottom = '12px'; var ov = $('gia-ov-root'), head = view.querySelector('.day-heading'); if (ov) ov.parentNode.insertBefore(root, ov); else if (head) head.after(root); else view.prepend(root); }
+    if (!root) { root = doc.createElement('div'); root.id = 'gia-ondas-root'; root.setAttribute('data-gia-no-translate', ''); root.style.marginBottom = '12px'; var ov = $('gia-ov-root'), head = view.querySelector('.day-heading'); if (ov) ov.after(root); else if (head) head.after(root); else view.prepend(root); }
     root.style.display = '';
     try { if (D()) bind(D().opDayNow()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); bindBk(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
+  }
+  /* números dos cards AM1/AM2/PM: backlog e roteirizados da dashboard do romaneio + recebido pela hora do bipe */
+  function cards(cm) {
+    var M = S.last || model(), out = {}; if (!M) return out;
+    try { bindDash(M.day); } catch (_) {}
+    var bk = bipStats(), jan = janelas(M, cm, bk);
+    M.ondas.forEach(function (o) {
+      if (!o.loaded) return;
+      var d = dashDe(M, o.id) || {}, rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan[o.id];
+      var rt = rv && rv.source !== 'rt' ? rv.value : jw && jw.rt != null ? jw.rt : (rv ? rv.value : null), b = jw && jw.bk != null ? jw.bk : null;
+      out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null,
+        backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
+        recebido: rt != null || b ? (rt || 0) + (b || 0) : null };
+    });
+    return out;
   }
   function recvOnda(id) { var M = S.last; if (!M) return null; for (var i = 0; i < M.ondas.length; i++) { var o = M.ondas[i]; if (o.id === id) return o.rec == null ? null : { value: o.rec, est: o.est, parcial: o.parcial, lhs: o.lhs }; } return null; }
   setInterval(function () { try { if (D() && C() && typeof C().overviewModel === 'function') { bindTotais(); S.last = model(); } } catch (_) {} }, 5000);
   setInterval(function () { try { inject(); var v = $('view-dashboard'); if (v && v.classList.contains('active') && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { salvarDashManual: salvarDashManual, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { cards: cards, salvarDashManual: salvarDashManual, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
