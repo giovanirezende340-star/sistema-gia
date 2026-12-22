@@ -173,6 +173,7 @@
     #gia-fm-tv .tv-goal{position:absolute;left:0;right:0;border-top:2px dashed #fde047;z-index:2;pointer-events:none}#gia-fm-tv .tv-goal em{position:absolute;right:0;top:-2.2vh;font-style:normal;font-size:1.4vh;color:#fde047;font-weight:800}
     #gia-fm-tv .tv-end{display:block}
     #gia-fm-tv .tv-alerts:empty{display:none}
+    @media (max-width:760px){#gia-fm-tv .tv-body:not(.tv-end){display:block!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch}#gia-fm-tv .tv-col{height:auto!important;max-height:none!important;min-height:0!important;margin-bottom:12px;overflow:visible!important;backdrop-filter:none}#gia-fm-tv .tv-head,#gia-fm-tv .tv-list{flex:none!important;height:auto!important;max-height:none!important;overflow:visible!important}}
     #gia-fm-tv .tv-thanks{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh;padding:0 6vw;animation:tvin 1s ease}
     #gia-fm-tv .tv-emoji{font-size:9vh}#gia-fm-tv .tv-thanks h1{margin:0;font-size:9vh;background:linear-gradient(90deg,#38bdf8,#a78bfa,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent}
     #gia-fm-tv .tv-thanks p{margin:0;font-size:3.6vh;max-width:70vw;line-height:1.35;color:#dbeafe}#gia-fm-tv .tv-thanks h3{margin:0;font-size:4vh}
@@ -1225,9 +1226,9 @@
       const h = r.h || {}, avgH = Object.entries(h).filter(([k, v]) => Number(k) < nowHour && Number(v) > 0).map(([, v]) => Number(v));
       const avg = avgH.length ? avgH.reduce((a, b) => a + b, 0) / avgH.length : 0, c = Number(h[nowHour] || h[String(nowHour)]) || 0;
       const rp = minInHour >= 5 ? c / (minInHour / 60) : c;
-      const idle = r.lastAt ? now - r.lastAt : 0;
+      const idle = r.lastAt ? now - Math.max(r.lastAt, (TV.lastOp || {})[r.o] || 0) : 0;   // bipou em outra etapa agora = trabalhando
       let st = 'ok', tag = '';
-      if (live && r.lastAt && idle >= idleMs && idle < 90 * 60000) { st = 'bad'; tag = `sem bipar há ${Math.round(idle / 60000)} min`; alerts.push(`${tvShort(r.n)} (${title}) sem bipar há ${Math.round(idle / 60000)} min`); }
+      const outra = live && idle < idleMs && now - (r.lastAt || 0) >= idleMs; if (outra) tag = 'em outra etapa'; else if (live && r.lastAt && idle >= idleMs && idle < 90 * 60000) { st = 'bad'; tag = `sem bipar há ${Math.round(idle / 60000)} min`; alerts.push(`${tvShort(r.n)} (${title}) sem bipar há ${Math.round(idle / 60000)} min`); }
       else if (live && avg > 0 && minInHour >= TV.cfg.minElapsedMin && rp < avg * (1 - TV.cfg.drop)) { st = 'warn'; tag = `ritmo ↓ ${Math.round((1 - rp / avg) * 100)}%`; }
       return { n: tvShort(r.n), total: Number(r.total) || 0, cur: c, st, tag };
     });
@@ -1267,6 +1268,7 @@
     const lk = (n) => live && !errs.includes(n);
     /* Painel continua normal, com os auxiliares; só ganha a hora da leitura. */
     const marca = (p, g) => { p.alerts = []; p.html = p.html.replace('</header>', '<span class="tv-flag" style="background:#475569;color:#fff">' + (g.src === 'desc' ? 'PELA DESCARGA' : 'LEITURA DAS ' + hm(g.t)) + '</span></header>'); return p; };
+    TV.lastOp = {}; [rec.operators, so.operators, so.operators2, pk.operators].forEach((l) => Object.values(l || {}).forEach((x) => { if (x && x.o) TV.lastOp[x.o] = Math.max(TV.lastOp[x.o] || 0, Number(x.lastAt) || 0); }));
     const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, lk('recebimento') && !(d._fb && d._fb.rc), mt.rec),
       tvProc('Separação', '#a78bfa', soPk(so), so.teamByHour, so.operators, nowHour, minInHour, lk('separação'), mt.sep),
       tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, lk('TOs') && !(d._fb && d._fb.pack), mt.car)];
@@ -1376,6 +1378,7 @@
       const box = $('fm-ops'); if (!box || !box.offsetParent) return;
       const nowHour = fmHourNow(), minIn = new Date().getMinutes() + new Date().getSeconds() / 60, mt = o.meta || {};
       const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
+      TV.lastOp = {}; [rec.operators, so.operators, pk.operators].forEach((l) => Object.values(l || {}).forEach((x) => { if (x && x.o) TV.lastOp[x.o] = Math.max(TV.lastOp[x.o] || 0, Number(x.lastAt) || 0); }));
       const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, true, mt.rec), tvProc('Separação', '', soPk(so), so.teamByHour, so.operators, nowHour, minIn, true, mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, true, mt.car)];
       const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
       P.forEach((p) => {
