@@ -180,9 +180,19 @@
   function expedido(w) { if (!w || !w.routesExpected) return '—'; return w.releaseUnknownRoutes ? (w.releaseKnown ? '≥ ' + nf(w.releaseKnown) : '—') : nf(w.releaseKnown); }
   function etapa(t, v, sub, cor) { return '<div class="fm-kpi" style="border-top:3px solid ' + cor + '"><small>' + t + '</small><b>' + v + '</b><span>' + sub + '</span></div>'; }
   /* ---------- recebido por onda pela HORA do bipe (tarefas RT e backlog) ---------- */
+  /* Início da BIPAGEM da onda (separa o recebido entre as ondas). Não é o lacre: a carreta do PM é aberta de madrugada, mas até as 6h o hub ainda bipa AM1/AM2.
+   * 1) onda iniciada na mão; 2) PM: 1ª hora com tarefa RT ligada ao PM pelos BRs/LH; 3) PM: o lacre, nunca antes das 6h; 4) AM: o lacre. */
+  var PM_MIN_H = 6;
+  function bipIni(M, cm, o) {
+    if (!o.inicio || !o.inicio.hora) return Infinity;
+    if (o.inicio.regra === 'manual' || o.id !== 'PM') return o.inicio.hora;
+    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, piso = d0 + PM_MIN_H * 3600, at = cm && cm.attr;
+    if (at && (at.mode === 'lh' || at.mode === 'brrt') && at.by && at.by.PM && at.by.PM.total > 0) for (var h = PM_MIN_H; h < 24; h++) if (at.by.PM.h[h] > 0) return d0 + h * 3600;
+    return Math.max(piso, o.inicio.hora);
+  }
   function janelas(M, cm, bk) {
     var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, out = {};
-    var ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { o: o, ini: o.inicio && o.inicio.hora ? o.inicio.hora : Infinity }; }).sort(function (a, b) { return a.ini - b.ini; });
+    var ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { o: o, ini: bipIni(M, cm, o) }; }).sort(function (a, b) { return a.ini - b.ini; });
     if (!ld.length) return out;
     if (ld[0].o.id === 'AM1') ld[0].ini = -Infinity;                 // o AM1 fica com tudo desde 00h; PM/AM2 sozinhos só contam depois que a onda começa
     var hm = cm && cm.hm, team = hm && hm.team ? hm.team : null, horas = bk && bk.horas ? bk.horas : {};
@@ -430,8 +440,8 @@
     return { est: Math.round(base * r), r: r, n: usa.a.length, como: usa.como };
   }
   function janOndas(M) {
-    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { id: o.id, ini: o.inicio && o.inicio.hora ? o.inicio.hora : Infinity }; }).sort(function (a, b) { return a.ini - b.ini; });
-    if (ld.length) ld[0].ini = d0; var w = {}; ld.forEach(function (x, i) { w[x.id] = [x.ini, i + 1 < ld.length ? ld[i + 1].ini : d0 + 30 * 3600]; }); return w;
+    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { id: o.id, ini: bipIni(M, M.om, o) }; }).sort(function (a, b) { return a.ini - b.ini; });
+    if (ld.length && ld[0].id !== 'PM') ld[0].ini = d0; var w = {}; ld.forEach(function (x, i) { w[x.id] = [x.ini, i + 1 < ld.length ? ld[i + 1].ini : d0 + 30 * 3600]; }); return w;
   }
 
   /* XPT no piso: (1) já em TO mas TO ainda não expedida (por cidade e quem bipou) · (2) sem TO, na pool do SPX (por cidade, leitura da extensão a cada 15 min) */
@@ -736,7 +746,7 @@
       var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null;
       out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null,
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
-        fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
+        bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
         recebido: rt != null || b ? (rt || 0) + (b || 0) : null };
     });
