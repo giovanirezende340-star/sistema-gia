@@ -242,12 +242,36 @@
     var v = best.v; v.aba = best.aba; v.ok = v.disponivel != null && v.lh != null && v.backlog != null ? Math.abs(v.disponivel - v.lh - v.backlog) <= 2 : null;
     return v;
   }
+  /* O romaneio tem ~340 MB de abas quando descompactado. Aqui o .xlsx é remontado só com as partes pequenas (Dashboard, textos, desenhos),
+   * copiando os pedaços ainda compactados: as abas gigantes nem são abertas. Se algo sair do padrão, devolve o arquivo original. */
+  function enxugarXlsx(buf) {
+    try {
+      var u = new Uint8Array(buf), v = new DataView(buf), e = u.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+      if (e < 0) return buf; var n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true), dec = new TextDecoder(), partes = [], cds = [], pos = 0, k = 0;
+      if (n === 0xffff || p === 0xffffffff) return buf;
+      for (var i = 0; i < n; i++) {
+        if (v.getUint32(p, true) !== 0x02014b50) return buf;
+        var cs = v.getUint32(p + 20, true), us = v.getUint32(p + 24, true), nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), lo = v.getUint32(p + 42, true), nome = dec.decode(u.subarray(p + 46, p + 46 + nl)), fim = p + 46 + nl + xl + cl;
+        var fora = /pivot|xl\/media\//i.test(nome) || (/xl\/worksheets\/[^/]+\.xml$/i.test(nome) && us > 3000000);
+        if (!fora) {
+          var ini = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true), h = new Uint8Array(30 + nl), hv = new DataView(h.buffer);
+          hv.setUint32(0, 0x04034b50, true); hv.setUint16(4, 20, true); hv.setUint16(6, v.getUint16(p + 8, true) & ~8, true); hv.setUint16(8, v.getUint16(p + 10, true), true); hv.setUint32(14, v.getUint32(p + 16, true), true); hv.setUint32(18, cs, true); hv.setUint32(22, us, true); hv.setUint16(26, nl, true); h.set(u.subarray(p + 46, p + 46 + nl), 30);
+          var cd = new Uint8Array(46 + nl), cv = new DataView(cd.buffer); cd.set(u.subarray(p, p + 46)); cd.set(u.subarray(p + 46, p + 46 + nl), 46); cv.setUint16(8, v.getUint16(p + 8, true) & ~8, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true); cv.setUint32(42, pos, true);
+          partes.push(h, u.subarray(ini, ini + cs)); cds.push(cd); pos += h.length + cs; k++;
+        }
+        p = fim;
+      }
+      var tc = cds.reduce(function (t, c) { return t + c.length; }, 0), out = new Uint8Array(pos + tc + 22), o = 0; partes.concat(cds).forEach(function (b) { out.set(b, o); o += b.length; });
+      var f = new DataView(out.buffer, o); f.setUint32(0, 0x06054b50, true); f.setUint16(8, k, true); f.setUint16(10, k, true); f.setUint32(12, tc, true); f.setUint32(16, pos, true);
+      return out.buffer;
+    } catch (_) { return buf; }
+  }
   /* A leitura da dashboard roda FORA da tela (worker) e só nas primeiras linhas de cada aba: no celular, abrir a planilha inteira na tela congelava a página. */
   function lerDashArquivo(file) {
     return new Promise(function (res, rej) {
       var regs = '{' + Object.keys(DASH).map(function (k) { return k + ':' + DASH[k].toString(); }).join(',') + '}';
-      var src = "var global=self;importScripts('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');var DASH=" + regs + ';var normL=' + normL.toString() + ';' + numCel.toString() + ';' + txtCel.toString() + ';' + lerDash.toString() + ';' + lerFormas.toString() +
-        ";onmessage=function(e){try{var wb=XLSX.read(new Uint8Array(e.data),{type:'array',cellDates:false,sheetRows:151,cellFormula:false,cellHTML:false,bookFiles:true}),d=lerDash(wb),R=Object.assign({},DASH);['producao','expedicao','horaIni','horaFim'].forEach(function(k){delete R[k]});var f=lerFormas(wb,R),n=0;Object.keys(f).forEach(function(k){n++;if(!d&&n>=2)d={aba:'caixas de texto'}});if(d){Object.keys(f).forEach(function(k){if(d[k]==null)d[k]=f[k]});d.ok=d.disponivel!=null&&d.lh!=null&&d.backlog!=null?Math.abs(d.disponivel-d.lh-d.backlog)<=2:null}postMessage({ok:1,d:d})}catch(x){postMessage({ok:0,e:String(x&&x.message||x)})}};";
+      var src = "var global=self;importScripts('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');var DASH=" + regs + ';var normL=' + normL.toString() + ';' + numCel.toString() + ';' + txtCel.toString() + ';' + lerDash.toString() + ';' + lerFormas.toString() + ';' + enxugarXlsx.toString() +
+        ";onmessage=function(e){try{var wb=XLSX.read(new Uint8Array(enxugarXlsx(e.data)),{type:'array',cellDates:false,sheetRows:151,cellFormula:false,cellHTML:false,bookFiles:true}),d=lerDash(wb),R=Object.assign({},DASH);['producao','expedicao','horaIni','horaFim'].forEach(function(k){delete R[k]});var f=lerFormas(wb,R),n=0;Object.keys(f).forEach(function(k){n++;if(!d&&n>=2)d={aba:'caixas de texto'}});if(d){Object.keys(f).forEach(function(k){if(d[k]==null)d[k]=f[k]});d.ok=d.disponivel!=null&&d.lh!=null&&d.backlog!=null?Math.abs(d.disponivel-d.lh-d.backlog)<=2:null}postMessage({ok:1,d:d})}catch(x){postMessage({ok:0,e:String(x&&x.message||x)})}};";
       var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), w = new Worker(url), fim = function (f, v) { clearTimeout(tm); try { w.terminate(); } catch (_) {} URL.revokeObjectURL(url); f(v); };
       var tm = setTimeout(function () { fim(rej, new Error('tempo esgotado')); }, 120000);
       w.onmessage = function (e) { if (e.data && e.data.ok) fim(res, e.data.d); else fim(rej, new Error(e.data && e.data.e || 'falha')); };
@@ -469,33 +493,6 @@
       (erros.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px">Como a previsão foi nos últimos dias</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>Dia</th><th>Onda</th><th>Previsto</th><th>Real</th><th>Erro</th></tr></thead><tbody>' + erros.slice(0, 21).map(function (x) { return '<tr><td>' + esc(x.day.slice(8, 10) + '/' + x.day.slice(5, 7)) + ' ' + WD[wdOf(x.day)] + '</td><td>' + esc(x.id) + '</td><td>' + nf(x.est) + '</td><td>' + nf(x.real) + '</td><td style="color:' + (x.e <= 15 ? '#22c55e' : x.e <= 30 ? '#f59e0b' : '#fb7185') + '">' + nf(x.e) + '%</td></tr>'; }).join('') + '</tbody></table></div></details>' : '') +
       xptPiso(M) + '</div>';
   }
-  function comparaBloco(M, cm, jan) {
-    var ld = M.ondas.filter(function (o) { return o.loaded; }); if (!ld.length) return '';
-    var linha = function (nome, plan, real, obs) {
-      var dif = plan != null && real != null ? real - plan : null, cor = dif == null ? 'var(--text-muted)' : dif >= 0 ? '#22c55e' : '#f59e0b';
-      var txt = dif == null ? '—' : dif === 0 ? 'igual ao planejado' : dif > 0 ? '+' + nf(dif) + ' acima do planejado' : nf(-dif) + ' ficou para trás';
-      return '<tr><td>' + nome + '</td><td><b>' + (plan == null ? '—' : nf(plan)) + '</b></td><td><b>' + (real == null ? '—' : nf(real)) + '</b>' + (plan && real != null ? ' <small>(' + pctT(real / plan * 100) + ')</small>' : '') + '</td><td style="color:' + cor + ';font-weight:600">' + txt + '</td><td><small style="color:var(--text-muted)">' + (obs || '') + '</small></td></tr>';
-    };
-    var out = '';
-    ld.forEach(function (o) {
-      var d = dashDe(M, o.id), jw = jan && jan[o.id], w = cwave(cm, o.id), rv = cm && cm.recv ? cm.recv[o.id] : null;
-      var rt = rtOnda(rv, jw), bk = jw && jw.bk != null ? jw.bk : null;
-      var pBk = d && d.backlog != null ? d.backlog : (o.backlogRom || 0), pLh = d && d.lh != null ? d.lh : Math.max(0, o.romaneio - (o.backlogRom || 0));
-      var pTot = d && d.roteirizado != null ? d.roteirizado : o.romaneio, rec = rt != null || bk != null ? (rt || 0) + (bk || 0) : null;
-      var exp = w && w.routesExpected && !w.releaseUnknownRoutes ? w.releaseKnown : null;
-      out += '<div style="margin-top:8px"><b>Onda ' + esc(o.id) + '</b> <small style="color:var(--text-muted)">' + esc(o.status) + ' · planejado ' + (d ? 'da dashboard do arquivo' : 'das linhas do romaneio (carregue de novo para usar a dashboard)') + '</small>' +
-        '<div style="overflow:auto"><table class="data-table"><thead><tr><th></th><th>Planejado (fixo)</th><th>Realizado (ao vivo)</th><th>Diferença</th><th></th></tr></thead><tbody>' +
-        linha('LH (carretas)', pLh, o.pedSPX, 'total que chegou nas carretas no SPX; acima do planejado = XPT' + (excRotulo(o, d) === 'XPT' ? '' : ' + OFF')) +
-        linha('LH recebido (tarefas RT)', pLh, rt, 'bipado pelos auxiliares no período da onda') +
-        linha('Backlog recebido', pBk, bk, 'bipe vermelho conferido no SPX') +
-        linha('Total recebido', pTot, rec, 'tarefas RT + backlog × roteirizado') +
-        linha('Rotas', d && d.rotas != null ? d.rotas : (w ? w.routesExpected : null), w ? w.routesValidated : null, 'rotas validadas') +
-        linha('Expedido', pTot, exp, 'pacotes em rotas validadas') +
-        '</tbody></table></div></div>';
-    });
-    return '<div class="fm-glass" style="margin:12px 0"><div class="fm-gt"><span>Planejado × realizado</span>' + chip('planejado fixo · realizado ao vivo', 'sync') + '</div>' + out +
-      '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Verde = chegou ou recebeu mais que o planejado. Laranja = ficou para trás. O planejado não muda durante o dia; o realizado atualiza com o SPX.</div></div>';
-  }
   function cartao(o, M, cm, bk, jan) {
     var cor = COR[o.id] || '#38bdf8';
     if (!o.loaded) return '<div class="fm-glass"><div class="fm-gt"><span>Onda ' + esc(o.id) + '</span>' + chip('Sem romaneio', 'wait') + '</div><div style="color:var(--text-muted);font-size:13px;padding:10px 0">Aguardando o romaneio desta onda. As carretas e a previsão aparecem quando o arquivo for carregado.</div></div>';
@@ -575,7 +572,6 @@
       '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
       '<div style="font-size:15px;font-weight:700;margin:6px 0">Produção ao vivo</div><div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
-      comparaBloco(M, cm, jan) +
       xptBloco(M) +
       backlogCard(M, bk) +
       conciliacao(M, cm, jan) +
@@ -738,6 +734,8 @@
       var d = dashDe(M, o.id) || {}, rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan[o.id];
       var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null;
       out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null,
+        disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
+        fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
         recebido: rt != null || b ? (rt || 0) + (b || 0) : null };
     });

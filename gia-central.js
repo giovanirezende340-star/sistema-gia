@@ -155,6 +155,14 @@
     .gia-wave-rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;}
     .gia-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
     .gia-total-order-first{order:-1;}
+    .gia-pl-box{margin-bottom:20px;}
+    .gia-pl{display:grid;grid-template-columns:52px repeat(4,minmax(0,1fr));gap:6px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--border);}
+    .gia-pl-id{font-weight:800;font-size:17px;color:var(--primary);}
+    .gia-pl-cx{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--text-muted);min-width:0;}
+    .gia-pl-cx strong{font-size:20px;color:var(--text-main);font-variant-numeric:tabular-nums;}
+    .gia-pl-vazio{grid-column:2/-1;font-size:12.5px;color:var(--text-muted);}
+    .gia-pl-av{grid-column:2/-1;font-size:12.5px;line-height:1.5;color:var(--text-main);}
+    @media(max-width:700px){.gia-pl{grid-template-columns:repeat(2,minmax(0,1fr));}.gia-pl-id,.gia-pl-vazio,.gia-pl-av{grid-column:1/-1;}}
     #gia-ov-root{display:flex;flex-direction:column;}
   `;
   document.head.appendChild(style);
@@ -202,6 +210,7 @@
       parcelCategory: d[r[8]], plannedVolumoso: r[9] === 1, tipo: d[r[10]] || 'NORMAL', locationGroup: d[r[11]], locationLabel: d[r[12]], lat: r[13], lng: r[14],
       zipcode: d[r[15]], address: r[16], city: d[r[17]], neighborhood: d[r[18]], seq: r[19], stop: r[20], turno: shift }));
   }
+  const resumoStats = (st) => { const j = JSON.stringify(st || {}); return j.length <= 3000 ? j : JSON.stringify({ fileName: st.fileName || '', importedAt: st.importedAt || '' }); };
   async function publishRomaneio(shift) {
     if (!isAdmin() || !hasSession()) return;
     const turn = db.turnos?.[shift];
@@ -211,18 +220,19 @@
     const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     try {
       setNote(T('A enviar o romaneio __GIA0__ para todos…', shift));
+      autoPublished[shift + day] = true;          // apagar o meta antigo avisa 'sem romaneio' e disparava um segundo envio junto
       await ref(base).remove();
       const size = 1500, chunks = Math.ceil(turn.pacotes.length / size);
       for (let i = 0; i < chunks; i += 1) {
         await ref(`${base}/chunks/${i}`).set(encodeChunk(turn.pacotes.slice(i * size, (i + 1) * size)));
         setNote(T('A enviar o romaneio __GIA0__… __GIA1__/__GIA2__', shift, i + 1, chunks));
       }
+      turn.syncVersion = version;                 // antes do meta: o aviso da nuvem chega na hora e não pode baixar de volta o próprio romaneio
       await ref(`${base}/meta`).set({ version, day, shift, uploadedAt: new Date().toISOString(), uploadedBy: currentUser?.id || '', packages: turn.pacotes.length,
-        routes: turn.rotas.length, chunks, routesJson: JSON.stringify(turn.rotas), importStats: JSON.stringify(turn.importStats || {}).slice(0, 3000) });
-      turn.syncVersion = version;
+        routes: turn.rotas.length, chunks, routesJson: JSON.stringify(turn.rotas), importStats: resumoStats(turn.importStats) });
       saveDB(false);
       setNote(T('Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos os admins.', shift, num(turn.pacotes.length)));
-    } catch (error) { setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
+    } catch (error) { if (turn.syncVersion === version) turn.syncVersion = ''; setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
   }
   async function applyRomaneio(shift, meta) {
     if (!isAdmin() || applying[shift]) return;
@@ -525,6 +535,24 @@
   }
 
   const somaCard = (cs, k, arq) => { const v = Object.values(cs).filter((c) => c[k] != null); return v.length ? (v.every((c) => c[arq]) ? '' : '≈ ') + num(v.reduce((t, c) => t + c[k], 0)) : '—'; };
+  /* Planejado (fixo, da dashboard do romaneio) × recebido: uma linha por onda, só 4 números */
+  function planejadoLinhas(m, cs) {
+    const cx = (nome, plan, exato, rec, fim) => {
+      const dif = plan != null && rec != null ? rec - plan : null;
+      const cor = dif == null ? 'var(--text-muted)' : dif >= 0 ? 'var(--green-ok)' : 'var(--yellow-vol)';
+      const txt = plan == null ? 'não veio no arquivo' : dif == null ? 'ainda sem recebimento' : dif === 0 ? 'igual ao planejado' : dif > 0 ? `${num(dif)} a mais` : fim ? `${num(-dif)} a menos` : `faltam ${num(-dif)}`;
+      return `<div class="gia-pl-cx"><small>${nome}</small><strong>${plan == null ? '—' : (exato ? '' : '≈ ') + num(plan)}</strong><span>recebido ${rec == null ? '—' : num(rec)}</span><b style="color:${cor}">${txt}</b></div>`;
+    };
+    const linhas = m.waves.map((w) => {
+      const c = cs[w.id];
+      if (!c) return `<div class="gia-pl"><div class="gia-pl-id">${w.id}</div><div class="gia-pl-vazio">Sem romaneio: preenche sozinho quando o arquivo for carregado.</div></div>`;
+      const tot = c.recebido, av = [];
+      if (c.rt != null && c.lh != null && c.rt !== c.lh) av.push(c.rt > c.lh ? `LH recebeu <b>${num(c.rt - c.lh)} a mais</b>: pacote fora do romaneio (XPT, outra onda, sem rota)` : c.fim ? `LH recebeu <b>${num(c.lh - c.rt)} a menos</b>: conferir carretas` : `LH: faltam <b>${num(c.lh - c.rt)}</b>`);
+      if (c.bk != null && c.backlog != null && c.bk !== c.backlog) av.push((c.bk > c.backlog ? `backlog com <b>${num(c.bk - c.backlog)} a mais</b> que o informado` : c.fim ? `backlog com <b>${num(c.backlog - c.bk)} a menos</b>: procurar no piso` : `backlog: faltam <b>${num(c.backlog - c.bk)}</b>`) + (c.conf != null && c.conf < 99 && c.bk < c.backlog ? ` (a extensão conferiu ${num(c.conf)}% dos BRs, o número ainda sobe)` : ''));
+      return `<div class="gia-pl"><div class="gia-pl-id">${w.id}</div>${cx('Total disponível', c.disponivel, true, tot, c.fim)}${cx('Total roteirizado', c.roteirizado, c.rotArq, tot, c.fim)}${cx('Total LH', c.lh, c.lhArq, c.rt, c.fim)}${cx('Total backlog', c.backlog, c.bkArq, c.bk, c.fim)}${av.length ? `<div class="gia-pl-av">${av.join(' · ')}</div>` : ''}</div>`;
+    }).join('');
+    return `<section class="day-panel gia-pl-box"><div class="gia-live-title" style="margin-bottom:6px"><h2 style="color:var(--text-main);font-size:18px;">Planejado × recebido</h2></div>${linhas}</section>`;
+  }
   function waveCard(w, m, c) {
     const badge = { live: ['badge-progress', T('AO VIVO')], done: ['badge-validated', T('CONCLUÍDA')], waiting: ['', T('SEM ROMANEIO')] }[w.state];
     if (w.state === 'waiting') {
@@ -574,6 +602,7 @@
       let cs = {}; try { cs = window.GIA_ONDAS.cards(m); } catch (e) { console.warn('[GIA] cards das ondas', e); }
       return `<div class="day-section-heading"><div><h2>Ondas do dia</h2><p>Backlog e roteirizados vêm da dashboard de cada romaneio.</p></div><button class="btn btn-secondary btn-sm" data-act="loadAny">${esc(T('Carregar romaneio'))}</button></div>
       <div class="day-wave-grid">${m.waves.map((w) => waveCard(w, m, cs[w.id])).join('')}</div>
+      ${planejadoLinhas(m, cs)}
       ${totalPanel(m, live.length > 0, cs)}`;
     }
     let liveHtml;
@@ -934,4 +963,4 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=31'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=39'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=1'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=31'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=3'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=40'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=1'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=6'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();

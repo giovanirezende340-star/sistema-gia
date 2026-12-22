@@ -3369,8 +3369,9 @@ let giaDayListeners = [];
 let giaDayFirebaseDay = '';
 let giaDayCentralMessage = 'Central: a ligar';
 
+const giaDayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Campo_Grande', year: 'numeric', month: '2-digit', day: '2-digit' });
 function giaDayKey(value = Date.now()) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Campo_Grande', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(value));
+  const parts = giaDayFmt.formatToParts(new Date(value));
   const get = (name) => parts.find((p) => p.type === name)?.value;
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
@@ -3387,7 +3388,13 @@ function giaDayRing(id, labelId, actual, expected, color, description) {
 /* Onda escrita no nome do arquivo do romaneio (ex.: ..._PM-1_22-12-2026.xlsx = PM). Sem número no AM, vale AM1 ou AM2. */
 function giaOndaDoArquivo(nome) { const m = /[_\s-](AM|PM)(?:[-\s]?0?(\d))?(?=[_\s.-]|$)/i.exec(String(nome || '')); return !m ? '' : /pm/i.test(m[1]) ? 'PM' : m[2] === '1' ? 'AM1' : m[2] === '2' ? 'AM2' : 'AM'; }
 /* Mesmo arquivo carregado em duas ondas: conta só na onda do nome do arquivo. Nada é apagado; a outra onda aparece como "sem romaneio". */
+let giaRepCache = { k: [], v: null };
 function giaOndasRepetidas(turnos) {
+  const k = ['AM1', 'AM2', 'PM'].flatMap((i) => [turnos[i]?.pacotes, turnos[i]?.importStats?.fileName]);
+  if (giaRepCache.v && k.every((x, i) => x === giaRepCache.k[i])) return giaRepCache.v;
+  const v = giaCalcOndasRepetidas(turnos); giaRepCache = { k, v }; return v;
+}
+function giaCalcOndasRepetidas(turnos) {
   const out = {}, br = (p) => String(p?.spxTn || '').replace(/\s/g, '').toUpperCase();
   Object.keys(turnos).forEach((id) => {
     const a = turnos[id]?.pacotes || [], alvo = giaOndaDoArquivo(turnos[id]?.importStats?.fileName);
@@ -6180,6 +6187,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=55"></script>
+  <script src="gia-central.js?v=56"></script>
 </body>
 </html>
