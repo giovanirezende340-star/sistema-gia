@@ -1202,6 +1202,14 @@
     if (fb.rc || fb.pack) d._fb = fb;
     return d;
   }
+  /* Último sinal de cada auxiliar em qualquer etapa. RT aberta: o SPX não muda a hora da tarefa a cada bipe, então vale o momento em que o total dele cresceu. */
+  const fmSeen = {};
+  function fmLastOps(rec, so, pk) {
+    const out = {}, up = (o, t) => { if (o && t) out[o] = Math.max(out[o] || 0, Number(t) || 0); }, now = Date.now();
+    [rec.operators, so.operators, so.operators2, pk.operators].forEach((l) => Object.values(l || {}).forEach((x) => { if (x) up(x.o, x.lastAt); }));
+    Object.values(rec.operators || {}).forEach((x) => { if (!x || !(Number(x.live) > 0)) return; const p = fmSeen[x.o], v = Number(x.total) || 0; if (!p || v !== p.v) fmSeen[x.o] = { v, t: now }; up(x.o, fmSeen[x.o].t); });
+    return out;
+  }
   function tvProc(title, color, total, teamByHour, ops, nowHour, minInHour, live, goal) {
     const hrs = (teamByHour || []).map((v) => Number(v) || 0);
     const cur = hrs[nowHour] || 0;
@@ -1209,7 +1217,7 @@
     const base = prevH.length ? prevH.reduce((a, b) => a + b, 0) / prevH.length : 0;
     const proj = minInHour >= 5 ? cur / (minInHour / 60) : cur;
     const alerts = [];
-    let teamLast = 0; (ops || []).forEach((r) => { teamLast = Math.max(teamLast, Number(r.lastAt) || 0); });
+    let teamLast = 0; (ops || []).forEach((r) => { teamLast = Math.max(teamLast, Number(r.lastAt) || 0, Number(r.live) > 0 ? (TV.lastOp || {})[r.o] || 0 : 0); });
     const now = Date.now(), idleMs = TV.cfg.idleMin * 60000;
     let status = 'ok', delta = null;
     goal = Number(goal) || 0;
@@ -1268,7 +1276,7 @@
     const lk = (n) => live && !errs.includes(n);
     /* Painel continua normal, com os auxiliares; só ganha a hora da leitura. */
     const marca = (p, g) => { p.alerts = []; p.html = p.html.replace('</header>', '<span class="tv-flag" style="background:#475569;color:#fff">' + (g.src === 'desc' ? 'PELA DESCARGA' : 'LEITURA DAS ' + hm(g.t)) + '</span></header>'); return p; };
-    TV.lastOp = {}; [rec.operators, so.operators, so.operators2, pk.operators].forEach((l) => Object.values(l || {}).forEach((x) => { if (x && x.o) TV.lastOp[x.o] = Math.max(TV.lastOp[x.o] || 0, Number(x.lastAt) || 0); }));
+    TV.lastOp = fmLastOps(rec, so, pk);
     const P = [tvProc('Recebimento', '#38bdf8', rec.total, rec.teamByHour, rec.operators, nowHour, minInHour, lk('recebimento') && !(d._fb && d._fb.rc), mt.rec),
       tvProc('Separação', '#a78bfa', soPk(so), so.teamByHour, so.operators, nowHour, minInHour, lk('separação'), mt.sep),
       tvProc('Carregamento', '#34d399', pk.total, pk.teamByHour, pk.operators, nowHour, minInHour, lk('TOs') && !(d._fb && d._fb.pack), mt.car)];
@@ -1378,7 +1386,7 @@
       const box = $('fm-ops'); if (!box || !box.offsetParent) return;
       const nowHour = fmHourNow(), minIn = new Date().getMinutes() + new Date().getSeconds() / 60, mt = o.meta || {};
       const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
-      TV.lastOp = {}; [rec.operators, so.operators, pk.operators].forEach((l) => Object.values(l || {}).forEach((x) => { if (x && x.o) TV.lastOp[x.o] = Math.max(TV.lastOp[x.o] || 0, Number(x.lastAt) || 0); }));
+      TV.lastOp = fmLastOps(rec, so, pk);
       const okL = (k) => !Object.values(d.apiErrors || {}).some((x) => String(x).split(':')[0] === k);   // leitura falhou = não acusa ninguém
       const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, okL('recebimento') && !(d._fb && d._fb.rc), mt.rec), tvProc('Separação', '', soPk(so), so.teamByHour, so.operators, nowHour, minIn, okL('separação'), mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, okL('TOs') && !(d._fb && d._fb.pack), mt.car)];
       const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
