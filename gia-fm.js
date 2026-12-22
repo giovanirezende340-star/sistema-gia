@@ -1379,7 +1379,8 @@
       const nowHour = fmHourNow(), minIn = new Date().getMinutes() + new Date().getSeconds() / 60, mt = o.meta || {};
       const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
       TV.lastOp = {}; [rec.operators, so.operators, pk.operators].forEach((l) => Object.values(l || {}).forEach((x) => { if (x && x.o) TV.lastOp[x.o] = Math.max(TV.lastOp[x.o] || 0, Number(x.lastAt) || 0); }));
-      const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, true, mt.rec), tvProc('Separação', '', soPk(so), so.teamByHour, so.operators, nowHour, minIn, true, mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, true, mt.car)];
+      const okL = (k) => !Object.values(d.apiErrors || {}).some((x) => String(x).split(':')[0] === k);   // leitura falhou = não acusa ninguém
+      const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, okL('recebimento') && !(d._fb && d._fb.rc), mt.rec), tvProc('Separação', '', soPk(so), so.teamByHour, so.operators, nowHour, minIn, okL('separação'), mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, okL('TOs') && !(d._fb && d._fb.pack), mt.car)];
       const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
       P.forEach((p) => {
         p.alerts.forEach((a) => { const parado = /parado|sem bipar/.test(a); fire((parado ? 'p' : 'w') + a.replace(/\d+/g, '#'), parado ? 15 * 60000 : 30 * 60000, () => giaFmToast(parado ? 'm3' : 'm1', parado ? 'Atenção: processo parado' : 'Ritmo abaixo da meta', a)); });
