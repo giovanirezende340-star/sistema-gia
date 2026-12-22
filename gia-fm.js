@@ -928,7 +928,17 @@
   }
   const fmChart = (title, inner) => `<div class="fm-glass fm-zoomable" title="Clique para ampliar"><div class="fm-gt">${esc(title)} <span>⤢</span></div>${inner}</div>`;
   /* Zero falso: o SPX respondeu vazio, mas hoje já houve valor -> mostra o último número bom (linha do tempo) com a hora, nunca "0". */
-  const fmLastGood = (d, cur, k) => { if (Number(cur) > 0) return null; const h = Object.values((d && d.history) || {}).filter((p) => p && Number(p[k]) > 0).sort((a, b) => b.t - a.t)[0]; return h ? { v: Number(h[k]), t: h.t } : null; };
+  /* Também guarda neste aparelho o último valor bom de cada etapa (por estação e dia), caso a linha do tempo só tenha leituras falhas. */
+  const fmGoodMem = {};
+  const fmLastGood = (d, cur, k) => {
+    const key = `giaFmGood_${(d && d.station && d.station.id) || ''}_${k}`, day = String((d && d.day) || '');
+    if (Number(cur) > 0) { const t = Date.parse((d && d.updatedAt) || '') || Date.now(); if (day) { fmGoodMem[key] = { day, v: Number(cur), t }; try { localStorage.setItem(key, JSON.stringify(fmGoodMem[key])); } catch (_) {} } return null; }
+    const h = Object.values((d && d.history) || {}).filter((p) => p && Number(p[k]) > 0).sort((a, b) => b.t - a.t)[0];
+    let m = fmGoodMem[key]; if (!m) { try { m = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { m = null; } }
+    if (!m || m.day !== day || !day) m = null;
+    const g = h ? { v: Number(h[k]), t: h.t } : null;
+    return m && (!g || m.t > g.t) ? { v: m.v, t: m.t } : g;
+  };
   /* Recebimento/TOs em 0 mas outra etapa do mesmo dia prova que houve pacote: é falha de leitura -> "—", não 0. */
   const fmRecFail = (d) => !(Number(((d && d.receiving) || {}).total) > 0) && Number(((d && d.handovers) || {}).recv) > 0;
   const fmToFail = (d) => !(Number(((d && d.packing) || {}).total) > 0) && (Number(((((d && d.sorting) || {}).stage2) || {}).tos) > 0 || Object.values((((d && d.totals) || {}).byDest) || {}).some((v) => Number(v && v.qty != null ? v.qty : v) > 0));
