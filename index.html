@@ -3262,11 +3262,15 @@ function rebuildConsolidatedRomaneio() {
       var lh = new Map();
       manifest.forEach(function (item) {
         var info = expectedInfo(item);
-        if (info.expectedWave !== id) return;
+        /* BR em 2 romaneios do dia conta uma vez, na primeira onda (antes sumia das duas) */
+        var countWave = info.expectedWave || SHIFTS.filter(function (s) { return item.waves.has(s); })[0] || null;
+        if (countWave !== id) return;
         expected += 1;
-        if (info.expectedLh) {
-          var key = compact(info.expectedLh);
-          if (!lh.has(key)) lh.set(key, { id: info.expectedLh, expected: 0 });
+        var countLh = info.expectedLh;
+        if (!info.expectedWave) { var cm = item.lhs.get(countWave); countLh = cm && cm.size === 1 ? Array.from(cm.values())[0] : null; }
+        if (countLh) {
+          var key = compact(countLh);
+          if (!lh.has(key)) lh.set(key, { id: countLh, expected: 0 });
           lh.get(key).expected += 1;
         }
       });
@@ -3385,7 +3389,8 @@ function giaDayInput() {
   const turnos = {};
   ['AM1', 'AM2', 'PM'].forEach((id) => { const t = db.turnos?.[id] || {}; turnos[id] = t.operationDay && t.operationDay !== day ? { rotas: [], pacotes: [] } : t; });
   const activeBR = new Set(Object.values(turnos).flatMap((t) => (t.pacotes || []).map((p) => String(p.spxTn || '').replace(/\s/g, '').toUpperCase())));
-  const pacotes = (db.pacotes || []).filter((p) => activeBR.has(String(p.spxTn || '').replace(/\s/g, '').toUpperCase()));
+  /* só linhas dos romaneios de HOJE: a mesma BR no romaneio de ontem (ex.: PM) não pode tirar a BR da conta de hoje */
+  const pacotes = (db.pacotes || []).filter((p) => (!p.turno || (turnos[p.turno]?.pacotes || []).length > 0) && activeBR.has(String(p.spxTn || '').replace(/\s/g, '').toUpperCase()));
   const details = new Map();
   const add = (row, stamp) => { if (!row?.atTo) return; const id = String(row.atTo).toUpperCase(); const previous = details.get(id); const capturedAt = row.capturedAt || stamp || ''; if (!previous || String(previous.capturedAt || '') <= String(capturedAt)) details.set(id, { ...row, capturedAt }); };
   Object.values(db.overviewAuditSnapshots || {}).forEach((s) => { if (s?.day === day) (s.details || []).forEach((r) => add(r, s.capturedAt)); });
@@ -6157,6 +6162,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=48"></script>
+  <script src="gia-central.js?v=50"></script>
 </body>
 </html>

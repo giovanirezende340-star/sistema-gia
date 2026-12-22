@@ -73,13 +73,28 @@
     if (!D() || !C()) return null;
     var om = C().overviewModel(), m = D().merged(), agora = Math.floor(Date.now() / 1000), day = D().opDayNow();
     var trips = {}; m.trips.forEach(function (v) { trips[compact(v.n)] = v; });
-    var usados = {}, ondas = [];
+    var usados = {}, ondas = [], IDX = { AM1: 0, AM2: 1, PM: 2 }, dia0 = Date.parse(day + 'T00:00:00-04:00') / 1000, noRom = {};
+    om.waves.forEach(function (w) { if (w.loaded) w.lhs.forEach(function (lh) { noRom[compact(lh.id)] = 1; }); });
+    var ondaNome = function (v) { var m = /_HUB_(AM|PM)0?(\d?)/i.exec(v.nome || ''); return !m ? '' : /pm/i.test(m[1]) ? 'PM' : m[2] === '2' ? 'AM2' : 'AM1'; };
+    /* carreta de outro dia/onda que só deixou sobra neste romaneio: a sobra já está no hub (backlog); a carreta inteira NÃO entra de novo na conta */
+    var ehAntiga = function (i, w) {
+      if (i.c.dia ? i.c.dia < day : (i.v.d1 > 0 && i.v.d1 < dia0 - 6 * 3600)) return true;
+      var n = ondaNome(i.v); return !!n && i.c.dia === day && IDX[n] < IDX[w.id] && i.apur && i.pt > 0 && i.prev < i.pt * 0.5;
+    };
     om.waves.forEach(function (w) {
       var o = { id: w.id, loaded: !!w.loaded, w: w, romaneio: w.expected || 0, lhs: [], faltaLeitura: [], finalizado: !!w.finalized };
       (w.loaded ? w.lhs : []).forEach(function (lh) {
         var k = compact(lh.id), v = trips[k]; usados[k] = 1;
         if (!v) { if (/backlog/i.test(lh.id)) { o.backlogRom = (o.backlogRom || 0) + (lh.expected || 0); return; } o.faltaLeitura.push(lh.id); return; }
-        var i = lhInfo(v, agora, lh.expected || 0); i.prev = lh.expected || 0; i.lhId = lh.id; o.lhs.push(i);
+        var i = lhInfo(v, agora, lh.expected || 0); i.prev = lh.expected || 0; i.lhId = lh.id;
+        if (ehAntiga(i, w)) { o.antigas = (o.antigas || 0) + 1; o.sobra = (o.sobra || 0) + i.prev; o.backlogRom = (o.backlogRom || 0) + i.prev; return; }
+        o.lhs.push(i);
+      });
+      /* o romaneio não trouxe a LH das carretas de hoje: usa as carretas do dia e da onda pelo nome da viagem no SPX */
+      if (w.loaded && !o.lhs.length && !o.faltaLeitura.length) m.trips.forEach(function (v) {
+        var k = compact(v.n); if (usados[k] || noRom[k] || ondaNome(v) !== w.id) return;
+        if (/^XPT[_-]/i.test(v.orig || '') || /^FM\b/i.test(v.orig || '') || /LH INTERNO/i.test(v.mot || '') || v.placa === 'AAA1234') return;
+        var i = lhInfo(v, agora, 0); if (i.c.dia !== day) return; i.prev = 0; i.lhId = v.n; i.porNome = 1; usados[k] = 1; o.porNome = 1; o.lhs.push(i);
       });
       var comRec = o.lhs.filter(function (i) { return i.rec != null; }), comPt = o.lhs.filter(function (i) { return i.pt != null; });
       o.parcial = comRec.length < o.lhs.length || o.faltaLeitura.length > 0;
@@ -88,6 +103,7 @@
       o.rec = comRec.length ? comRec.reduce(function (t, i) { return t + i.rec; }, 0) : null;
       o.falta = o.pedSPX != null ? Math.max(0, o.pedSPX - o.rec) : null;
       o.exc = comPt.length ? comPt.reduce(function (t, i) { return t + Math.max(0, i.pt - (i.prev || 0)); }, 0) : null;
+      if (o.porNome) o.exc = null;
       o.excParcial = comPt.length < o.lhs.length;
       o.tosEsp = o.lhs.reduce(function (t, i) { return t + i.esp; }, 0); o.tosRec = o.lhs.reduce(function (t, i) { return t + (i.apur ? i.esp : i.desc); }, 0);
       o.tosFalta = Math.max(0, o.tosEsp - o.tosRec);
@@ -505,7 +521,7 @@
     var bkN = jw && jw.bk != null ? jw.bk : (emProd && bk ? bk.n : null), recebido = rt != null || bkN ? (rt || 0) + (bkN || 0) : null;
     var piso = !semLeitura && rt != null ? Math.max(0, o.rec - rt) : null;
     var ok = o.lhs.filter(function (i) { return i.apur; }).length, pend = o.lhs.length - ok + o.faltaLeitura.length;
-    var funil = '<div class="fm-kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:4px 0">' +
+    var funil = '<div class="fm-kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:4px 0">' +
       etapa('1 · Na carreta (a descarregar)', semLeitura ? '—' : nf(o.falta), nf(o.tosFalta) + ' TOs de ' + nf(o.tosEsp) + ' · ' + pend + ' carreta(s) pendente(s)', '#f59e0b') +
       etapa('2 · Descarregado (a receber)', semLeitura ? '—' : (o.est ? '≈ ' : '') + nf(o.rec), (semLeitura ? 'aguardando a 1ª leitura das carretas' : 'de ' + nf(o.pedSPX) + ' nas carretas (' + pctT(o.pctSPX) + ')' + (piso != null ? ' · no piso ≈ ' + nf(piso) + ' aguardando bipagem' : '') + (o.parcial ? ' · parcial' : '')), '#38bdf8') +
       etapa('3 · Recebido (produção do dia)', recebido == null ? '—' : nf(recebido), 'Tarefas RT ' + (rt == null ? '—' : nf(rt)) + ' · Backlog ' + (bkN == null ? '—' : nf(bkN)) + (bkPrev ? ' de ' + nf(bkPrev) + ' previstos' : '') + ' · pela hora do bipe', '#22c55e') +
@@ -522,9 +538,11 @@
       var c = i.apur ? '#22c55e' : '#f59e0b', sit = i.apur ? 'OK · descarregada' : 'Pendente · ' + (i.k === 'desc' ? 'descarregando ' + nf(i.desc) + '/' + (i.esp ? nf(i.esp) : '—') + ' TOs' : i.k === 'patio' ? 'no pátio' : 'a caminho');
       return '<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + c + ';margin-right:6px"></span><b>' + esc(i.v.n) + '</b><br><small style="color:var(--text-muted)">' + esc(ORIG(i.v)) + ' · SPX: ' + esc(spxOnda(i.v)) + '</small></td><td style="color:' + c + ';font-weight:600">' + esc(sit) + (i.k === 'desc' && i.v.ab ? '<br><small style="font-weight:400">' + esc(i.v.ab.o) + '</small>' : '') + '</td><td>' + (i.pt != null ? nf(i.rec) + ' / ' + nf(i.pt) : i.est ? '≈ ' + nf(i.rec) : '<small>aguardando leitura</small>') + '</td><td><small>' + nf(i.prev) + '</small></td></tr>';
     }).join('') + o.faltaLeitura.map(function (id) { return '<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f59e0b;margin-right:6px"></span><b>' + esc(String(id)) + '</b></td><td colspan="3" style="color:#f59e0b;font-weight:600">Pendente · sem leitura do SPX</td></tr>'; }).join('');
-    return '<div class="fm-glass" data-onda="' + esc(o.id) + '"><div class="fm-gt"><span style="font-size:16px"><b>Onda ' + esc(o.id) + '</b></span><span' + live + '>' + chip(o.status, stCls[o.status]) + '</span></div>' +
+    var nota = (o.antigas ? '<div style="font-size:12px;color:#fcd34d;margin:2px 0 6px">' + nf(o.antigas) + ' carreta(s) de dias/ondas anteriores deixaram ' + nf(o.sobra) + ' pacotes neste romaneio: contam só como backlog, não a carreta inteira.</div>' : '') +
+      (o.porNome ? '<div style="font-size:12px;color:var(--text-muted);margin:2px 0 6px">O romaneio não informou a LH das carretas de hoje: usei as carretas do dia com ' + esc(o.id) + ' no nome da viagem do SPX.</div>' : !o.lhs.length && o.antigas ? '<div style="font-size:12px;color:var(--text-muted);margin:2px 0 6px">Nenhuma carreta de hoje lida ainda para esta onda.</div>' : '');
+    return '<div class="fm-glass" style="min-width:0;max-width:100%" data-onda="' + esc(o.id) + '"><div class="fm-gt"><span style="font-size:16px"><b>Onda ' + esc(o.id) + '</b></span><span' + live + '>' + chip(o.status, stCls[o.status]) + '</span></div>' +
       '<div style="font-size:12px;color:var(--text-muted);margin:2px 0 8px">' + (o.inicio && o.inicio.hora < Date.parse(M.day + 'T00:00:00-04:00') / 1000 - 6 * 3600 ? 'início do dia (a carreta ' + esc(String(o.inicio.lh || '')) + ' teve o lacre aberto em ' + dm(o.inicio.hora) + ', antes da onda)' : o.inicio ? 'início ' + dm(o.inicio.hora) + ' (' + (o.inicio.regra === 'manual' ? 'manual' + (o.inicio.nome ? ' · ' + esc(o.inicio.nome) : '') : o.inicio.regra === '100br' ? '100 BRs' : 'lacre aberto ' + esc(String(o.inicio.lh))) + ')' : 'ainda não começou') + (o.fim && o.fim.hora ? ' · descarga terminou ' + dm(o.fim.hora) : '') + (jan && jan[o.id] && jan[o.id].ate ? ' · recebimento até ' + dm(jan[o.id].ate) + ' (início da onda seguinte)' : '') + (o.antes ? ' · <b style="color:#fcd34d">' + esc(o.id) + ' começou antes do fim do ' + esc(o.antes) + '</b>' : '') + ' · romaneio ' + nf(o.romaneio) + (aTrab != null ? ' · <b>a trabalhar ' + nf(aTrab) + '</b> (carretas ' + nf(o.pedSPX) + ' + backlog ' + nf(bkPrev) + ')' : '') + '</div>' +
-      funil +
+      nota + funil +
       '<div style="font-size:12px">Descarga × total das carretas: <b>' + pctT(o.pctSPX) + '</b></div>' + bar(o.pctSPX, '#38bdf8') +
       '<div style="font-size:12px">Recebido × romaneio (' + nf(o.romaneio) + '): <b>' + pctT(pctRec) + '</b></div>' + bar(pctRec, '#22c55e') +
       '<div style="font-size:12px;line-height:1.7;margin-top:4px">Excedente das carretas (' + excR + '): <b style="color:#fcd34d">' + (exc == null ? '—' : (o.excParcial && !dsh ? '≈ ' : '') + nf(exc)) + '</b> <small style="color:var(--text-muted)">' + (dsh && dsh.lh != null ? 'total das carretas ' + nf(o.pedSPX) + ' − LH do romaneio ' + nf(dsh.lh) : 'carretas − romaneio por LH') + (excR === 'XPT' ? ' · OFF entra no romaneio hoje' : ' · sábado PM/domingo: OFF fica fora do romaneio') + '</small><br>' +
