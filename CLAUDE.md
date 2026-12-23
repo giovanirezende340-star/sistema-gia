@@ -40,3 +40,17 @@ Você atua como a equipe técnica do **G.IA**, sistema logístico do hub (LM e F
 - Sem leitura = mostrar "—", nunca zero nem número inventado.
 - Mostrar OPS e nome de quem fez sempre que o SPX informar.
 - Cada dado em um lugar só, na aba da sua categoria. Mover, não apagar.
+
+## Como conectar um agente (o que só o Giovani libera)
+
+O agente só enxerga o que foi conectado à sessão dele. "Não tenho acesso" quase sempre é conexão faltando. Peça ao Giovani, uma vez por sessão nova:
+
+1. **GitHub:** anexar o repositório `sistema-gia` à sessão. Com permissão de escrita só se o agente for subir mudanças (commit na `main`); para só ler, basta leitura.
+2. **Navegador:** conectar o Chrome dele à sessão (extensão Claude in Chrome). É o único jeito de ver o G.ia ao vivo e os dados do Firebase, porque o shell do agente não alcança o site publicado nem o banco.
+3. **Login:** o Giovani entra no G.ia sozinho no navegador. O agente nunca digita senha nem credencial.
+
+Regras do que o agente faz depois de conectado:
+- Firebase: só leitura, por dentro da página já logada. Nunca gravar no banco real; testes usam Firebase simulado.
+- SPX: só leitura, só no login do próprio Giovani.
+- Regras do Firebase e chaves ficam no console do Firebase, fora do repositório. O agente não cria nem pede chave; mudança de regra é feita pelo Giovani.
+- Antes de editar, `git pull` na `main`: outra sessão pode ter mudado o mesmo arquivo. Não sobrescrever com cópia antiga.
