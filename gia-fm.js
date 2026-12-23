@@ -1563,7 +1563,7 @@
         <td>${r.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-appr="${esc(r.id)}">Aprovar</button> <button class="btn btn-danger btn-sm" data-fm-rej="${esc(r.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">Nenhuma solicitação.</td></tr>'}
       </tbody></table></div>
       <div class="panel-title" style="margin-top:14px"><span>Pedidos de nova senha</span><span class="fm-chip ${resets.some((x) => x.status === 'PENDENTE') ? 'wait' : 'on'}">${resets.filter((x) => x.status === 'PENDENTE').length} pendente(s)</span></div>
-      <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>OPS</th><th>WhatsApp</th><th>Status</th><th>Ação</th></tr></thead><tbody>
+      <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>OPS</th><th>WhatsApp informado</th><th>Status</th><th>Ação</th></tr></thead><tbody>
       ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">Nenhum pedido.</td></tr>'}
       </tbody></table></div>
       <div class="fm-row" style="margin-top:10px"><button class="btn btn-secondary btn-sm" id="fm-migrate">Migrar acessos antigos para o login seguro</button><button class="btn btn-secondary btn-sm" id="fm-extacc">Criar conta técnica (extensão / PC de mesa)</button></div><div id="fm-migrate-out"></div>
@@ -1602,10 +1602,14 @@
   const guessRole = (cargo) => (/Auxiliar/i.test(cargo || '') ? 'OPERADOR_CURSO' : /Gestor/i.test(cargo || '') ? 'GESTOR' : /L[ií]der/i.test(cargo || '') ? 'LIDER' : 'ANALISTA');
   const guessOps = (r) => r.opsAccess || (/Invent/i.test(r.cargo || '') ? 'LM' : /FM/i.test(r.cargo || '') ? 'FM' : '');
   const msgSenha = (nome, ops, pass, novo) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
+  /* número de WhatsApp: só dígitos, sem o 55; vazio se não for um telefone com DDD */
+  const foneOk = (x) => { let p = String(x || '').replace(/\D/g, '').replace(/^0+/, ''); if (p.length > 11 && p.startsWith('55')) p = p.slice(2); return p.length === 10 || p.length === 11 ? p : ''; };
+  const mesmoFone = (a, b) => { a = foneOk(a); b = foneOk(b); return !!a && !!b && a.slice(0, 2) === b.slice(0, 2) && a.slice(-8) === b.slice(-8); };   // com ou sem o 9 na frente
   function showPass(m, close, nome, phone, ops, pass, novo) {
     const text = msgSenha(nome, ops, pass, novo);
     m.querySelector('.box').innerHTML = `<h3>${novo ? 'Acesso liberado' : 'Senha redefinida'}</h3><p>Senha provisória (mostrada só agora): <b style="font-size:20px">${esc(pass)}</b></p><div class="fm-pre">${esc(text)}</div>
-      <div class="fm-row"><a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(phone, text))}">Enviar por WhatsApp</a><button class="btn btn-secondary" id="fm-ap-copy">Copiar mensagem</button><button class="btn btn-secondary" id="fm-ap-close">Fechar</button></div>`;
+      ${foneOk(phone) ? `<p style="font-size:13px;color:var(--text-muted)">Vai para o WhatsApp ${novo ? 'do pedido' : 'do cadastro'}, final ${esc(foneOk(phone).slice(-4))}.</p>` : '<p class="fm-msg warn">Sem WhatsApp no cadastro. Entregue a senha pessoalmente e depois cadastre o número em Permissões.</p>'}
+      <div class="fm-row">${foneOk(phone) ? `<a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(foneOk(phone), text))}">Enviar por WhatsApp</a>` : ''}<button class="btn btn-secondary" id="fm-ap-copy">Copiar mensagem</button><button class="btn btn-secondary" id="fm-ap-close">Fechar</button></div>`;
     m.querySelector('#fm-ap-copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(text);
     m.querySelector('#fm-ap-close').onclick = close;
   }
@@ -1627,6 +1631,8 @@
         const pass = tempPassword(), key = idKey(r.ops);
         const roleSel = m.querySelector('#fm-ap-role').value;
         try {
+          // OPS que já tem acesso: aprovar de novo trocaria a senha e o WhatsApp dele pelos de quem pediu
+          if (await fbGet(`giaProfiles/${key}`)) { msg.className = 'fm-msg bad'; msg.textContent = 'Esse OPS já tem acesso liberado. Se a pessoa esqueceu a senha, use "Pedidos de nova senha". Para refazer o acesso, remova o atual primeiro.'; return; }
           const { uid, v } = await provisionAccount(key, pass);
           const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, hubScope: m.querySelector('#fm-ap-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
           await fbSet(`giaProfiles/${key}`, rec);
@@ -1642,23 +1648,26 @@
     modal(`<h3>Permissões de ${esc(rec.name)}</h3>
       <label>Perfil</label><select id="fm-pm-role" class="form-control">${roleOptions(rec.role)}</select>
       <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
+      <label>WhatsApp do cadastro (com DDD)</label><input id="fm-pm-fone" class="form-control" inputmode="tel" value="${esc(rec.phone || '')}"><small style="color:var(--text-muted)">A senha provisória só é enviada para este número.</small>
       ${opsSelect('fm-pm-ops', rec.opsAccess, rec.hubName)}
       ${scopeSelect('fm-pm-scope', rec.hubScope, rec.role)}
       <label>Telas liberadas</label><small style="color:var(--text-muted)">Auxiliar de Logística (somente curso): sem marcar nada = só o curso.</small>${viewChecks(rec.allowedViews)}
-      <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div>`,
+      <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div><div id="fm-pm-msg" class="fm-msg"></div>`,
     (m, close) => {
       m.querySelector('#fm-pm-cancel').onclick = close;
       m.querySelector('#fm-pm-ok').onclick = async () => {
+        const digitado = m.querySelector('#fm-pm-fone').value.trim(), mudouFone = digitado !== String(rec.phone || '').trim();
+        if (mudouFone && !foneOk(digitado)) { const msg = m.querySelector('#fm-pm-msg'); msg.className = 'fm-msg bad'; msg.textContent = 'WhatsApp inválido. Use DDD e número, por exemplo 67999999999.'; return; }
         const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
         const role = m.querySelector('#fm-pm-role').value;
-        await fbUpdate(`giaProfiles/${idKey(rec.id)}`, { role, hubKey: hub.key, hubName: hub.name, allowedViews: role === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : role === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value, hubScope: m.querySelector('#fm-pm-scope').value });
-        safeLog('USER_PERMISSION', rec.id, 'Permissões atualizadas'); close(); renderCloudUsers();
+        await fbUpdate(`giaProfiles/${idKey(rec.id)}`, { role, hubKey: hub.key, hubName: hub.name, allowedViews: role === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : role === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value, hubScope: m.querySelector('#fm-pm-scope').value, ...(mudouFone ? { phone: foneOk(digitado) } : {}) });
+        safeLog('USER_PERMISSION', rec.id, mudouFone ? 'Permissões atualizadas (WhatsApp do cadastro alterado)' : 'Permissões atualizadas'); close(); renderCloudUsers();
       };
     });
   }
   /* ---- esqueci a senha: o usuário pede; o admin aprova e gera senha provisória ---- */
   function openForgot() {
-    modal(`<h3>Esqueci minha senha</h3><p style="color:var(--text-muted);font-size:13px">Informe seus dados. O administrador confere e envia uma senha provisória pelo WhatsApp.</p>
+    modal(`<h3>Esqueci minha senha</h3><p style="color:var(--text-muted);font-size:13px">Informe seus dados. O administrador confere e envia uma senha provisória para o WhatsApp do seu cadastro.</p>
       <label>Matrícula / OPS</label><input id="fm-fg-ops" class="form-control" placeholder="ops12345">
       <label>Nome completo</label><input id="fm-fg-nome" class="form-control">
       <label>WhatsApp (com DDD)</label><input id="fm-fg-wpp" class="form-control" placeholder="67999999999">
@@ -1673,7 +1682,7 @@
         try { await fbSet(`giaAccess/resets/${id}`, { id, ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome'), whatsapp: wpp, status: 'PENDENTE', createdAt: nowIso() }); }
         catch (_) { msg.className = 'fm-msg bad'; msg.textContent = 'Não foi possível enviar agora. Tente de novo.'; return; }
         webhookPost({ type: 'PASSWORD_RESET_REQUEST', ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome') });
-        m.querySelector('.box').innerHTML = `<h3>Pedido enviado</h3><p>O administrador vai conferir e enviar a senha provisória pelo WhatsApp informado.</p><button class="btn btn-secondary" id="fm-fg-ok">Fechar</button>`;
+        m.querySelector('.box').innerHTML = `<h3>Pedido enviado</h3><p>O administrador vai conferir e enviar a senha provisória para o WhatsApp do seu cadastro. Se você trocou de número, avise o administrador.</p><button class="btn btn-secondary" id="fm-fg-ok">Fechar</button>`;
         m.querySelector('#fm-fg-ok').onclick = close;
       };
     });
@@ -1682,7 +1691,10 @@
     const r = (st.resets || {})[id]; if (!r) return;
     const key = idKey(r.ops); let prof = null; try { prof = await fbGet(`giaProfiles/${key}`); } catch (_) {}
     if (!prof) { alert('Esse OPS não tem acesso liberado. Recuse o pedido ou aprove um acesso novo.'); return; }
-    if (!confirm(`Gerar senha provisória para ${prof.name} (${r.ops})? A senha antiga deixa de valer.`)) return;
+    const fone = foneOk(prof.phone);              // só o número do cadastro: o do pedido pode ser de qualquer pessoa
+    const destino = fone ? `Vai para o WhatsApp do cadastro, final ${fone.slice(-4)}.` : 'Não há WhatsApp no cadastro: a senha aparece só aqui, para entregar pessoalmente.';
+    const alerta = fone && r.whatsapp && !mesmoFone(r.whatsapp, fone) ? '\n\nATENÇÃO: o número informado no pedido não é o do cadastro. Confirme com a pessoa antes. Se ela trocou de número, atualize em Permissões.' : '';
+    if (!confirm(`Gerar senha provisória para ${prof.name} (${r.ops})? A senha antiga deixa de valer.\n\n${destino}${alerta}`)) return;
     const pass = tempPassword();
     try {
       if (prof.uid) await fbSet(`giaUid/${prof.uid}`, null);
@@ -1691,7 +1703,7 @@
       await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
       safeLog('PASSWORD_RESET', r.ops, 'Senha redefinida pelo admin');
     } catch (e) { alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + ').'); return; }
-    modal('<div></div>', (m, close) => showPass(m, close, prof.name, r.whatsapp || prof.phone, r.ops, pass, false));
+    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, r.ops, pass, false));
   }
   /* conta técnica: usada pela extensão G.ia Monitor e por PCs de mesa. Só grava dados do hub dela. */
   function createExtDialog() {
