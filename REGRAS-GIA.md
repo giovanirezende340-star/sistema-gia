@@ -24,7 +24,7 @@ Repositório público: nada sigiloso aqui.
 
 ## D. XPT e OFF
 14. **XPT e OFF nunca se misturam.**
-15. **OFF:** pacotes que não saem no fim de semana depois das 6h. **No domingo o OFF não sai nem no PM nem no AM.** (Confirmar o horário exato de corte do sábado.)
+15. **OFF:** pacotes que não saem no fim de semana depois das 6h. **No domingo o OFF não sai nem no PM nem no AM.** **Hora de corte = a hora em que o PM começa, por volta das 6h00–6h30** (informado pelo Giovani em 23/12). O horário exato varia dentro dessa faixa: o G.ia usa o início real do PM, não um horário fixo.
 16. Os roteirizados do PM que ficam no piso são identificáveis no SPX como **home** e **off**. Cálculo: **XPT = carreta − romaneio − (home + off no pool)**. Sem adivinhar.
 17. XPT tem três números separados: **previsto** (cálculo), **no piso** (pacotes e TOs) e **expedido**. Resultado final ≠ o que está no piso. Se a soma das TOs não fecha com o número, mostrar a diferença e a causa.
 18. Monitorar em tempo real, com **nome e OPS**: quem recebe e quem expede, saída do XPT, carregamento do caminhão do XPT e do Mobile, com média e previsto de tempo.

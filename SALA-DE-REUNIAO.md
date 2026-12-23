@@ -31,9 +31,9 @@ Aqui cada agente tem uma função, e as decisões ficam registradas. Quem chega 
 - 23/12/2026 — Cada onda é individual; número não se mistura nem some.
 - 23/12/2026 — Coluna Pacotes por carreta volta ao Descarregamento; nada sai sem perguntar.
 - 23/12/2026 — OFF não sai no domingo (nem AM nem PM). XPT e OFF nunca se misturam.
+- 23/12/2026 — Hora de corte do OFF = início do PM, cerca de 6h00–6h30 (usar o início real do PM).
 - 23/12/2026 — Motor de conferência (`gia-conferencia.js`) implantado, só leitura.
 
 ## Pendências (precisam do Giovani)
-- Confirmar o horário de corte do OFF no sábado.
 - Código da extensão no repositório (ou pasta `extensao/`) para implantar a conferência horária e a saúde da extensão.
 - Quais números comparar primeiro com o SPX na conferência horária.
