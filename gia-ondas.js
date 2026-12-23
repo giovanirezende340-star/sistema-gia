@@ -357,7 +357,9 @@
       d = Object.assign({}, d || { aba: '' }, { arquivo: String(file.name || '').slice(0, 80), at: new Date().toISOString(), onda: shift });   // sem dashboard: os números do arquivo anterior desta onda deixam de valer
       try { localStorage.setItem('giaRomDash_' + k, JSON.stringify(d)); } catch (_) {}
       S.dash = S.dash || {}; S.dash[k] = d;
-      var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + dia + '/' + shift).set(d); } catch (_) {} }
+      /* quem não envia romaneio (outro hub, curso...) não troca o planejado dos outros PCs: os números ficam só neste */
+      var pode = global.GIA_CENTRAL && global.GIA_CENTRAL.podeEnviarRomaneio && global.GIA_CENTRAL.podeEnviarRomaneio();
+      var db = pode ? fbdb() : null; if (db) { try { db.ref('giaFm/romDash/' + dia + '/' + shift).set(d); } catch (_) {} }
       try { render(); } catch (_) {}
     });
   }
