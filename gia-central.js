@@ -3,7 +3,7 @@
  *  • Visão Geral do Dia  → ondas separadas: "ao vivo" no topo, cartões por onda, resultado do dia.
  *  • Recebimento (Meta e Ritmo) → meta/ritmo por onda; ranking único, do maior para o menor; produção por hora.
  *  • Mapas → OpenStreetMap (a Carto passou a exigir chave) mantendo o visual escuro.
- *  • Romaneio: ADMIN e ANALISTA enviam; ADMIN, ANALISTA, LIDER e GESTOR de Campo Grande recebem sozinhos. Ao Vivo para todos; Histórico por data.
+ *  • Romaneio: ADMIN, ANALISTA, LIDER e GESTOR de Campo Grande enviam e recebem sozinhos. Ao Vivo para todos; Histórico por data.
  *  • Todos os textos novos seguem o idioma escolhido em Configurações → Idioma.
  */
 (function giaCentral(global) {
@@ -106,7 +106,8 @@
     'só neste PC, os outros não veem': { en: 'only on this PC, others cannot see it', es: 'solo en este PC, los demás no lo ven', zh: '仅在此电脑上，其他人看不到' },
     'Toque em “Enviar romaneio para todos”.': { en: 'Tap “Send manifest to everyone”.', es: 'Toque “Enviar manifiesto a todos”.', zh: '请点击“向所有人发送清单”。' },
     'enviando…': { en: 'sending…', es: 'enviando…', zh: '正在发送…' },
-    'Seu perfil não envia romaneio. Peça a um analista ou administrador.': { en: 'Your profile cannot send manifests. Ask an analyst or administrator.', es: 'Su perfil no envía manifiestos. Pida a un analista o administrador.', zh: '您的账户无法发送清单，请联系分析员或管理员。' },
+    'Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.': { en: 'Your profile cannot send manifests. Ask someone from the Campo Grande hub.', es: 'Su perfil no envía manifiestos. Pida a alguien del hub de Campo Grande.', zh: '您的账户无法发送清单，请联系 Campo Grande 站点的人员。' },
+    'Nada mudou: continua valendo o romaneio __GIA0__ que já estava.': { en: 'Nothing changed: the existing manifest __GIA0__ is still in use.', es: 'Nada cambió: sigue valiendo el manifiesto __GIA0__ que ya estaba.', zh: '没有更改：继续使用已有的清单 __GIA0__。' },
     'o banco recusou por falta de permissão. Avise o administrador.': { en: 'the database refused it: no permission. Tell the administrator.', es: 'la base lo rechazó por falta de permiso. Avise al administrador.', zh: '数据库因权限不足而拒绝，请通知管理员。' },
     'O banco não deixou este login receber o romaneio. Avise o administrador.': { en: 'The database did not let this login receive the manifest. Tell the administrator.', es: 'La base no permitió que este usuario reciba el manifiesto. Avise al administrador.', zh: '数据库不允许此账户接收清单，请通知管理员。' },
     'Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.': { en: 'No connection to the database: manifest __GIA0__ has not been sent yet. Keep G.ia open.', es: 'Sin conexión con la base: el manifiesto __GIA0__ aún no fue enviado. Deje G.ia abierto.', zh: '无法连接数据库：清单 __GIA0__ 尚未发送，请保持 G.ia 打开。' },
@@ -142,17 +143,16 @@
   const isAdmin = () => Boolean(currentUser && currentUser.role === 'ADMIN' && !isMesaMode);
   /* Romaneio: quem envia e quem recebe. Aqui é só a tela; quem protege de verdade são as regras do Firebase.
    * Fora do ADMIN, vale só para login da nuvem (OPS próprio) e dos hubs de Campo Grande: EXTERNO, curso, conta técnica e mesa ficam de fora. */
-  const ROM_ENVIA = ['ADMIN', 'ANALISTA'];
-  const ROM_RECEBE = ['ADMIN', 'ANALISTA', 'LIDER', 'GESTOR'];
+  const ROM_PERFIS = ['ADMIN', 'ANALISTA', 'LIDER', 'GESTOR'];
   const hubCG = (nome) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(String(nome || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''));
-  const romPode = (perfis) => {
+  const romPode = (envia) => {
     if (isMesaMode || !currentUser) return false;
     const r = String(currentUser.role || '').toUpperCase();
-    if (!perfis.includes(r)) return false;
-    return r === 'ADMIN' || Boolean(currentUser.cloud && (hubCG(currentUser.hubName) || (r === 'GESTOR' && currentUser.hubScope === 'ALL')));
+    if (!ROM_PERFIS.includes(r)) return false;
+    return r === 'ADMIN' || Boolean(currentUser.cloud && (hubCG(currentUser.hubName) || (!envia && r === 'GESTOR' && currentUser.hubScope === 'ALL')));
   };
-  const podeEnviar = () => romPode(ROM_ENVIA);
-  const podeReceber = () => romPode(ROM_RECEBE);
+  const podeEnviar = () => romPode(true);
+  const podeReceber = () => romPode(false);
   const activeView = () => document.querySelector('.view-section.active')?.id || '';
   const cgNow = () => {
     const f = (opt) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', ...opt, hourCycle: 'h23' }).format(new Date()).slice(0, 2));
@@ -357,7 +357,7 @@
     }
     const ruim = (t) => `<b style="color:var(--red-realoc)">${esc(t)}</b>`;
     const html = `<b>${esc(T('Romaneio de hoje'))}</b>` + (recebeRecusado ? `<div>${ruim(T('O banco não deixou este login receber o romaneio. Avise o administrador.'))}</div>` : '') + SHIFTS.map((s) => {
-      const meta = central.metas[s], turn = db.turnos?.[s], aqui = temHoje(turn), dica = podeEnviar() ? T('Toque em “Enviar romaneio para todos”.') : T('Seu perfil não envia romaneio. Peça a um analista ou administrador.');
+      const meta = central.metas[s], turn = db.turnos?.[s], aqui = temHoje(turn), dica = podeEnviar() ? T('Toque em “Enviar romaneio para todos”.') : T('Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.');
       let t = '—';
       if (publishing[s]) t = esc(T('enviando…'));
       else if (meta) {
@@ -1031,6 +1031,12 @@
   if (typeof originalParse === 'function') {
     global.parseRowsToDB = async function giaParseAndShare(rows, shift, options) {
       const onda = shift || 'AM1', guardado = options && options.guardado;          // guardado = arquivo de outro dia que entrou sozinho hoje
+      // carregar por cima do que outra pessoa já enviou hoje troca o arquivo de todos: pergunta antes de mexer em qualquer coisa
+      const ja = central.metas[onda];
+      if (!guardado && podeEnviar() && ja && ja.uploadedBy !== quemSou().id && (!options?.day || options.day === giaDayKey())
+        && !confirm(T('Já existe um romaneio __GIA0__ enviado por __GIA1__ às __GIA2__. Trocar pelo deste PC, para todos?', onda, quemEnviou(ja), horaCG(ja.uploadedAt)))) {
+        throw new Error(T('Nada mudou: continua valendo o romaneio __GIA0__ que já estava.', onda));
+      }
       publishing[onda] = 'importando';            // o que vier da nuvem no meio da importação espera ela acabar
       let ok = false;
       try {
@@ -1047,7 +1053,7 @@
         publishing[onda] = '';
         if (ok && guardado) { if (central.metas[onda] !== undefined) onMetaValue(onda, central.metas[onda]); }          // nuvem ainda não lida: decide quando a leitura chegar
         else if (ok && podeEnviar()) publishRomaneio(onda);
-        else if (ok) { if (podeReceber()) setNote(T('Seu perfil não envia romaneio. Peça a um analista ou administrador.'), true); }
+        else if (ok) { if (podeReceber()) setNote(T('Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.'), true); }
         else if (central.metas[onda]) onMetaValue(onda, central.metas[onda]);
       }
     };
@@ -1110,4 +1116,5 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=35'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=2'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=1'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=7'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=46'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=3'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=4'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=35'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=2'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=1'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=8'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=47'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=3'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=4'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-conferencia.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();

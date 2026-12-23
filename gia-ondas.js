@@ -33,6 +33,8 @@
     for (var pass = 0; pass < 2; pass++) for (var i = 0; i < PREF.length; i++) { var k = (pass ? 'h_' : '') + PREF[i]; if (q[k] > 0 && q[k] >= ped) return { n: q[k], k: k }; }
     return null;
   }
+  /* pacotes (pedidos) da carreta: maior total já visto (nunca diminui); carreta fechada = pendentes */
+  function pacotesDe(v) { var p = ptot(v), m = S.tot[compact(v.n)] || 0, t = Math.max(m, p ? p.n : 0), ped = v.ped || 0; if (!(v.d1 > 0) && !(v.d0 > 0) && !(v.desc > 0) && ped > t) t = ped; return t > 0 ? t : null; }
   function spxOnda(v) { var m = /_HUB_(AM0?\d|PM\d*)/i.exec(v.nome || ''), d = /^(\d{4})(\d{2})(\d{2})/.exec(v.nome || ''); return (m ? m[1].toUpperCase() : '—') + (d ? ' ' + d[3] + '/' + d[2] : ''); }
   var ORIG = function (v) { return String(v.orig || '').replace(/^SoC[_-]?\w{2}[_-]/i, '').replace(/_/g, ' ').slice(0, 24); };
 
@@ -355,7 +357,7 @@
       d = Object.assign({}, d || { aba: '' }, { arquivo: String(file.name || '').slice(0, 80), at: new Date().toISOString(), onda: shift });   // sem dashboard: os números do arquivo anterior desta onda deixam de valer
       try { localStorage.setItem('giaRomDash_' + k, JSON.stringify(d)); } catch (_) {}
       S.dash = S.dash || {}; S.dash[k] = d;
-      /* quem não envia romaneio (líder, outro hub...) não troca o planejado dos outros PCs: os números ficam só neste */
+      /* quem não envia romaneio (outro hub, curso...) não troca o planejado dos outros PCs: os números ficam só neste */
       var pode = global.GIA_CENTRAL && global.GIA_CENTRAL.podeEnviarRomaneio && global.GIA_CENTRAL.podeEnviarRomaneio();
       var db = pode ? fbdb() : null; if (db) { try { db.ref('giaFm/romDash/' + dia + '/' + shift).set(d); } catch (_) {} }
       try { render(); } catch (_) {}
@@ -758,7 +760,7 @@
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
         bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, amanha: jw ? jw.amanha : 0, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
-        recebido: rt != null || b ? (rt || 0) + (b || 0) : null };
+        recebido: o.rec != null ? o.rec : null };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
     });
     return out;
   }
@@ -769,6 +771,6 @@
   setInterval(function () { try { inject(); var v = ['view-dashboard', 'view-descarga', 'view-xpt', 'view-inventario', 'view-romaneio'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); }); if (v && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { bipStats: bipStats, bindPool: poolKpis, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolKpis, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
