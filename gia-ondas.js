@@ -19,6 +19,9 @@
   var role = function () { var u = curUser(); return u ? String(u.role || '').toUpperCase() : ''; };
   var canSee = function () { var r = role(); return !!r && !isMesa() && r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; };
   var canManual = function () { var r = role(); return !isMesa() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR'); };
+  /* login de outro hub, ou romaneio que um login de outro hub carregou neste PC: não grava nada nos dados de Campo Grande */
+  var outroHub = function () { var c = global.GIA_CENTRAL; return !!(c && c.outroHub && c.outroHub()); };
+  var romDeFora = function (id) { try { return !!(db.turnos[id] && db.turnos[id].deOutroHub); } catch (_) { return false; } };
   var D = function () { return global.GIA_DESC; };
   var C = function () { return global.GIA_CENTRAL; };
   var V = function () { return global.GIA_VIZ; };
@@ -49,7 +52,7 @@
     return mem > 0 ? mem : null;
   }
   function guardarTotal(k, n) {
-    var db = fbdb(); if (!db || !canSee() || isMesa()) return; var agora = Date.now();
+    var db = fbdb(); if (!db || !canSee() || isMesa() || outroHub()) return; var agora = Date.now();
     if (agora - (S.totW[k] || 0) < 60000) return; S.totW[k] = agora;
     var ym = new Date().toLocaleDateString('en-CA', { timeZone: TZ }).slice(0, 7);
     try { db.ref('giaFm/lhTotais/' + ym + '/' + k).transaction(function (cur) { return cur && cur.n >= n ? undefined : { n: n, at: Math.floor(agora / 1000) }; }); } catch (_) {}
@@ -405,6 +408,7 @@
       '</div><button class="btn btn-primary btn-sm" style="margin-top:6px" onclick="GIA_ONDAS.salvarDashManual(\'' + esc(id) + '\')">Salvar números do romaneio ' + esc(id) + '</button></details>';
   }
   function salvarDashManual(id) {
+    if (outroHub()) { alert('O seu login é de outro hub. O planejado de Campo Grande não pode ser alterado por ele.'); return; }
     var M = S.last; if (!M) return;
     var d = {}, ok = 0;
     doc.querySelectorAll('input[data-dash="' + id + '"]').forEach(function (inp) {
@@ -492,7 +496,7 @@
       var jw = w[o.id] || [0, 0], bip = 0, ops = {}, exps = {};
       tos.forEach(function (t) { if (t.c >= jw[0] && t.c < jw[1]) { bip += t.q || 0; var k = t.op || 'sem operador'; ops[k] = (ops[k] || 0) + (t.q || 0); if (t.f > 0) { var e = t.ex || 'não informado pelo SPX'; exps[e] = (exps[e] || 0) + (t.q || 0); } } });
       var salvo = XH.prev && XH.prev[M.day] && XH.prev[M.day][o.id];
-      if (!salvo && XH.on && pv.est != null && o.pedSPX == null) { try { var db = fbdb(); if (db && !isMesa()) db.ref('giaFm/xptPrev/' + M.day + '/' + o.id).transaction(function (cur) { return cur || { est: pv.est, r: Math.round(pv.r * 10000) / 10000, base: base, como: pv.como, at: Math.floor(Date.now() / 1000) }; }); XH.prev = XH.prev || {}; (XH.prev[M.day] = XH.prev[M.day] || {})[o.id] = { est: pv.est, como: pv.como }; salvo = XH.prev[M.day][o.id]; } catch (_) {} }
+      if (!salvo && XH.on && pv.est != null && o.pedSPX == null) { try { var db = fbdb(); if (db && !isMesa() && !outroHub() && !romDeFora(o.id)) db.ref('giaFm/xptPrev/' + M.day + '/' + o.id).transaction(function (cur) { return cur || { est: pv.est, r: Math.round(pv.r * 10000) / 10000, base: base, como: pv.como, at: Math.floor(Date.now() / 1000) }; }); XH.prev = XH.prev || {}; (XH.prev[M.day] = XH.prev[M.day] || {})[o.id] = { est: pv.est, como: pv.como }; salvo = XH.prev[M.day][o.id]; } catch (_) {} }
       var alvo = real != null ? real : (salvo && salvo.est != null ? salvo.est : pv.est);
       return { o: o, base: base, real: real, pv: pv, salvo: salvo, alvo: alvo, bip: bip, falta: alvo != null ? Math.max(0, alvo - bip) : null, ops: ops, exps: exps, rot: excRotulo(o, dsh) };
     });
@@ -722,9 +726,9 @@
       '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Conta cada BR uma vez no dia (bipe repetido do mesmo BR não soma). Vem só dos PCs com a extensão G.ia aberta na tela Recebimento.</div></div>';
   }
   function persistir(M) {
-    var db = fbdb(); if (!db || !canSee() || isMesa()) return; var agora = Date.now();
+    var db = fbdb(); if (!db || !canSee() || isMesa() || outroHub()) return; var agora = Date.now();
     M.ondas.forEach(function (o) {
-      if (!o.loaded || o.rec == null) return;
+      if (!o.loaded || o.rec == null || romDeFora(o.id)) return;
       if (agora - (S.wrote[o.id] || 0) < 120000) return; S.wrote[o.id] = agora;
       var rem = S.fb[o.id] || {}, d = { previstoRomaneio: o.romaneio, pedidosSPX: o.pedSPX, recebido: o.rec, excedente: excOnda(M, o), excedenteLinhas: o.exc, ritmoPorHora: o.ritmo || 0, at: Math.floor(agora / 1000), am: (S.samples[o.id] || []).slice(-30) };
       if (o.inicio && !(rem.inicio && rem.inicio.regra === 'manual')) d.inicio = { hora: o.inicio.hora, regra: o.inicio.regra, lh: o.inicio.lh || '', ops: o.inicio.ops || '', nome: o.inicio.nome || '' };
@@ -733,7 +737,7 @@
     });
   }
   function iniciar(id) {
-    if (!canManual()) return; var db = fbdb(), u = curUser(); if (!db) return;
+    if (!canManual() || outroHub()) return; var db = fbdb(), u = curUser(); if (!db) return;
     if (!global.confirm('Marcar o início da onda ' + id + ' agora? Fica registrado no log (quem e hora).')) return;
     var agora = Math.floor(Date.now() / 1000), d = { hora: agora, regra: 'manual', lh: '', ops: String((u && (u.username || u.name)) || ''), nome: String((u && (u.name || u.username)) || '') };
     db.ref('giaFm/ondas/' + (diaRom()) + '/' + id + '/inicio').set(d);

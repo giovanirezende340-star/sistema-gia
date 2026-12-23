@@ -107,6 +107,8 @@
     'Toque em “Enviar romaneio para todos”.': { en: 'Tap “Send manifest to everyone”.', es: 'Toque “Enviar manifiesto a todos”.', zh: '请点击“向所有人发送清单”。' },
     'enviando…': { en: 'sending…', es: 'enviando…', zh: '正在发送…' },
     'Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.': { en: 'Your profile cannot send manifests. Ask someone from the Campo Grande hub.', es: 'Su perfil no envía manifiestos. Pida a alguien del hub de Campo Grande.', zh: '您的账户无法发送清单，请联系 Campo Grande 站点的人员。' },
+    'Este arquivo ficou só neste PC. O seu login é de outro hub, e daqui só se envia o romaneio de Campo Grande.': { en: 'This file stayed on this PC only. Your login belongs to another hub, and only the Campo Grande manifest is sent from here.', es: 'Este archivo quedó solo en este PC. Su usuario es de otro hub, y desde aquí solo se envía el manifiesto de Campo Grande.', zh: '此文件仅保留在此电脑上。您的账户属于其他站点，这里只发送 Campo Grande 的清单。' },
+    'Este romaneio foi carregado por um login de outro hub e não é enviado.': { en: 'This manifest was loaded by a login from another hub and is not sent.', es: 'Este manifiesto fue cargado por un usuario de otro hub y no se envía.', zh: '此清单由其他站点的账户加载，不会发送。' },
     'Nada mudou: continua valendo o romaneio __GIA0__ que já estava.': { en: 'Nothing changed: the existing manifest __GIA0__ is still in use.', es: 'Nada cambió: sigue valiendo el manifiesto __GIA0__ que ya estaba.', zh: '没有更改：继续使用已有的清单 __GIA0__。' },
     'o banco recusou por falta de permissão. Avise o administrador.': { en: 'the database refused it: no permission. Tell the administrator.', es: 'la base lo rechazó por falta de permiso. Avise al administrador.', zh: '数据库因权限不足而拒绝，请通知管理员。' },
     'O banco não deixou este login receber o romaneio. Avise o administrador.': { en: 'The database did not let this login receive the manifest. Tell the administrator.', es: 'La base no permitió que este usuario reciba el manifiesto. Avise al administrador.', zh: '数据库不允许此账户接收清单，请通知管理员。' },
@@ -151,6 +153,9 @@
     if (!ROM_PERFIS.includes(r)) return false;
     return r === 'ADMIN' || Boolean(currentUser.cloud && (hubCG(currentUser.hubName) || (!envia && r === 'GESTOR' && currentUser.hubScope === 'ALL')));
   };
+  /* login de outro hub (perfil EXTERNO ou cadastro fora de Campo Grande): nada do que ele carrega pode gravar nos dados de Campo Grande */
+  const outroHub = () => { const r = String(currentUser?.role || '').toUpperCase(); return r === 'EXTERNO' || Boolean(currentUser?.cloud && r !== 'ADMIN' && !hubCG(currentUser.hubName)); };
+  const porQueNaoEnvia = () => (outroHub() ? T('Este arquivo ficou só neste PC. O seu login é de outro hub, e daqui só se envia o romaneio de Campo Grande.') + (currentUser?.hubName ? ` (${currentUser.hubName})` : '') : T('Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.'));
   const podeEnviar = () => romPode(true);
   const podeReceber = () => romPode(false);
   const activeView = () => document.querySelector('.view-section.active')?.id || '';
@@ -253,6 +258,7 @@
     const turn = db.turnos?.[shift];
     if (!podeEnviar() || !turn?.pacotes?.length) return;
     if (romExemplo(turn)) { setNote(T('Dados de exemplo não são enviados.')); return; }
+    if (turn.deOutroHub) { setNote(T('Este romaneio foi carregado por um login de outro hub e não é enviado.'), true); return; }
     if (!hasSession()) { setNote(T('Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.', shift), true); return; }
     const day = turn.operationDay || giaDayKey();
     const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -307,7 +313,7 @@
       const now = db.turnos?.[shift] || {};
       const rotas = JSON.parse(meta.routesJson || '[]').map((r) => ({ ...r, turno: shift }));
       let importStats = {}; try { importStats = JSON.parse(meta.importStats || '{}'); } catch (_) {}
-      db.turnos[shift] = { ...now, operationDay: day, rotas, pacotes, received: Number(now.received || 0), finalized: Boolean(now.finalized), finalizedAt: now.finalizedAt || '', importStats, syncVersion: meta.version, syncPending: '' };
+      db.turnos[shift] = { ...now, operationDay: day, rotas, pacotes, received: Number(now.received || 0), finalized: Boolean(now.finalized), finalizedAt: now.finalizedAt || '', importStats, syncVersion: meta.version, syncPending: '', deOutroHub: false };
       rebuildConsolidatedRomaneio();
       try { giaStorageFingerprint = ''; } catch (_) {}          // mesmo total de BRs que o anterior também precisa ser guardado
       saveDB(false);
@@ -340,7 +346,7 @@
   /* ---- quadro por onda na tela do romaneio: quem enviou, que horas e se este PC tem o mesmo arquivo ---- */
   const metaImportado = (meta) => { try { return JSON.parse(meta.importStats || '{}').importedAt || ''; } catch (_) { return ''; } };
   const mesmoArquivo = (turn, meta) => Boolean(turn?.syncVersion && meta && turn.syncVersion === meta.version && (turn.importStats?.importedAt || '') === metaImportado(meta));
-  const temHoje = (turn) => Boolean(turn?.pacotes?.length && turn.operationDay === giaDayKey() && !romExemplo(turn));
+  const temHoje = (turn) => Boolean(turn?.pacotes?.length && turn.operationDay === giaDayKey() && !romExemplo(turn) && !turn.deOutroHub);
   const quemEnviou = (meta) => (meta.uploadedByName && meta.uploadedBy ? `${meta.uploadedByName} [${meta.uploadedBy}]` : meta.uploadedByName || meta.uploadedBy || '—');
   const horaCG = (iso) => { const d = new Date(iso || ''); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }); };
   function romQuadro() {
@@ -357,7 +363,7 @@
     }
     const ruim = (t) => `<b style="color:var(--red-realoc)">${esc(t)}</b>`;
     const html = `<b>${esc(T('Romaneio de hoje'))}</b>` + (recebeRecusado ? `<div>${ruim(T('O banco não deixou este login receber o romaneio. Avise o administrador.'))}</div>` : '') + SHIFTS.map((s) => {
-      const meta = central.metas[s], turn = db.turnos?.[s], aqui = temHoje(turn), dica = podeEnviar() ? T('Toque em “Enviar romaneio para todos”.') : T('Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.');
+      const meta = central.metas[s], turn = db.turnos?.[s], aqui = temHoje(turn), dica = podeEnviar() ? T('Toque em “Enviar romaneio para todos”.') : porQueNaoEnvia();
       let t = '—';
       if (publishing[s]) t = esc(T('enviando…'));
       else if (meta) {
@@ -1045,7 +1051,7 @@
         const t = db.turnos?.[onda];
         if (t) {          // carregado agora: marca quem foi e que falta enviar (se cair a internet, vai quando voltar)
           // o guardado vale pela hora em que foi guardado: se alguém já enviou um mais novo, fica o da nuvem
-          t.syncBy = guardado?.por?.id ? guardado.por : quemSou(); t.syncPending = podeEnviar() ? (guardado?.em || new Date().toISOString()) : ''; t.syncVersion = ''; envioFalhou[onda] = '';
+          t.syncBy = guardado?.por?.id ? guardado.por : quemSou(); t.deOutroHub = guardado?.por?.id ? Boolean(guardado.por.outroHub) : outroHub(); t.syncPending = podeEnviar() && !t.deOutroHub ? (guardado?.em || new Date().toISOString()) : ''; t.syncVersion = ''; envioFalhou[onda] = '';
           saveDB(false);
         }
         return result;
@@ -1053,7 +1059,7 @@
         publishing[onda] = '';
         if (ok && guardado) { if (central.metas[onda] !== undefined) onMetaValue(onda, central.metas[onda]); }          // nuvem ainda não lida: decide quando a leitura chegar
         else if (ok && podeEnviar()) publishRomaneio(onda);
-        else if (ok) { if (podeReceber()) setNote(T('Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.'), true); }
+        else if (ok) setNote(porQueNaoEnvia(), true);
         else if (central.metas[onda]) onMetaValue(onda, central.metas[onda]);
       }
     };
@@ -1104,7 +1110,7 @@
     if (activeView() === 'view-dashboard') ovRender();          // ritmo/hora e frescor mudam com o tempo
     if (activeView() === 'view-recebimento') recebimentoRender();
   }, 1500);
-  global.GIA_CENTRAL = { podeEnviarRomaneio: podeEnviar, hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender, normalizeAuditTaskId };
+  global.GIA_CENTRAL = { podeEnviarRomaneio: podeEnviar, outroHub, hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender, normalizeAuditTaskId };
 })(window);
 
 /* Carrega o módulo FM (separado): se o arquivo não existir, o G.ia segue normal. */
@@ -1116,5 +1122,5 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=35'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=2'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=1'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=8'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=47'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=3'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=4'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=35'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=2'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=1'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=8'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=48'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=2'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=4'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=2'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=4'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
 (function(){ try { var s=document.createElement('script'); s.src='gia-conferencia.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
