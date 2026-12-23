@@ -28,7 +28,7 @@
 
   /* ---------- Firebase ---------- */
   function bind() {
-    var d = fbdb(); if (!d) return;
+    var d = fbdb(); if (!d || giaOutroHub()) return;
     var day = S.day || dayKey();
     if (S.started && S.boundDay === day) return;
     S.unsubs.forEach(function (u) { try { u(); } catch (_) {} }); S.unsubs = []; S.started = true; S.boundDay = day;
@@ -39,7 +39,7 @@
     on('giaFm/incorretosDiag/' + day, function (v) { S.diag = v; });
     on('giaFm/lmApiEstado/' + day, function (v) { var o = {}; Object.keys(v).forEach(function (k) { o[k] = { at: v[k] && v[k].at, estado: v[k] && v[k].estado, ver: v[k] && v[k].ver, station: v[k] && v[k].station }; }); S.lmApi = o; });
   }
-  function write(path, value) { var d = fbdb(); if (!d) return Promise.reject(new Error('sem Firebase')); return value === null ? d.ref(path).remove() : d.ref(path).set(value); }
+  function write(path, value) { if (giaNaoAlteraCG()) return Promise.reject(new Error('acesso de outro hub: só leitura')); var d = fbdb(); if (!d) return Promise.reject(new Error('sem Firebase')); return value === null ? d.ref(path).remove() : d.ref(path).set(value); }
   var base = function () { return 'giaFm/incorretos/' + (S.boundDay || dayKey()); };
 
   /* ---------- login da mesa -> Firebase (mesa + OPS) ---------- */
@@ -80,7 +80,7 @@
       if (rc) { upd[k + '/rotaCerta'] = rc; upd[k + '/rotaCertaFonte'] = 'romaneio'; n++; }
       else if (!r.rotaCertaSpx) { upd[k + '/foraRomaneio'] = true; n++; }
     });
-    if (n) fbdb().ref(base()).update(upd).catch(function () {});
+    if (n && !giaNaoAlteraCG()) fbdb().ref(base()).update(upd).catch(function () {});
   }
 
   /* ---------- estado derivado de cada incorreto ---------- */
@@ -225,7 +225,7 @@
   function renderAll() { try { renderLeader(); } catch (e) { console.warn('[GIA-INC]', e); } try { renderMesaCards(); } catch (e) { console.warn('[GIA-INC]', e); } }
 
   /* ---------- integração: seção, botão de menu e gancho de abertura (só adiciona) ---------- */
-  function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
+  function canSee() { var u = curUser(); if (!u || isMesa() || giaOutroHub(u)) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
   function inject() {
     if (!$(VIEW)) { var holder = doc.querySelector('.content-scroll') || ($('view-auditoria-alertas') && $('view-auditoria-alertas').parentElement); if (holder) holder.insertAdjacentHTML('beforeend', '<section id="' + VIEW + '" class="view-section"><div id="inc-root"></div></section>'); }
     var anchor = doc.querySelector('.nav-item[onclick*="view-auditoria-alertas"]');

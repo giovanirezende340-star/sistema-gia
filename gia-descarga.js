@@ -26,7 +26,7 @@
 
   /* ---------- Firebase ---------- */
   function bind() {
-    var d = fbdb(); if (!d) return;
+    var d = fbdb(); if (!d || giaOutroHub()) return;
     var day = S.day || opDayNow(), key = day + '|' + S.corte;
     if (S.boundKey === day) return;
     S.unsubs.forEach(function (u) { try { u(); } catch (_) {} }); S.unsubs = []; S.nodes = {}; S.estados = {}; S.boundKey = day;
@@ -282,7 +282,7 @@
   function renderAll() { try { var a = $('view-descarga'); if (a && a.classList.contains('active')) renderDescarga(); var b = $('view-xpt'); if (b && b.classList.contains('active')) renderXpt(); } catch (e) { console.warn('[GIA-DESC]', e); } }
 
   /* ---------- integração (só adiciona seções e botões; não altera o que existe) ---------- */
-  function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
+  function canSee() { var u = curUser(); if (!u || isMesa() || giaOutroHub(u)) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
   var VIEWS = [{ id: 'view-descarga', root: 'desc-root', label: 'Descarregamento', title: 'Torre de Controle / Descarregamento', nav: 'data-desc-nav', render: renderDescarga }, { id: 'view-xpt', root: 'xpt-root', label: 'XPT expedido', title: 'Torre de Controle / XPT expedido', nav: 'data-xpt-nav', render: renderXpt }];
   function inject() {
     var anchor = doc.querySelector('.nav-item[onclick*="view-recebimento"]'), prev = anchor;

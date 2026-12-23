@@ -14,7 +14,7 @@
   var curUser = function () { try { return typeof currentUser !== 'undefined' ? currentUser : null; } catch (_) { return null; } };
   var role = function () { var u = curUser(); return String((u && u.role) || '').toUpperCase(); };
   var isMesa = function () { try { return typeof isMesaMode !== 'undefined' && !!isMesaMode; } catch (_) { return false; } };
-  var pode = function () { var r = role(); return !isMesa() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR' || r === 'GESTOR'); };
+  var pode = function () { var r = role(); return !isMesa() && !giaOutroHub() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR' || r === 'GESTOR'); };
   var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
   var opsKey = function (v) { var d = String(v || '').replace(/\D/g, ''); return d ? 'ops' + d : ''; };
   var gdb = function () { try { return typeof db !== 'undefined' ? db : null; } catch (_) { return null; } };
@@ -47,7 +47,7 @@
     return '';
   }
   function aprenderNomes() {
-    var d = fbdb(); if (!d) return; var up = {};
+    var d = fbdb(); if (!d || giaNaoAlteraCG()) return; var up = {};
     try { (global.GIA_CENTRAL.hourlyModel().operators || []).forEach(function (o) { var k = opsKey(o.ops); if (k && o.name && S.nomes[k] !== o.name) up[k] = String(o.name).slice(0, 60); }); } catch (_) {}
     if (Object.keys(up).length) d.ref('giaFm/opsNomes').update(up).catch(function () {});
   }
@@ -162,6 +162,7 @@
   doc.addEventListener('click', function (e) {
     var t = e.target; if (!t || !t.getAttribute) return;
     var add = t.getAttribute('data-esc-add'); if (add) { arrDe(add).push({}); S.dirty = true; var f0 = doc.activeElement; if (f0 && f0.blur) f0.blur(); render(); return; }
+    if ((t.hasAttribute('data-esc-save') || t.hasAttribute('data-esc-metasave')) && giaNaoAlteraCG()) { alert('Seu acesso vê Campo Grande, mas não altera: você é de outro hub.'); return; }
     if (t.hasAttribute('data-esc-save')) { salvar(); return; }
     if (t.hasAttribute('data-esc-metasave')) { var m = {}; doc.querySelectorAll('[data-esc-meta]').forEach(function (x) { var v = Number(x.value); if (v > 0) m[x.getAttribute('data-esc-meta')] = v; }); var d = fbdb(); if (d) d.ref('giaFm/escalaMeta').set(m).then(function () { alert('Metas salvas.'); }).catch(function (er) { alert('Não salvou: ' + er.message); }); }
   }, true);
