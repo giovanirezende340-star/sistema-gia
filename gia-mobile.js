@@ -104,7 +104,9 @@
     var btn = $('menu-users-btn');
     if (btn) { var grp = btn.closest('.nav-sub'); if (grp) grp.classList.remove('collapsed'); btn.click(); }
     setOpen(false);
-    setTimeout(function () { var el = (id && doc.querySelector('[data-fm-appr="' + id + '"],[data-fm-rst="' + id + '"]')) || $('fm-access-panel'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #38bdf8'; } }, 600);
+    /* toque no aviso já abre a janela do pedido; a lista pode levar um instante para carregar */
+    if (id) { var n = 0, t = setInterval(function () { var bt = doc.querySelector('[data-fm-appr="' + id + '"],[data-fm-rst="' + id + '"]'); if (bt || ++n > 20) clearInterval(t); if (bt) bt.click(); }, 300); }
+    else setTimeout(function () { var el = $('fm-access-panel'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #38bdf8'; } }, 600);
     renderAccess();
   }
   function renderAccess() {
@@ -119,9 +121,11 @@
       .sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
     var badgeHost = $('menu-users-btn');
     if (badgeHost) { var bd = $('gia-acc-badge'); if (pend.length) { if (!bd) { bd = doc.createElement('span'); bd.id = 'gia-acc-badge'; badgeHost.appendChild(bd); } bd.textContent = pend.length; } else if (bd) bd.remove(); }
-    var show = pend.filter(function (r) { return !s[r.id]; });
+    /* na própria tela de aprovação o aviso só cobriria os botões; no celular mostra um por vez */
+    var naTela = $('view-usuarios') && $('view-usuarios').classList.contains('active');
+    var show = naTela ? [] : pend.filter(function (r) { return !s[r.id]; });
     if (!stack) { stack = doc.createElement('div'); stack.id = 'gia-acc-stack'; doc.body.appendChild(stack); }
-    var vis = show.slice(0, 3), mais = show.length - vis.length;
+    var vis = show.slice(0, mq.matches ? 1 : 3), mais = show.length - vis.length;
     var h = vis.map(function (r) { return '<div class="gia-acc-toast" data-id="' + esc(r.id) + '">' + (r.senha ? '🔑 <b>Pedido de nova senha</b>' : '🔔 <b>Nova solicitação de acesso</b>') + '<br>' + esc(r.nome || '—') + (r.ops ? ' (' + esc(r.ops) + ')' : '') + (r.opsAccess ? ' · ' + esc(r.opsAccess) : '') + '<small>Toque para abrir Usuários & Acessos e ' + (r.senha ? 'gerar a senha' : 'aprovar') + ' ou recusar</small></div>'; }).join('') +
       (mais > 0 ? '<div class="gia-acc-toast" data-id="__mais">🔔 + ' + mais + ' pedido(s) pendente(s)</div>' : '');
     if (stack.__h !== h) { stack.innerHTML = h; stack.__h = h; }
