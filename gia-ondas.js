@@ -326,7 +326,8 @@
     });
     return out;
   }
-  /* Lê ao escolher o arquivo; grava só ao clicar em "Carregar Arquivo", com o turno e o dia que estão marcados nessa hora. */
+  /* Lê ao escolher o arquivo; grava só DEPOIS que o romaneio entrou, na onda e no dia em que ele entrou (quem chama é a importação).
+   * Antes gravava no clique: cancelar ou falhar deixava os números de um arquivo na onda de outro, para todos os PCs. */
   var dashArq = null;
   function dashAviso(txt, ruim) {
     var i = $('file-romaneio'); if (!i) return; var b = $('gia-dash-aviso');
@@ -349,20 +350,15 @@
   function gravarDash(file, shift, dia) {
     var me = dashArq && dashArq.file === file ? dashArq : lerEscolhido(file);
     return me.p.then(function (d) {
-      if (!d) return;
-      d = Object.assign({}, d, { arquivo: String(file.name || '').slice(0, 80), at: new Date().toISOString(), onda: shift });
-      var day = dia || d.expedicao || (D() ? diaRom() : new Date().toLocaleDateString('en-CA', { timeZone: TZ }));
-      try { localStorage.setItem('giaRomDash_' + day + '_' + shift, JSON.stringify(d)); } catch (_) {}
-      S.dash = S.dash || {}; S.dash[day + '_' + shift] = d;
-      var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + day + '/' + shift).set(d); } catch (_) {} }
+      var k = dia + '_' + shift, velho = (S.dash || {})[k];
+      if (!d && velho && velho.aba === 'manual') return;              // arquivo sem dashboard não apaga o que foi digitado
+      d = Object.assign({}, d || { aba: '' }, { arquivo: String(file.name || '').slice(0, 80), at: new Date().toISOString(), onda: shift });   // sem dashboard: os números do arquivo anterior desta onda deixam de valer
+      try { localStorage.setItem('giaRomDash_' + k, JSON.stringify(d)); } catch (_) {}
+      S.dash = S.dash || {}; S.dash[k] = d;
+      var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + dia + '/' + shift).set(d); } catch (_) {} }
       try { render(); } catch (_) {}
     });
   }
-  doc.addEventListener('click', function (e) {
-    var b = e.target && e.target.closest && e.target.closest('#gia-import-button'); if (!b || b.disabled) return;
-    var f = $('file-romaneio'), file = f && f.files && f.files[0]; if (!file) return;
-    gravarDash(file, String(($('romaneio-turno') || {}).value || 'AM1').toUpperCase(), ($('romaneio-dia') || {}).value || '');
-  }, true);
   /* No Android o filtro por extensão deixa o romaneio "apagado" (não dá para tocar nele). No celular aceita qualquer arquivo; o leitor confere o conteúdo. */
   function liberarArquivo() { var i = $('file-romaneio'); if (i && i.hasAttribute('accept') && (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (global.matchMedia && matchMedia('(pointer:coarse)').matches))) i.removeAttribute('accept'); }
   liberarArquivo(); setTimeout(liberarArquivo, 1500);
@@ -376,7 +372,20 @@
     var ref = db.ref('giaFm/romDash/' + day), fn = function (sn) { var o = sn.val() || {}; Object.keys(o).forEach(function (k) { S.dash[day + '_' + k] = o[k]; }); };
     ref.on('value', fn, function () {}); S.dashOff = function () { ref.off('value', fn); };
   }
-  function dashDe(M, id) { var k = M.day + '_' + id; if (S.dash && S.dash[k]) return S.dash[k]; try { var x = localStorage.getItem('giaRomDash_' + k); return x ? JSON.parse(x) : null; } catch (_) { return null; } }
+  function dashBruta(day, id) { var k = day + '_' + id; if (S.dash && S.dash[k]) return S.dash[k]; try { var x = localStorage.getItem('giaRomDash_' + k); return x ? JSON.parse(x) : null; } catch (_) { return null; } }
+  /* Duas ondas com a mesma dashboard = números de um arquivo gravados na onda errada. Fica com eles a onda cujo romaneio tem a quantidade
+   * mais perto do roteirizado; a outra usa a contagem dos próprios BRs. Nada é apagado. Devolve a onda dona, ou '' se não há troca. */
+  function dashTrocada(M, id) {
+    var d = dashBruta(M.day, id), dono = ''; if (!d || d.roteirizado == null || d.disponivel == null) return '';
+    var dist = function (i) { var o = M.ondas.filter(function (x) { return x.id === i; })[0]; return o && o.loaded && o.romaneio ? Math.abs(o.romaneio - d.roteirizado) : null; }, meu = dist(id);
+    if (meu == null) return '';
+    ['AM1', 'AM2', 'PM'].forEach(function (j) {
+      if (j === id) return; var e = dashBruta(M.day, j), x = dist(j);
+      if (e && x != null && x < meu && ['disponivel', 'roteirizado', 'lh', 'backlog'].every(function (k) { return e[k] === d[k]; })) dono = j;
+    });
+    return dono;
+  }
+  function dashDe(M, id) { return dashTrocada(M, id) ? null : dashBruta(M.day, id); }
   /* OFF fica fora do romaneio só no sábado PM e no domingo inteiro: aí o excedente da carreta é XPT + OFF; nos outros dias é XPT */
   function excRotulo(o, dsh) {
     var dia = (dsh && dsh.producao) || null; if (!dia) return 'XPT';
@@ -743,7 +752,7 @@
       if (!o.loaded) return;
       var d = dashDe(M, o.id) || {}, rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan[o.id];
       var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null;
-      out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null,
+      out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null, dashDe: dashTrocada(M, o.id),
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
         bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, amanha: jw ? jw.amanha : 0, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
@@ -758,6 +767,6 @@
   setInterval(function () { try { inject(); var v = ['view-dashboard', 'view-descarga', 'view-xpt', 'view-inventario', 'view-romaneio'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); }); if (v && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { bipStats: bipStats, bindPool: poolKpis, cards: cards, salvarDashManual: salvarDashManual, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { bipStats: bipStats, bindPool: poolKpis, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
