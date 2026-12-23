@@ -87,42 +87,46 @@
   /* fecha a gaveta ao escolher uma tela */
   doc.addEventListener('click', function (e) { if (!mq.matches) return; var it = e.target && e.target.closest && e.target.closest('#mainSidebar .nav-item'); if (it) setTimeout(function () { setOpen(false); }, 50); }, true);
 
-  /* ---------------- (2) aviso de solicitação de acesso ---------------- */
-  var A = { bound: false, reqs: {}, seenKey: '' };
+  /* ---------------- (2) aviso de solicitação de acesso e de nova senha ---------------- */
+  var A = { bound: false, boundRst: false, reqs: {}, resets: {}, seenKey: '' };
   var user = function () { try { return typeof currentUser !== 'undefined' ? currentUser : null; } catch (_) { return null; } };
   var isAdmin = function () { var u = user(); return !!u && String(u.role || '').toUpperCase() === 'ADMIN'; };
   var fbdb = function () { try { return global.firebase && firebase.apps && firebase.apps.length && firebase.database ? firebase.database() : null; } catch (_) { return null; } };
   function seen() { var u = user(); var k = 'giaAccSeen_' + (u ? (u.id || u.username || 'admin') : 'x'); A.seenKey = k; try { return JSON.parse(global.localStorage.getItem(k) || '{}'); } catch (_) { return {}; } }
   function markSeen(id) { var s = seen(); s[id] = Date.now(); try { global.localStorage.setItem(A.seenKey, JSON.stringify(s)); } catch (_) {} }
   function bindAccess() {
-    if (A.bound || !isAdmin()) return; var db = fbdb(); if (!db) return; A.bound = true;
-    db.ref('giaAccess/requests').on('value', function (sn) { A.reqs = sn.val() || {}; renderAccess(); }, function () { A.bound = false; });
+    if (!isAdmin()) return; var db = fbdb(); if (!db) return;
+    if (!A.bound) { A.bound = true; db.ref('giaAccess/requests').on('value', function (sn) { A.reqs = sn.val() || {}; renderAccess(); }, function () { A.bound = false; }); }
+    if (!A.boundRst) { A.boundRst = true; db.ref('giaAccess/resets').on('value', function (sn) { A.resets = sn.val() || {}; renderAccess(); }, function () { A.boundRst = false; }); }
   }
   function abrirAprovacao(id) {
     markSeen(id);
     var btn = $('menu-users-btn');
     if (btn) { var grp = btn.closest('.nav-sub'); if (grp) grp.classList.remove('collapsed'); btn.click(); }
     setOpen(false);
-    setTimeout(function () { var el = (id && doc.querySelector('[data-fm-req="' + id + '"],[data-req-id="' + id + '"]')) || $('fm-access-panel'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #38bdf8'; } }, 600);
+    setTimeout(function () { var el = (id && doc.querySelector('[data-fm-appr="' + id + '"],[data-fm-rst="' + id + '"]')) || $('fm-access-panel'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #38bdf8'; } }, 600);
     renderAccess();
   }
   function renderAccess() {
     var stack = $('gia-acc-stack');
     if (!isAdmin()) { if (stack) stack.innerHTML = ''; return; }
     var u = user() || {}, s = seen();
-    var pend = Object.keys(A.reqs).map(function (k) { var r = A.reqs[k] || {}; r.id = r.id || k; return r; })
-      .filter(function (r) { return String(r.status || '').toUpperCase() === 'PENDENTE' && (!u.hubKey || !r.hubKey || r.hubKey === u.hubKey); })
+    /* admin com alcance de todos os hubs é avisado de todos; só o admin preso a um hub vê apenas o dele. Pedido de senha não traz o hub: avisa sempre. */
+    var soMeuHub = u.hubScope === 'HUB' && u.hubKey;
+    var lista = function (o, senha) { return Object.keys(o).map(function (k) { return Object.assign({}, o[k], { id: (o[k] && o[k].id) || k, senha: senha }); }); };
+    var pend = lista(A.reqs, false).concat(lista(A.resets, true))
+      .filter(function (r) { return String(r.status || '').toUpperCase() === 'PENDENTE' && (!soMeuHub || !r.hubKey || r.hubKey === u.hubKey); })
       .sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
     var badgeHost = $('menu-users-btn');
     if (badgeHost) { var bd = $('gia-acc-badge'); if (pend.length) { if (!bd) { bd = doc.createElement('span'); bd.id = 'gia-acc-badge'; badgeHost.appendChild(bd); } bd.textContent = pend.length; } else if (bd) bd.remove(); }
     var show = pend.filter(function (r) { return !s[r.id]; });
     if (!stack) { stack = doc.createElement('div'); stack.id = 'gia-acc-stack'; doc.body.appendChild(stack); }
     var vis = show.slice(0, 3), mais = show.length - vis.length;
-    var h = vis.map(function (r) { return '<div class="gia-acc-toast" data-id="' + esc(r.id) + '">🔔 <b>Nova solicitação de acesso</b><br>' + esc(r.nome || '—') + (r.ops ? ' (' + esc(r.ops) + ')' : '') + (r.opsAccess ? ' · ' + esc(r.opsAccess) : '') + '<small>Toque para abrir Usuários & Acessos e aprovar ou recusar</small></div>'; }).join('') +
-      (mais > 0 ? '<div class="gia-acc-toast" data-id="__mais">🔔 + ' + mais + ' solicitação(ões) pendente(s)</div>' : '');
+    var h = vis.map(function (r) { return '<div class="gia-acc-toast" data-id="' + esc(r.id) + '">' + (r.senha ? '🔑 <b>Pedido de nova senha</b>' : '🔔 <b>Nova solicitação de acesso</b>') + '<br>' + esc(r.nome || '—') + (r.ops ? ' (' + esc(r.ops) + ')' : '') + (r.opsAccess ? ' · ' + esc(r.opsAccess) : '') + '<small>Toque para abrir Usuários & Acessos e ' + (r.senha ? 'gerar a senha' : 'aprovar') + ' ou recusar</small></div>'; }).join('') +
+      (mais > 0 ? '<div class="gia-acc-toast" data-id="__mais">🔔 + ' + mais + ' pedido(s) pendente(s)</div>' : '');
     if (stack.__h !== h) { stack.innerHTML = h; stack.__h = h; }
   }
-  doc.addEventListener('click', function (e) { var t = e.target && e.target.closest && e.target.closest('.gia-acc-toast'); if (!t) return; var id = t.getAttribute('data-id'); if (id === '__mais') { var s = seen(); Object.keys(A.reqs).forEach(function (k) { if (!s[k]) markSeen(k); }); abrirAprovacao(''); } else abrirAprovacao(id); });
+  doc.addEventListener('click', function (e) { var t = e.target && e.target.closest && e.target.closest('.gia-acc-toast'); if (!t) return; var id = t.getAttribute('data-id'); if (id === '__mais') { var s = seen(); Object.keys(A.reqs).concat(Object.keys(A.resets)).forEach(function (k) { if (!s[k]) markSeen(k); }); abrirAprovacao(''); } else abrirAprovacao(id); });
 
   function init() {
     if (!$('gia-mobile-css')) { var st = doc.createElement('style'); st.id = 'gia-mobile-css'; st.textContent = css; doc.head.appendChild(st); }
