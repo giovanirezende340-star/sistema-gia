@@ -93,6 +93,7 @@
         var prep = await global.GIA_FAST_IMPORT.prepare(file, shift);
         if (!prep.rows || !prep.rows.length) throw new Error('Arquivo sem linhas válidas.');
         await put(KEY(alvo, shift), { day: alvo, shift: prep.shift || shift, rows: prep.rows, importStats: prep.importStats || null, fileName: String(file.name || '').slice(0, 80), savedAt: new Date().toISOString() });
+        try { global.GIA_ONDAS.gravarDash(file, shift, alvo); } catch (_) {}
         aviso('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado (' + prep.rows.length.toLocaleString('pt-BR') + ' linhas). Entra sozinho em ' + br(alvo) + ' às 00h. O de hoje continua igual.', 'ok');
         alert('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado.\n\nEle entra sozinho no dia ' + br(alvo) + ' à meia-noite (com o G.ia aberto) ou quando você abrir o G.ia nesse dia.\nO romaneio de hoje NÃO mudou.');
         return { stashed: true, day: alvo, shift: shift, rows: prep.rows.length };
