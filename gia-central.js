@@ -16,6 +16,7 @@
   const central = { hourly: {}, hourlyLocal: null, liveActive: {}, liveAll: {}, metas: {}, historyDays: [], histModel: null };
   const bound = { key: '', refs: [] };
   const applying = {};
+  const publishing = {};
   const autoPublished = {};
   const ui = { open: {} };
   let localAuditAt = 0;
@@ -198,78 +199,105 @@
     el.style.color = error ? 'var(--red-realoc)' : 'var(--text-muted)';
   }
   /* PRIVACIDADE: CEP e endereço do cliente não saem do PC que importou. As duas posições seguem vazias para as versões antigas lerem o mesmo formato. */
-  function encodeChunk(pacotes) {
+  function encodeChunk(pacotes, version) {
     const dict = [], idx = new Map();
     const D = (v) => { v = String(v ?? ''); let i = idx.get(v); if (i === undefined) { i = dict.length; dict.push(v); idx.set(v, i); } return i; };
     const p = pacotes.map((x) => [x.spxTn, D(x.at), D(x.cageOriginal), D(x.rotaAtual), D(x.rotaNome), D(x.lhTrip), D(x.ciclo), D(x.cidade), D(x.parcelCategory),
       x.plannedVolumoso ? 1 : 0, D(x.tipo), D(x.locationGroup), D(x.locationLabel), x.lat, x.lng, D(''), '', D(x.city), D(x.neighborhood), x.seq, x.stop]);
-    return JSON.stringify({ d: dict, p });
+    return JSON.stringify({ v: version, d: dict, p });
   }
-  function decodeChunk(json, shift) {
-    const { d, p } = JSON.parse(json);
+  function decodeChunk(json, shift, version) {
+    const { v, d, p } = JSON.parse(json);
+    if (v && version && v !== version) throw new Error('versão');   // parte de outro envio: nunca juntar dois arquivos
     return p.map((r) => ({ spxTn: r[0], at: d[r[1]], cageOriginal: d[r[2]], rotaAtual: d[r[3]], rotaNome: d[r[4]], lhTrip: d[r[5]], ciclo: d[r[6]], cidade: d[r[7]],
       parcelCategory: d[r[8]], plannedVolumoso: r[9] === 1, tipo: d[r[10]] || 'NORMAL', locationGroup: d[r[11]], locationLabel: d[r[12]], lat: r[13], lng: r[14],
       zipcode: d[r[15]], address: r[16], city: d[r[17]], neighborhood: d[r[18]], seq: r[19], stop: r[20], turno: shift }));
   }
   const resumoStats = (st) => { const j = JSON.stringify(st || {}); return j.length <= 3000 ? j : JSON.stringify({ fileName: st.fileName || '', importedAt: st.importedAt || '' }); };
+  /* O romaneio vai para a nuvem numa única gravação: ou entra inteiro ou o anterior continua valendo. Nunca apagar antes de enviar:
+   * o "sem romaneio" do meio do caminho fazia outro PC admin devolver a cópia velha por cima da nova. */
   async function publishRomaneio(shift) {
     if (!isAdmin() || !hasSession()) return;
     const turn = db.turnos?.[shift];
     if (!turn?.pacotes?.length) return;
     const day = turn.operationDay || giaDayKey();
-    const base = `romaneio/${day}/${shift}`;
     const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const antes = central.metas[shift]; let meta = null;
+    publishing[shift] = version;                  // enquanto envia, este PC não baixa a versão anterior por cima da que está enviando
     try {
       setNote(T('A enviar o romaneio __GIA0__ para todos…', shift));
-      autoPublished[shift + day] = true;          // apagar o meta antigo avisa 'sem romaneio' e disparava um segundo envio junto
-      await ref(base).remove();
-      const size = 1500, chunks = Math.ceil(turn.pacotes.length / size);
-      for (let i = 0; i < chunks; i += 1) {
-        await ref(`${base}/chunks/${i}`).set(encodeChunk(turn.pacotes.slice(i * size, (i + 1) * size)));
-        setNote(T('A enviar o romaneio __GIA0__… __GIA1__/__GIA2__', shift, i + 1, chunks));
+      autoPublished[shift + day] = true;
+      turn.syncVersion = ''; turn.syncPending = turn.syncPending || new Date().toISOString();          // se a página fechar no meio, o envio é refeito ao abrir
+      saveDB(false);
+      const size = 1500, total = Math.ceil(turn.pacotes.length / size), chunks = {};
+      for (let i = 0; i < total; i += 1) {
+        chunks[i] = encodeChunk(turn.pacotes.slice(i * size, (i + 1) * size), version);
+        await new Promise((ok) => setTimeout(ok, 0));          // PC fraco: não trava a tela
       }
-      turn.syncVersion = version;                 // antes do meta: o aviso da nuvem chega na hora e não pode baixar de volta o próprio romaneio
-      await ref(`${base}/meta`).set({ version, day, shift, uploadedAt: new Date().toISOString(), uploadedBy: currentUser?.id || '', packages: turn.pacotes.length,
-        routes: turn.rotas.length, chunks, routesJson: JSON.stringify(turn.rotas), importStats: resumoStats(turn.importStats) });
+      meta = { version, day, shift, uploadedAt: new Date().toISOString(), uploadedBy: currentUser?.id || '',
+        packages: turn.pacotes.length, routes: turn.rotas.length, chunks: total, routesJson: JSON.stringify(turn.rotas), importStats: resumoStats(turn.importStats) };
+      if (day === giaDayKey()) central.metas[shift] = meta;
+      await ref(`romaneio/${day}/${shift}`).set({ chunks, meta });
+      turn.syncVersion = version; turn.syncPending = '';
       saveDB(false);
       setNote(T('Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos os admins.', shift, num(turn.pacotes.length)));
-    } catch (error) { if (turn.syncVersion === version) turn.syncVersion = ''; setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
+    } catch (error) { if (meta && central.metas[shift] === meta) central.metas[shift] = antes; setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
+    finally {
+      if (publishing[shift] === version) {
+        publishing[shift] = '';
+        const last = central.metas[shift];        // outro PC enviou logo depois: vale o último da nuvem
+        if (last && last.version !== version) onMetaValue(shift, last);
+      }
+    }
   }
   async function applyRomaneio(shift, meta) {
-    if (!isAdmin() || applying[shift]) return;
-    if (db.turnos?.[shift]?.syncVersion === meta.version) return;
+    if (!isAdmin() || applying[shift] || publishing[shift]) return;
+    const old = db.turnos?.[shift] || {};
+    if (old.syncVersion === meta.version) return;
     applying[shift] = true;
+    let trocou = false;
     try {
       const day = meta.day, pacotes = [];
       for (let i = 0; i < Number(meta.chunks || 0); i += 1) {
         setNote(T('A receber o romaneio __GIA0__… __GIA1__/__GIA2__', shift, i + 1, meta.chunks));
         const snap = await ref(`romaneio/${day}/${shift}/chunks/${i}`).once('value');
         if (!snap.exists()) throw new Error(`#${i + 1}`);
-        decodeChunk(snap.val(), shift).forEach((p) => pacotes.push(p));
+        decodeChunk(snap.val(), shift, meta.version).forEach((p) => pacotes.push(p));
       }
       if (pacotes.length !== Number(meta.packages)) throw new Error('BR');
+      if (publishing[shift] || (db.turnos?.[shift]?.pacotes || null) !== (old.pacotes || null)) { trocou = true; return; }   // importaram outro arquivo neste PC durante o download
+      const now = db.turnos?.[shift] || {};
       const rotas = JSON.parse(meta.routesJson || '[]').map((r) => ({ ...r, turno: shift }));
       let importStats = {}; try { importStats = JSON.parse(meta.importStats || '{}'); } catch (_) {}
-      const old = db.turnos?.[shift] || {};
-      db.turnos[shift] = { ...old, operationDay: day, rotas, pacotes, received: Number(old.received || 0), finalized: Boolean(old.finalized), finalizedAt: old.finalizedAt || '', importStats, syncVersion: meta.version };
+      db.turnos[shift] = { ...now, operationDay: day, rotas, pacotes, received: Number(now.received || 0), finalized: Boolean(now.finalized), finalizedAt: now.finalizedAt || '', importStats, syncVersion: meta.version, syncPending: '' };
       rebuildConsolidatedRomaneio();
       saveDB(false);
       global.giaFastInvalidate?.();
       renderAll();
       setNote(T('Romaneio __GIA0__ recebido da nuvem: __GIA1__ BRs, __GIA2__ rotas.', shift, num(pacotes.length), num(rotas.length)));
     } catch (error) { setNote(T('Falha ao receber o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
-    finally { applying[shift] = false; }
+    finally {
+      applying[shift] = false;
+      const last = central.metas[shift];          // chegou versão mais nova durante o download: baixa a nova
+      if (last && (trocou || last.version !== meta.version)) onMetaValue(shift, last);
+    }
   }
-  function onMeta(shift, snap) {
-    const meta = snap.val();
-    central.metas[shift] = meta || null;
-    if (meta) { applyRomaneio(shift, meta); return; }
+  function onMetaValue(shift, meta) {
+    if (publishing[shift]) return;
     const turn = db.turnos?.[shift];
     const today = giaDayKey();
-    if (turn?.pacotes?.length && (turn.operationDay || today) === today && !autoPublished[shift + today]) {
-      autoPublished[shift + today] = true;
-      publishRomaneio(shift);
+    const hoje = turn?.pacotes?.length && (turn.operationDay || today) === today;
+    if (meta) {
+      // importado neste PC depois do que está na nuvem e ainda não enviado (caiu a internet ou fechou a página): envia em vez de perder
+      const pendente = hoje && turn.syncPending && String(turn.syncPending) > String(meta.uploadedAt || '');
+      if (!pendente) { applyRomaneio(shift, meta); return; }
     }
+    // só envia sozinho o que nunca veio da nuvem nem foi enviado; cópia recebida de outro PC nunca volta para lá
+    if (hoje && !turn.syncVersion && !autoPublished[shift + today]) publishRomaneio(shift);
+  }
+  function onMeta(shift, snap) {
+    central.metas[shift] = snap.val() || null;
+    onMetaValue(shift, central.metas[shift]);
   }
 
   /* O ID da tarefa VT leva a data de Singapura (UTC+8): depois das 12h de Campo Grande já é "amanhã".
@@ -912,9 +940,19 @@
   const originalParse = global.parseRowsToDB;
   if (typeof originalParse === 'function') {
     global.parseRowsToDB = async function giaParseAndShare(rows, shift) {
-      const result = await originalParse.apply(this, arguments);
-      publishRomaneio(shift || 'AM1');
-      return result;
+      const onda = shift || 'AM1';
+      publishing[onda] = 'importando';            // o que vier da nuvem no meio da importação espera ela acabar
+      let ok = false;
+      try {
+        const result = await originalParse.apply(this, arguments);
+        ok = true;
+        if (db.turnos?.[onda]) db.turnos[onda].syncPending = '';
+        return result;
+      } finally {
+        publishing[onda] = '';
+        if (ok) publishRomaneio(onda);
+        else if (central.metas[onda]) onMetaValue(onda, central.metas[onda]);
+      }
     };
   }
   const originalReceb = global.renderRecebimento;
