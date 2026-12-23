@@ -384,7 +384,7 @@
     <p class="sub">Gestão Inteligente de Alocação, Auditoria & Operação</p>
     <div class="form-group">
       <label>Usuário / Matrícula Operacional</label>
-      <input type="text" id="login-user" class="form-control" placeholder="Ex: admin ou ops68103" />
+      <input type="text" id="login-user" class="form-control" placeholder="Seu e-mail ou OPS" />
     </div>
     <div class="form-group">
       <label>Senha de Acesso</label>
@@ -1386,10 +1386,7 @@ const defaultDB = {
     capUtil: 10,
     dailyGoal: 29000
   },
-  users: [
-    { id: 'admin', name: 'Administrador do Hub', pass: 'gia2026', role: 'ADMIN' },
-    { id: 'ops68103', name: 'Conferente Triagem', pass: '1234', role: 'OPERADOR' }
-  ],
+  users: [], // sem usuário nem senha no código: cada pessoa entra com a própria conta (Firebase)
   rotas: [],
   pacotes: [],
   turnos: {
@@ -1430,12 +1427,8 @@ function loadDB() {
     const raw = localStorage.getItem(DB_KEY);
     if (!raw) return cloneData(defaultDB);
     const parsed = JSON.parse(raw);
-    const mergedUsers = Array.isArray(parsed.users) && parsed.users.length
-      ? parsed.users.map((u) => (u.id && u.id.toLowerCase() === 'admin' ? { ...u, pass: 'gia2026' } : u))
-      : cloneData(defaultDB.users);
-    if (!mergedUsers.some((u) => u.id && u.id.toLowerCase() === 'admin')) {
-      mergedUsers.unshift({ id: 'admin', name: 'Administrador do Hub', pass: 'gia2026', role: 'ADMIN' });
-    }
+    // o antigo "admin" local (senha no código público) foi desativado: sai também dos PCs onde ficou guardado
+    const mergedUsers = (Array.isArray(parsed.users) ? parsed.users : []).filter((u) => u && u.id && u.id.toLowerCase() !== 'admin');
     return {
       ...cloneData(defaultDB),
       ...parsed,
@@ -4503,6 +4496,7 @@ window.GIA_STORAGE_READY.then(function bootstrap() {
   if (savedSession) {
     try {
       currentUser = JSON.parse(savedSession);
+      if (!currentUser || (String(currentUser.id).toLowerCase() === 'admin' && !currentUser.cloud)) { currentUser = null; sessionStorage.removeItem(SESSION_KEY); throw new Error('sessão do admin antigo'); }
       iniciarApp();
       return;
     } catch {}
@@ -6187,6 +6181,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=61"></script>
+  <script src="gia-central.js?v=62"></script>
 </body>
 </html>

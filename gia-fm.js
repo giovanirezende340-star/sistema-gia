@@ -365,6 +365,9 @@
       };
     });
   }
+  /* dono do sistema: controle total. Só vale depois que o Firebase confere e-mail e senha; aqui fica só o resumo do e-mail, não o e-mail. */
+  const DONO = '31e230480bcc06b8359d520908f93126778c33b4220e107955fc04e17cbe3611';
+  async function ehDono(us) { try { return !!(us && us.email) && (await sha256(us.email.trim().toLowerCase())) === DONO; } catch (_) { return false; } }
   async function cloudLogin(u, p) {
     const isMail = /@/.test(u); const key = idKey(u); await fb();
     let v = 1; if (!isMail) { try { const l = await fbGet(`giaLogin/${key}`); v = (l && l.v) || 1; } catch (_) {} }
@@ -372,6 +375,7 @@
     let cred; try { cred = await firebase.auth().signInWithEmailAndPassword(isMail ? u.trim() : loginEmail(key, v), p); } catch (_) { return null; }
     let rec = null;
     try { const k = await fbGet(`giaUid/${cred.user.uid}`); if (k) rec = await fbGet(`giaProfiles/${k}`); } catch (_) {}
+    if (await ehDono(cred.user)) rec = { id: 'giovani', name: 'Giovani Rezende', hubName: defaultHub(), hubKey: hubKey(defaultHub()), ...(rec || {}), role: 'ADMIN', allowedViews: 'ALL', hubScope: 'ALL', opsAccess: '', active: true };
     if (!rec || rec.active === false) { try { await firebase.auth().signOut(); } catch (_) {} fbReady = null; return null; }
     return rec;
   }
