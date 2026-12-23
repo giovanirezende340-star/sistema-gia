@@ -3,7 +3,7 @@
  *  • Visão Geral do Dia  → ondas separadas: "ao vivo" no topo, cartões por onda, resultado do dia.
  *  • Recebimento (Meta e Ritmo) → meta/ritmo por onda; ranking único, do maior para o menor; produção por hora.
  *  • Mapas → OpenStreetMap (a Carto passou a exigir chave) mantendo o visual escuro.
- *  • Romaneio e Ao Vivo compartilhados com todos os admins; Histórico por data.
+ *  • Romaneio: ADMIN e ANALISTA enviam; ADMIN, ANALISTA, LIDER e GESTOR de Campo Grande recebem sozinhos. Ao Vivo para todos; Histórico por data.
  *  • Todos os textos novos seguem o idioma escolhido em Configurações → Idioma.
  */
 (function giaCentral(global) {
@@ -18,6 +18,8 @@
   const applying = {};
   const publishing = {};
   const autoPublished = {};
+  const envioFalhou = {};          // onda -> syncPending do envio que o banco recusou (não insiste sozinho até recarregar a página)
+  let recebeRecusado = false;
   const ui = { open: {} };
   let localAuditAt = 0;
   let renderTimer = null;
@@ -95,7 +97,22 @@
     'Enviar romaneio para todos': { en: 'Send manifest to everyone', es: 'Enviar manifiesto a todos', zh: '向所有人发送清单' },
     'A enviar o romaneio __GIA0__ para todos…': { en: 'Sending manifest __GIA0__ to everyone…', es: 'Enviando el manifiesto __GIA0__ a todos…', zh: '正在向所有人发送清单 __GIA0__…' },
     'A enviar o romaneio __GIA0__… __GIA1__/__GIA2__': { en: 'Sending manifest __GIA0__… __GIA1__/__GIA2__', es: 'Enviando el manifiesto __GIA0__… __GIA1__/__GIA2__', zh: '正在发送清单 __GIA0__… __GIA1__/__GIA2__' },
-    'Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos os admins.': { en: 'Manifest __GIA0__ sent: __GIA1__ BRs available to all admins.', es: 'Manifiesto __GIA0__ enviado: __GIA1__ BR disponibles para todos los administradores.', zh: '清单 __GIA0__ 已发送：__GIA1__ 个 BR 对所有管理员可用。' },
+    'Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos.': { en: 'Manifest __GIA0__ sent: __GIA1__ BRs available to everyone.', es: 'Manifiesto __GIA0__ enviado: __GIA1__ BR disponibles para todos.', zh: '清单 __GIA0__ 已发送：__GIA1__ 个 BR 对所有人可用。' },
+    'Romaneio de hoje': { en: 'Today’s manifest', es: 'Manifiesto de hoy', zh: '今日清单' },
+    '__GIA0__ BRs · enviado por __GIA1__ às __GIA2__': { en: '__GIA0__ BRs · sent by __GIA1__ at __GIA2__', es: '__GIA0__ BR · enviado por __GIA1__ a las __GIA2__', zh: '__GIA0__ 个 BR · 由 __GIA1__ 于 __GIA2__ 发送' },
+    'já está neste PC': { en: 'already on this PC', es: 'ya está en este PC', zh: '已在此电脑上' },
+    'ainda não chegou neste PC': { en: 'not on this PC yet', es: 'aún no llegó a este PC', zh: '尚未到达此电脑' },
+    'este PC tem outro arquivo, que não foi enviado': { en: 'this PC has a different file that was not sent', es: 'este PC tiene otro archivo que no fue enviado', zh: '此电脑有另一个未发送的文件' },
+    'só neste PC, os outros não veem': { en: 'only on this PC, others cannot see it', es: 'solo en este PC, los demás no lo ven', zh: '仅在此电脑上，其他人看不到' },
+    'Toque em “Enviar romaneio para todos”.': { en: 'Tap “Send manifest to everyone”.', es: 'Toque “Enviar manifiesto a todos”.', zh: '请点击“向所有人发送清单”。' },
+    'enviando…': { en: 'sending…', es: 'enviando…', zh: '正在发送…' },
+    'Seu perfil não envia romaneio. Peça a um analista ou administrador.': { en: 'Your profile cannot send manifests. Ask an analyst or administrator.', es: 'Su perfil no envía manifiestos. Pida a un analista o administrador.', zh: '您的账户无法发送清单，请联系分析员或管理员。' },
+    'o banco recusou por falta de permissão. Avise o administrador.': { en: 'the database refused it: no permission. Tell the administrator.', es: 'la base lo rechazó por falta de permiso. Avise al administrador.', zh: '数据库因权限不足而拒绝，请通知管理员。' },
+    'O banco não deixou este login receber o romaneio. Avise o administrador.': { en: 'The database did not let this login receive the manifest. Tell the administrator.', es: 'La base no permitió que este usuario reciba el manifiesto. Avise al administrador.', zh: '数据库不允许此账户接收清单，请通知管理员。' },
+    'Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.': { en: 'No connection to the database: manifest __GIA0__ has not been sent yet. Keep G.ia open.', es: 'Sin conexión con la base: el manifiesto __GIA0__ aún no fue enviado. Deje G.ia abierto.', zh: '无法连接数据库：清单 __GIA0__ 尚未发送，请保持 G.ia 打开。' },
+    'Dados de exemplo não são enviados.': { en: 'Sample data is not sent.', es: 'Los datos de ejemplo no se envían.', zh: '示例数据不会发送。' },
+    'Nada para enviar: não há romaneio de hoje pendente neste PC.': { en: 'Nothing to send: this PC has no pending manifest for today.', es: 'Nada para enviar: no hay manifiesto de hoy pendiente en este PC.', zh: '没有可发送的内容：此电脑没有今日待发送的清单。' },
+    'Já existe um romaneio __GIA0__ enviado por __GIA1__ às __GIA2__. Trocar pelo deste PC, para todos?': { en: 'There is already a manifest __GIA0__ sent by __GIA1__ at __GIA2__. Replace it with the one on this PC, for everyone?', es: 'Ya existe un manifiesto __GIA0__ enviado por __GIA1__ a las __GIA2__. ¿Cambiarlo por el de este PC, para todos?', zh: '已有清单 __GIA0__，由 __GIA1__ 于 __GIA2__ 发送。是否用此电脑上的清单替换，并对所有人生效？' },
     'Falha ao enviar o romaneio __GIA0__: __GIA1__': { en: 'Failed to send manifest __GIA0__: __GIA1__', es: 'Error al enviar el manifiesto __GIA0__: __GIA1__', zh: '发送清单 __GIA0__ 失败：__GIA1__' },
     'A receber o romaneio __GIA0__… __GIA1__/__GIA2__': { en: 'Receiving manifest __GIA0__… __GIA1__/__GIA2__', es: 'Recibiendo el manifiesto __GIA0__… __GIA1__/__GIA2__', zh: '正在接收清单 __GIA0__… __GIA1__/__GIA2__' },
     'Romaneio __GIA0__ recebido da nuvem: __GIA1__ BRs, __GIA2__ rotas.': { en: 'Manifest __GIA0__ received from the cloud: __GIA1__ BRs, __GIA2__ routes.', es: 'Manifiesto __GIA0__ recibido de la nube: __GIA1__ BR, __GIA2__ rutas.', zh: '已从云端收到清单 __GIA0__：__GIA1__ 个 BR，__GIA2__ 条路线。' },
@@ -123,6 +140,19 @@
   const ref = (path) => firebase.database().ref(`giaLive/${path}`);
   const hasSession = () => { try { return Boolean(global.firebase && firebase.apps?.length && firebase.auth().currentUser); } catch (_) { return false; } };
   const isAdmin = () => Boolean(currentUser && currentUser.role === 'ADMIN' && !isMesaMode);
+  /* Romaneio: quem envia e quem recebe. Aqui é só a tela; quem protege de verdade são as regras do Firebase.
+   * Fora do ADMIN, vale só para login da nuvem (OPS próprio) e dos hubs de Campo Grande: EXTERNO, curso, conta técnica e mesa ficam de fora. */
+  const ROM_ENVIA = ['ADMIN', 'ANALISTA'];
+  const ROM_RECEBE = ['ADMIN', 'ANALISTA', 'LIDER', 'GESTOR'];
+  const hubCG = (nome) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(String(nome || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const romPode = (perfis) => {
+    if (isMesaMode || !currentUser) return false;
+    const r = String(currentUser.role || '').toUpperCase();
+    if (!perfis.includes(r)) return false;
+    return r === 'ADMIN' || Boolean(currentUser.cloud && (hubCG(currentUser.hubName) || (r === 'GESTOR' && currentUser.hubScope === 'ALL')));
+  };
+  const podeEnviar = () => romPode(ROM_ENVIA);
+  const podeReceber = () => romPode(ROM_RECEBE);
   const activeView = () => document.querySelector('.view-section.active')?.id || '';
   const cgNow = () => {
     const f = (opt) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', ...opt, hourCycle: 'h23' }).format(new Date()).slice(0, 2));
@@ -216,13 +246,20 @@
   const resumoStats = (st) => { const j = JSON.stringify(st || {}); return j.length <= 3000 ? j : JSON.stringify({ fileName: st.fileName || '', importedAt: st.importedAt || '' }); };
   /* O romaneio vai para a nuvem numa única gravação: ou entra inteiro ou o anterior continua valendo. Nunca apagar antes de enviar:
    * o "sem romaneio" do meio do caminho fazia outro PC admin devolver a cópia velha por cima da nova. */
+  const romExemplo = (turn) => turn?.pacotes?.[0]?.lhTrip === 'LH exemplo';
+  const quemSou = () => ({ id: String(currentUser?.id || ''), name: String(currentUser?.name || '') });
+  const motivoErro = (error) => (/permission.?denied/i.test(`${error?.code || ''} ${error?.message || ''}`) ? T('o banco recusou por falta de permissão. Avise o administrador.') : (error?.message || String(error)));
   async function publishRomaneio(shift) {
-    if (!isAdmin() || !hasSession()) return;
     const turn = db.turnos?.[shift];
-    if (!turn?.pacotes?.length) return;
+    if (!podeEnviar() || !turn?.pacotes?.length) return;
+    if (romExemplo(turn)) { setNote(T('Dados de exemplo não são enviados.')); return; }
+    if (!hasSession()) { setNote(T('Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.', shift), true); return; }
     const day = turn.operationDay || giaDayKey();
     const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const antes = central.metas[shift]; let meta = null;
+    const quem = (turn.syncPending && turn.syncBy) || quemSou();          // reenvio depois de queda: vale quem carregou o arquivo
+    const demora = setTimeout(() => { if (publishing[shift] === version) setNote(T('Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.', shift), true); }, 30000);
+    envioFalhou[shift] = '';
     publishing[shift] = version;                  // enquanto envia, este PC não baixa a versão anterior por cima da que está enviando
     try {
       setNote(T('A enviar o romaneio __GIA0__ para todos…', shift));
@@ -234,15 +271,16 @@
         chunks[i] = encodeChunk(turn.pacotes.slice(i * size, (i + 1) * size), version);
         await new Promise((ok) => setTimeout(ok, 0));          // PC fraco: não trava a tela
       }
-      meta = { version, day, shift, uploadedAt: new Date().toISOString(), uploadedBy: currentUser?.id || '',
+      meta = { version, day, shift, uploadedAt: new Date().toISOString(), uploadedBy: quem.id, uploadedByName: quem.name,
         packages: turn.pacotes.length, routes: turn.rotas.length, chunks: total, routesJson: JSON.stringify(turn.rotas), importStats: resumoStats(turn.importStats) };
       if (day === giaDayKey()) central.metas[shift] = meta;
       await ref(`romaneio/${day}/${shift}`).set({ chunks, meta });
       turn.syncVersion = version; turn.syncPending = '';
       saveDB(false);
-      setNote(T('Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos os admins.', shift, num(turn.pacotes.length)));
-    } catch (error) { if (meta && central.metas[shift] === meta) central.metas[shift] = antes; setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
+      setNote(T('Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos.', shift, num(turn.pacotes.length)));
+    } catch (error) { if (meta && central.metas[shift] === meta) central.metas[shift] = antes; envioFalhou[shift] = turn.syncPending || 'sim'; setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, motivoErro(error)), true); }
     finally {
+      clearTimeout(demora);
       if (publishing[shift] === version) {
         publishing[shift] = '';
         const last = central.metas[shift];        // outro PC enviou logo depois: vale o último da nuvem
@@ -251,7 +289,7 @@
     }
   }
   async function applyRomaneio(shift, meta) {
-    if (!isAdmin() || applying[shift] || publishing[shift]) return;
+    if (!podeReceber() || applying[shift] || publishing[shift]) return;
     const old = db.turnos?.[shift] || {};
     if (old.syncVersion === meta.version) return;
     applying[shift] = true;
@@ -271,11 +309,12 @@
       let importStats = {}; try { importStats = JSON.parse(meta.importStats || '{}'); } catch (_) {}
       db.turnos[shift] = { ...now, operationDay: day, rotas, pacotes, received: Number(now.received || 0), finalized: Boolean(now.finalized), finalizedAt: now.finalizedAt || '', importStats, syncVersion: meta.version, syncPending: '' };
       rebuildConsolidatedRomaneio();
+      try { giaStorageFingerprint = ''; } catch (_) {}          // mesmo total de BRs que o anterior também precisa ser guardado
       saveDB(false);
       global.giaFastInvalidate?.();
       renderAll();
       setNote(T('Romaneio __GIA0__ recebido da nuvem: __GIA1__ BRs, __GIA2__ rotas.', shift, num(pacotes.length), num(rotas.length)));
-    } catch (error) { setNote(T('Falha ao receber o romaneio __GIA0__: __GIA1__', shift, error.message), true); }
+    } catch (error) { setNote(T('Falha ao receber o romaneio __GIA0__: __GIA1__', shift, motivoErro(error)), true); }
     finally {
       applying[shift] = false;
       const last = central.metas[shift];          // chegou versão mais nova durante o download: baixa a nova
@@ -292,8 +331,57 @@
       const pendente = hoje && turn.syncPending && String(turn.syncPending) > String(meta.uploadedAt || '');
       if (!pendente) { applyRomaneio(shift, meta); return; }
     }
+    if (envioFalhou[shift] && envioFalhou[shift] === turn?.syncPending) return;          // o banco já recusou este arquivo: não fica tentando sem parar
+    // fora do ADMIN só vai sozinho o que a pessoa carregou agora e não terminou de enviar; cópia parada no PC espera o botão
+    if (!isAdmin() && !(turn?.syncPending && turn.operationDay === today)) return;
     // só envia sozinho o que nunca veio da nuvem nem foi enviado; cópia recebida de outro PC nunca volta para lá
     if (hoje && !turn.syncVersion && !autoPublished[shift + today]) publishRomaneio(shift);
+  }
+  /* ---- quadro por onda na tela do romaneio: quem enviou, que horas e se este PC tem o mesmo arquivo ---- */
+  const metaImportado = (meta) => { try { return JSON.parse(meta.importStats || '{}').importedAt || ''; } catch (_) { return ''; } };
+  const mesmoArquivo = (turn, meta) => Boolean(turn?.syncVersion && meta && turn.syncVersion === meta.version && (turn.importStats?.importedAt || '') === metaImportado(meta));
+  const temHoje = (turn) => Boolean(turn?.pacotes?.length && turn.operationDay === giaDayKey() && !romExemplo(turn));
+  const quemEnviou = (meta) => (meta.uploadedByName && meta.uploadedBy ? `${meta.uploadedByName} [${meta.uploadedBy}]` : meta.uploadedByName || meta.uploadedBy || '—');
+  const horaCG = (iso) => { const d = new Date(iso || ''); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }); };
+  function romQuadro() {
+    if (activeView() !== 'view-romaneio') return;
+    let el = document.getElementById('gia-rom-quadro');
+    if (!podeReceber()) { if (el) el.remove(); return; }
+    if (!el) {
+      const host = document.getElementById('gia-import-progress')?.parentElement;
+      if (!host) return;
+      el = document.createElement('div');
+      el.id = 'gia-rom-quadro'; el.setAttribute('data-gia-no-translate', '');
+      el.style.cssText = 'margin-top:14px;font-size:13px;line-height:1.7;';
+      host.appendChild(el);
+    }
+    const ruim = (t) => `<b style="color:var(--red-realoc)">${esc(t)}</b>`;
+    const html = `<b>${esc(T('Romaneio de hoje'))}</b>` + (recebeRecusado ? `<div>${ruim(T('O banco não deixou este login receber o romaneio. Avise o administrador.'))}</div>` : '') + SHIFTS.map((s) => {
+      const meta = central.metas[s], turn = db.turnos?.[s], aqui = temHoje(turn), dica = podeEnviar() ? T('Toque em “Enviar romaneio para todos”.') : T('Seu perfil não envia romaneio. Peça a um analista ou administrador.');
+      let t = '—';
+      if (publishing[s]) t = esc(T('enviando…'));
+      else if (meta) {
+        t = esc(T('__GIA0__ BRs · enviado por __GIA1__ às __GIA2__', num(meta.packages), quemEnviou(meta), horaCG(meta.uploadedAt))) + ' · ';
+        if (mesmoArquivo(turn, meta)) t += esc(T('já está neste PC'));
+        else if (aqui && !applying[s]) t += `${ruim(T('este PC tem outro arquivo, que não foi enviado'))}. ${esc(dica)}`;
+        else t += esc(T('ainda não chegou neste PC'));
+      } else if (aqui) t = `${num(turn.pacotes.length)} BRs · ${ruim(T('só neste PC, os outros não veem'))}. ${esc(dica)}`;
+      return `<div><b>${s}</b>: ${t}</div>`;
+    }).join('');
+    if (el.__html !== html) { el.__html = html; el.innerHTML = html; }
+  }
+  /* botão: só o que os outros ainda não têm; se já houver outro arquivo na nuvem, pergunta antes de trocar */
+  async function enviarPendentes() {
+    let enviou = false, viu = false;
+    for (const s of SHIFTS) {
+      const turn = db.turnos?.[s], meta = central.metas[s];
+      if (!temHoje(turn) || publishing[s] || applying[s] || mesmoArquivo(turn, meta)) continue;
+      viu = true;
+      if (meta && !confirm(T('Já existe um romaneio __GIA0__ enviado por __GIA1__ às __GIA2__. Trocar pelo deste PC, para todos?', s, quemEnviou(meta), horaCG(meta.uploadedAt)))) continue;
+      enviou = true; await publishRomaneio(s);
+    }
+    if (!enviou && !viu) setNote(T('Nada para enviar: não há romaneio de hoje pendente neste PC.'));
+    romQuadro();
   }
   function onMeta(shift, snap) {
     central.metas[shift] = snap.val() || null;
@@ -903,17 +991,18 @@
     }, 350);
   }
   function bindDay() {
-    if (!hasSession()) return;
+    const solta = () => { bound.refs.forEach(([r, l]) => r.off('value', l)); bound.refs = []; bound.key = ''; };
+    if (!hasSession()) { if (bound.key) solta(); return; }          // saiu do login: ao entrar de novo, liga outra vez
     const day = giaDayKey();
-    const key = `${day}|${isAdmin()}`;
+    const key = `${day}|${isAdmin()}|${podeReceber()}|${firebase.auth().currentUser.uid}`;
     if (bound.key === key) return;
-    bound.refs.forEach(([r, l]) => r.off('value', l)); bound.refs = [];
-    bound.key = key;
-    const listen = (path, fn) => { const r = ref(path); const l = (snap) => fn(snap); r.on('value', l, () => {}); bound.refs.push([r, l]); };
+    solta();
+    bound.key = key; central.metas = {}; recebeRecusado = false;
+    const listen = (path, fn, recusou) => { const r = ref(path); const l = (snap) => fn(snap); r.on('value', l, recusou || (() => {})); bound.refs.push([r, l]); };
     listen(`hourly/${day}`, (s) => { central.hourly = s.val() || {}; scheduleRender(); });
     listen(`liveActive/${day}`, (s) => { central.liveActive = s.val() || {}; applyLive(); });
     listen(`liveAll/${day}`, (s) => { central.liveAll = s.val() || {}; applyLive(); });
-    if (isAdmin()) SHIFTS.forEach((shift) => listen(`romaneio/${day}/${shift}/meta`, (s) => onMeta(shift, s)));
+    if (podeReceber()) SHIFTS.forEach((shift) => listen(`romaneio/${day}/${shift}/meta`, (s) => onMeta(shift, s), () => { recebeRecusado = true; }));
     loadHistoryDays();
   }
   global.addEventListener('message', (event) => {
@@ -946,11 +1035,16 @@
       try {
         const result = await originalParse.apply(this, arguments);
         ok = true;
-        if (db.turnos?.[onda]) db.turnos[onda].syncPending = '';
+        const t = db.turnos?.[onda];
+        if (t) {          // carregado agora: marca quem foi e que falta enviar (se cair a internet, vai quando voltar)
+          t.syncBy = quemSou(); t.syncPending = podeEnviar() ? new Date().toISOString() : ''; envioFalhou[onda] = '';
+          saveDB(false);
+        }
         return result;
       } finally {
         publishing[onda] = '';
-        if (ok) publishRomaneio(onda);
+        if (ok && podeEnviar()) publishRomaneio(onda);
+        else if (ok) { if (podeReceber()) setNote(T('Seu perfil não envia romaneio. Peça a um analista ou administrador.'), true); }
         else if (central.metas[onda]) onMetaValue(onda, central.metas[onda]);
       }
     };
@@ -983,13 +1077,13 @@
 
   function addSyncButton() {
     const btn = document.getElementById('gia-import-button');
-    if (!btn || !isAdmin()) return;
     let b = document.getElementById('gia-sync-romaneio');
+    if (!btn || !podeEnviar()) { if (b) b.remove(); return; }
     if (!b) {
       b = document.createElement('button');
       b.id = 'gia-sync-romaneio'; b.className = 'btn btn-secondary';
       b.setAttribute('data-gia-no-translate', '');
-      b.addEventListener('click', async () => { for (const shift of SHIFTS) if (db.turnos?.[shift]?.pacotes?.length) await publishRomaneio(shift); });
+      b.addEventListener('click', enviarPendentes);
       btn.parentElement.appendChild(b);
     }
     const label = T('Enviar romaneio para todos');
@@ -997,7 +1091,7 @@
   }
 
   setInterval(() => {
-    bindDay(); ensureHistoryNav(); addSyncButton();
+    bindDay(); ensureHistoryNav(); addSyncButton(); romQuadro();
     if (activeView() === 'view-dashboard') ovRender();          // ritmo/hora e frescor mudam com o tempo
     if (activeView() === 'view-recebimento') recebimentoRender();
   }, 1500);
