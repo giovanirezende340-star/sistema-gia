@@ -36,6 +36,7 @@ Você atua como a equipe técnica do **G.IA**, sistema logístico do hub (LM e F
 - O banco é o **Firebase Realtime Database**, não o Firestore. As regras ficam no console do Firebase, fora do repositório.
 - O código da extensão também não está aqui. Ela só lê o SPX e grava em `giaFm/*`.
 - **Versões:** ao mudar um módulo, subir o `?v=` dele em `gia-central.js` e o `?v=` do `gia-central.js` no `index.html`. Sem isso os PCs continuam com a versão antiga.
+- **Visual:** `gia-visual.css` dá o mesmo estilo (o do FM) às telas do LM. Cor e cartão se mudam ali; ao mudar, subir o `?v=` dele no `index.html`.
 - Testar com Firebase simulado, nunca gravando no banco real.
 - Sem leitura = mostrar "—", nunca zero nem número inventado.
 - Mostrar OPS e nome de quem fez sempre que o SPX informar.
