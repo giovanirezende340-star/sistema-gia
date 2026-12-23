@@ -64,9 +64,28 @@
     })().catch((e) => { fbReady = null; throw e; });
     return fbReady;
   }
-  async function fbGet(path) { const d = await fb(); return (await d.ref(path).once('value')).val(); }
-  async function fbSet(path, value) { const d = await fb(); await d.ref(path).set(value); }
-  async function fbUpdate(path, value) { const d = await fb(); await d.ref(path).update(value); }
+  /* marca no erro o que estava sendo feito (só o nome da área, nunca o OPS), para a mensagem dizer onde o banco recusou */
+  const comEtapa = (oque, path) => (e) => { try { e.etapa = `${oque} ${String(path).split('/')[0]}`; } catch (_) {} throw e; };
+  async function fbGet(path) { const d = await fb(); return (await d.ref(path).once('value').catch(comEtapa('ler', path))).val(); }
+  async function fbSet(path, value) { const d = await fb(); await d.ref(path).set(value).catch(comEtapa('gravar', path)); }
+  async function fbUpdate(path, value) { const d = await fb(); await d.ref(path).update(value).catch(comEtapa('gravar', path)); }
+  /* quando o banco recusa: mostra como ele enxerga a conta de quem está na tela. Só leitura; não mostra e-mail, OPS nem senha */
+  async function diagnostico(e) {
+    if (!/permission.?denied/i.test(((e && e.code) || '') + ' ' + ((e && e.message) || ''))) return '';
+    const tenta = (p) => Promise.race([p.then((v) => ({ v }), () => ({ negado: true })), new Promise((ok) => setTimeout(() => ok({ demorou: true }), 5000))]);
+    const diz = (x, f) => (x.negado ? 'leitura negada' : x.demorou ? 'sem resposta' : f(x.v));
+    let us = null; try { us = firebase.auth().currentUser; } catch (_) {}
+    const dono = us && !us.isAnonymous && await ehDono(us);
+    const conta = !us ? 'sem login no banco' : us.isAnonymous ? 'anônima' : dono ? 'e-mail do dono' : 'OPS';
+    let perfil = '—', admin = false;
+    if (us && !us.isAnonymous) {
+      const k = await tenta(fbGet(`giaUid/${us.uid}`));
+      if (k.v) { const p = await tenta(fbGet(`giaProfiles/${k.v}`)); admin = !!(p.v && p.v.role === 'ADMIN'); perfil = diz(p, (v) => (v ? roleLabel(v.role) : 'não existe')); } else perfil = diz(k, () => 'não existe');
+    }
+    const lista = diz(await tenta(fbGet('giaProfiles')), () => 'ok');
+    const dica = !us || us.isAnonymous ? 'O login do banco caiu: saia e entre de novo.' : admin ? 'A conta é de administrador, mas a regra do banco recusou.' : 'O banco não reconhece esta conta como administrador.';
+    return `${dica} Mande um print desta mensagem. [conta: ${conta} · perfil no banco: ${perfil} · lista de acessos: ${lista} · parou ao ${(e && e.etapa) || '—'}]`;
+  }
   async function fbListen(path, cb) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val())); }
 
   /* ---------------- Contas reais (Firebase Authentication) ----------------
@@ -1639,7 +1658,7 @@
           await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' });
           safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name} · ${rec.opsAccess})`);
           showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true);
-        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Falha ao criar o acesso (' + ((e && e.code) || (e && e.message) || 'erro') + '). Tente de novo.'; }
+        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Falha ao criar o acesso (' + ((e && e.code) || (e && e.message) || 'erro') + '). Tente de novo.'; const dg = await diagnostico(e); if (dg) msg.textContent = 'O banco recusou. ' + dg; msg.scrollIntoView({ block: 'nearest' }); }
       };
     });
   }
@@ -1689,7 +1708,7 @@
   }
   async function approveReset(id) {
     const r = (st.resets || {})[id]; if (!r) return;
-    const key = idKey(r.ops); let prof = null; try { prof = await fbGet(`giaProfiles/${key}`); } catch (_) {}
+    const key = idKey(r.ops); let prof = null; try { prof = await fbGet(`giaProfiles/${key}`); } catch (e) { const dg = await diagnostico(e); alert('Não consegui ler o cadastro agora. Isso não quer dizer que a pessoa está sem acesso. ' + (dg || 'Confira a internet e tente de novo.')); return; }
     if (!prof) { alert('Esse OPS não tem acesso liberado. Recuse o pedido ou aprove um acesso novo.'); return; }
     const fone = foneOk(prof.phone);              // só o número do cadastro: o do pedido pode ser de qualquer pessoa
     const destino = fone ? `Vai para o WhatsApp do cadastro, final ${fone.slice(-4)}.` : 'Não há WhatsApp no cadastro: a senha aparece só aqui, para entregar pessoalmente.';
@@ -1702,7 +1721,7 @@
       await fbUpdate(`giaProfiles/${key}`, { uid, loginV: v, mustChangePassword: true, active: true, passResetAt: nowIso() });
       await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
       safeLog('PASSWORD_RESET', r.ops, 'Senha redefinida pelo admin');
-    } catch (e) { alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + ').'); return; }
+    } catch (e) { const dg = await diagnostico(e); alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + '). ' + dg); return; }
     modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, r.ops, pass, false));
   }
   /* conta técnica: usada pela extensão G.ia Monitor e por PCs de mesa. Só grava dados do hub dela. */
