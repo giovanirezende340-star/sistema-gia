@@ -1204,7 +1204,8 @@ if (!db.__largeStorage && db.rotas?.length && !Object.values(db.turnos || {}).so
 }
 let currentUser = null;
 /* Cada hub com seus dados (regra do Giovani, 23/12/2026): os dados ao vivo do G.ia são de Campo Grande.
- * Outro hub não vê nem altera; só administrador e gestor veem outros hubs. Aqui é só a tela: no banco quem protege são as regras do Firebase.
+ * Outro hub não vê; só administrador e gestor veem outros hubs. Aqui é só a tela: no banco quem protege são as regras do Firebase.
+ * A trava de gravação é GIA_CENTRAL.outroHub(), em gia-central.js.
  * Cadastro sem hub (contas antigas do PC e mesas) continua valendo como Campo Grande. */
 function giaHubCampoGrande(u) {
   const nome = String((u && u.hubName) || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1215,10 +1216,6 @@ function giaOutroHub(u = currentUser) {
   const r = String((u && u.role) || '').toUpperCase();
   if (!u || r === 'ADMIN' || r === 'GESTOR') return false;
   return r === 'EXTERNO' || !giaHubCampoGrande(u);
-}
-/* não pode gravar em Campo Grande (o gestor de outro hub vê, mas não altera) */
-function giaNaoAlteraCG(u = currentUser) {
-  return giaOutroHub(u) || Boolean(u && String(u.role || '').toUpperCase() === 'GESTOR' && !giaHubCampoGrande(u));
 }
 let mesaSession = loadMesaSession();
 let isMesaMode = new URLSearchParams(window.location.search).get('modo') === 'mesa';
@@ -5970,6 +5967,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=75"></script>
+  <script src="gia-central.js?v=76"></script>
 </body>
 </html>

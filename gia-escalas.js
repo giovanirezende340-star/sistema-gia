@@ -15,6 +15,9 @@
   var role = function () { var u = curUser(); return String((u && u.role) || '').toUpperCase(); };
   var isMesa = function () { try { return typeof isMesaMode !== 'undefined' && !!isMesaMode; } catch (_) { return false; } };
   var pode = function () { var r = role(); return !isMesa() && !giaOutroHub() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR' || r === 'GESTOR'); };
+  /* login de outro hub não grava escala, metas nem nomes de Campo Grande */
+  var outroHub = function () { var c = global.GIA_CENTRAL; return !!(c && c.outroHub && c.outroHub()); };
+  var barrado = function () { if (!outroHub()) return false; alert('O seu login é de outro hub. A escala de Campo Grande não pode ser alterada por ele.'); return true; };
   var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
   var opsKey = function (v) { var d = String(v || '').replace(/\D/g, ''); return d ? 'ops' + d : ''; };
   var gdb = function () { try { return typeof db !== 'undefined' ? db : null; } catch (_) { return null; } };
@@ -47,7 +50,7 @@
     return '';
   }
   function aprenderNomes() {
-    var d = fbdb(); if (!d || giaNaoAlteraCG()) return; var up = {};
+    var d = fbdb(); if (!d || outroHub()) return; var up = {};
     try { (global.GIA_CENTRAL.hourlyModel().operators || []).forEach(function (o) { var k = opsKey(o.ops); if (k && o.name && S.nomes[k] !== o.name) up[k] = String(o.name).slice(0, 60); }); } catch (_) {}
     if (Object.keys(up).length) d.ref('giaFm/opsNomes').update(up).catch(function () {});
   }
@@ -162,13 +165,12 @@
   doc.addEventListener('click', function (e) {
     var t = e.target; if (!t || !t.getAttribute) return;
     var add = t.getAttribute('data-esc-add'); if (add) { arrDe(add).push({}); S.dirty = true; var f0 = doc.activeElement; if (f0 && f0.blur) f0.blur(); render(); return; }
-    if ((t.hasAttribute('data-esc-save') || t.hasAttribute('data-esc-metasave')) && giaNaoAlteraCG()) { alert('Seu acesso vê Campo Grande, mas não altera: você é de outro hub.'); return; }
     if (t.hasAttribute('data-esc-save')) { salvar(); return; }
-    if (t.hasAttribute('data-esc-metasave')) { var m = {}; doc.querySelectorAll('[data-esc-meta]').forEach(function (x) { var v = Number(x.value); if (v > 0) m[x.getAttribute('data-esc-meta')] = v; }); var d = fbdb(); if (d) d.ref('giaFm/escalaMeta').set(m).then(function () { alert('Metas salvas.'); }).catch(function (er) { alert('Não salvou: ' + er.message); }); }
+    if (t.hasAttribute('data-esc-metasave')) { if (barrado()) return; var m = {}; doc.querySelectorAll('[data-esc-meta]').forEach(function (x) { var v = Number(x.value); if (v > 0) m[x.getAttribute('data-esc-meta')] = v; }); var d = fbdb(); if (d) d.ref('giaFm/escalaMeta').set(m).then(function () { alert('Metas salvas.'); }).catch(function (er) { alert('Não salvou: ' + er.message); }); }
   }, true);
   function limpa(a) { return (a || []).filter(function (p) { return p && (p.ops || p.nome); }).map(function (p) { return { ops: opsKey(p.ops) || String(p.ops || '').slice(0, 20), nome: String(p.nome || nomeDe(p.ops) || '').slice(0, 60), ent: p.ent || '', sai: p.sai || '' }; }); }
   function salvar() {
-    var d = fbdb(); if (!d || !pode()) return; var E = S.esc || {}, u = curUser();
+    if (barrado()) return; var d = fbdb(); if (!d || !pode()) return; var E = S.esc || {}, u = curUser();
     var out = { ini: E.ini || TURNO[S.turno].ini, fim: E.fim || TURNO[S.turno].fim, etiq: limpa(E.etiq), exped: limpa(E.exped), vol: limpa(E.vol), ruas: {}, by: String((u && (u.name || u.username)) || ''), at: new Date().toISOString() };
     Object.keys(E.ruas || {}).forEach(function (l) { var a = limpa(E.ruas[l]); if (a.length) out.ruas[l] = a; });
     var nomes = {}; [].concat(out.etiq, out.exped, out.vol).concat([].concat.apply([], Object.keys(out.ruas).map(function (l) { return out.ruas[l]; }))).forEach(function (p) { var k = opsKey(p.ops); if (k && p.nome) nomes[k] = p.nome; });

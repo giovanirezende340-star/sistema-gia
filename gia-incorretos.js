@@ -39,7 +39,7 @@
     on('giaFm/incorretosDiag/' + day, function (v) { S.diag = v; });
     on('giaFm/lmApiEstado/' + day, function (v) { var o = {}; Object.keys(v).forEach(function (k) { o[k] = { at: v[k] && v[k].at, estado: v[k] && v[k].estado, ver: v[k] && v[k].ver, station: v[k] && v[k].station }; }); S.lmApi = o; });
   }
-  function write(path, value) { if (giaNaoAlteraCG()) return Promise.reject(new Error('acesso de outro hub: só leitura')); var d = fbdb(); if (!d) return Promise.reject(new Error('sem Firebase')); return value === null ? d.ref(path).remove() : d.ref(path).set(value); }
+  function write(path, value) { var d = fbdb(); if (!d) return Promise.reject(new Error('sem Firebase')); return value === null ? d.ref(path).remove() : d.ref(path).set(value); }
   var base = function () { return 'giaFm/incorretos/' + (S.boundDay || dayKey()); };
 
   /* ---------- login da mesa -> Firebase (mesa + OPS) ---------- */
@@ -72,6 +72,9 @@
   }
   function resolveRotas() {
     if (isMesa()) return;
+    /* romaneio de outro hub não serve para dizer a rota certa de Campo Grande */
+    var c = global.GIA_CENTRAL, t = (gdb() || {}).turnos || {};
+    if ((c && c.outroHub && c.outroHub()) || Object.keys(t).some(function (k) { return t[k] && t[k].deOutroHub && (t[k].pacotes || []).length; })) return;
     var m = romaneioMap(); if (!m || !fbdb()) return;
     var upd = {}, n = 0;
     Object.keys(S.recs).forEach(function (k) {
@@ -80,7 +83,7 @@
       if (rc) { upd[k + '/rotaCerta'] = rc; upd[k + '/rotaCertaFonte'] = 'romaneio'; n++; }
       else if (!r.rotaCertaSpx) { upd[k + '/foraRomaneio'] = true; n++; }
     });
-    if (n && !giaNaoAlteraCG()) fbdb().ref(base()).update(upd).catch(function () {});
+    if (n) fbdb().ref(base()).update(upd).catch(function () {});
   }
 
   /* ---------- estado derivado de cada incorreto ---------- */
@@ -125,7 +128,7 @@
   function all() { return Object.keys(S.recs).map(function (k) { return derive(k, S.recs[k] || {}); }).filter(function (o) { return o.r && o.r.br; }).sort(function (a, b) { return b.det - a.det; }); }
 
   /* ---------- ações (só dentro do G.ia) ---------- */
-  function act(key, kind) { write(base() + '/' + key + '/' + kind, { by: who(), at: Date.now() }).catch(function (e) { console.warn('[GIA-INC]', e); }); }
+  function act(key, kind) { var c = global.GIA_CENTRAL; if (c && c.outroHub && c.outroHub()) { alert('O seu login é de outro hub. Os incorretos de Campo Grande não podem ser alterados por ele.'); return; } write(base() + '/' + key + '/' + kind, { by: who(), at: Date.now() }).catch(function (e) { console.warn('[GIA-INC]', e); }); }
   global.giaIncAct = act;
   global.giaIncFilter = function (k, v) { S.f[k] = v; renderLeader(); };
   global.giaIncExport = function () {
