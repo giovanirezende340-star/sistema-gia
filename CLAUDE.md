@@ -54,3 +54,8 @@ Regras do que o agente faz depois de conectado:
 - SPX: só leitura, só no login do próprio Giovani.
 - Regras do Firebase e chaves ficam no console do Firebase, fora do repositório. O agente não cria nem pede chave; mudança de regra é feita pelo Giovani.
 - Antes de editar, `git pull` na `main`: outra sessão pode ter mudado o mesmo arquivo. Não sobrescrever com cópia antiga.
+
+## Regras de dados e sala de reuniões
+- Leia `REGRAS-GIA.md` (regras de dados combinadas com o Giovani) e `SALA-DE-REUNIAO.md` (quem faz o quê, decisões e pendências) antes de mexer em números.
+- Os agentes ficam em `.claude/agents/` (coordenador, analistas de logística, inventário e frota, QA de dados, software, segurança, visual).
+- `gia-conferencia.js` confere os números do dia na Visão Geral (só leitura). Ao mudar uma regra em `REGRAS-GIA.md`, alinhar esse módulo.
