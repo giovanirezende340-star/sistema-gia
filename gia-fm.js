@@ -1602,6 +1602,14 @@
   const guessRole = (cargo) => (/Auxiliar/i.test(cargo || '') ? 'OPERADOR_CURSO' : /Gestor/i.test(cargo || '') ? 'GESTOR' : /L[ií]der/i.test(cargo || '') ? 'LIDER' : 'ANALISTA');
   const guessOps = (r) => r.opsAccess || (/Invent/i.test(r.cargo || '') ? 'LM' : /FM/i.test(r.cargo || '') ? 'FM' : '');
   const msgSenha = (nome, ops, pass, novo) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
+  /* acha o acesso pelo OPS mesmo se um lado tem "ops" na frente e o outro só o número; erro de leitura sobe para quem chamou */
+  async function acharPerfil(ops) {
+    const key = idKey(ops), n = key.replace(/^ops/, ''); if (!key) return null;
+    let prof = await fbGet(`giaProfiles/${key}`); if (prof) return { key, prof };
+    if (!/^\d+$/.test(n)) return null;
+    const alt = key === n ? `ops${n}` : n; prof = await fbGet(`giaProfiles/${alt}`);
+    return prof ? { key: alt, prof } : null;
+  }
   /* número de WhatsApp: só dígitos, sem o 55; vazio se não for um telefone com DDD */
   const foneOk = (x) => { let p = String(x || '').replace(/\D/g, '').replace(/^0+/, ''); if (p.length > 11 && p.startsWith('55')) p = p.slice(2); return p.length === 10 || p.length === 11 ? p : ''; };
   const mesmoFone = (a, b) => { a = foneOk(a); b = foneOk(b); return !!a && !!b && a.slice(0, 2) === b.slice(0, 2) && a.slice(-8) === b.slice(-8); };   // com ou sem o 9 na frente
@@ -1632,7 +1640,8 @@
         const roleSel = m.querySelector('#fm-ap-role').value;
         try {
           // OPS que já tem acesso: aprovar de novo trocaria a senha e o WhatsApp dele pelos de quem pediu
-          if (await fbGet(`giaProfiles/${key}`)) { msg.className = 'fm-msg bad'; msg.textContent = 'Esse OPS já tem acesso liberado. Se a pessoa esqueceu a senha, use "Pedidos de nova senha". Para refazer o acesso, remova o atual primeiro.'; return; }
+          const ja = await acharPerfil(r.ops);
+          if (ja) { msg.className = 'fm-msg bad'; msg.textContent = 'Esse OPS já tem acesso liberado (' + (ja.prof.id || ja.key) + ', ' + (ja.prof.name || 'sem nome') + '). Se a pessoa esqueceu a senha, use "Pedidos de nova senha". Para refazer o acesso, remova o atual primeiro.'; return; }
           const { uid, v } = await provisionAccount(key, pass);
           const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, hubScope: m.querySelector('#fm-ap-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
           await fbSet(`giaProfiles/${key}`, rec);
@@ -1689,21 +1698,22 @@
   }
   async function approveReset(id) {
     const r = (st.resets || {})[id]; if (!r) return;
-    const key = idKey(r.ops); let prof = null; try { prof = await fbGet(`giaProfiles/${key}`); } catch (_) {}
-    if (!prof) { alert('Esse OPS não tem acesso liberado. Recuse o pedido ou aprove um acesso novo.'); return; }
+    let achado; try { achado = await acharPerfil(r.ops); } catch (e) { alert('Não consegui ler o cadastro agora (' + ((e && e.code) || (e && e.message) || 'erro') + '). Isso não quer dizer que a pessoa está sem acesso. Confira a internet e, se continuar, saia e entre de novo. O pedido continua pendente.'); return; }
+    if (!achado) { alert(`Não achei acesso liberado para o OPS "${r.ops}".\n\nEle pode ter sido removido ou digitado errado no pedido. Confira a lista "Acessos liberados", no fim desta tela:\n• Se a pessoa está lá com outro OPS, recuse e peça para ela pedir de novo com o OPS da lista.\n• Se não está, recuse e peça para ela usar "Solicitar acesso".`); return; }
+    const { key, prof } = achado, login = prof.id || key;
     const fone = foneOk(prof.phone);              // só o número do cadastro: o do pedido pode ser de qualquer pessoa
     const destino = fone ? `Vai para o WhatsApp do cadastro, final ${fone.slice(-4)}.` : 'Não há WhatsApp no cadastro: a senha aparece só aqui, para entregar pessoalmente.';
     const alerta = fone && r.whatsapp && !mesmoFone(r.whatsapp, fone) ? '\n\nATENÇÃO: o número informado no pedido não é o do cadastro. Confirme com a pessoa antes. Se ela trocou de número, atualize em Permissões.' : '';
-    if (!confirm(`Gerar senha provisória para ${prof.name} (${r.ops})? A senha antiga deixa de valer.\n\n${destino}${alerta}`)) return;
+    if (!confirm(`Gerar senha provisória para ${prof.name} (${login})? A senha antiga deixa de valer.\n\n${destino}${alerta}`)) return;
     const pass = tempPassword();
     try {
       if (prof.uid) await fbSet(`giaUid/${prof.uid}`, null);
       const { uid, v } = await provisionAccount(key, pass);
       await fbUpdate(`giaProfiles/${key}`, { uid, loginV: v, mustChangePassword: true, active: true, passResetAt: nowIso() });
       await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
-      safeLog('PASSWORD_RESET', r.ops, 'Senha redefinida pelo admin');
+      safeLog('PASSWORD_RESET', login, 'Senha redefinida pelo admin');
     } catch (e) { alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + ').'); return; }
-    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, r.ops, pass, false));
+    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, login, pass, false));
   }
   /* conta técnica: usada pela extensão G.ia Monitor e por PCs de mesa. Só grava dados do hub dela. */
   function createExtDialog() {
