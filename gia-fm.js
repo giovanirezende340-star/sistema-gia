@@ -1571,7 +1571,7 @@
     box.querySelectorAll('[data-fm-appr]').forEach((b) => { b.onclick = () => approveDialog(b.dataset.fmAppr); });
     box.querySelectorAll('[data-fm-rej]').forEach((b) => { b.onclick = () => rejectRequest(b.dataset.fmRej); });
     box.querySelectorAll('[data-fm-rst]').forEach((b) => { b.onclick = () => approveReset(b.dataset.fmRst); });
-    box.querySelectorAll('[data-fm-rstno]').forEach((b) => { b.onclick = async () => { if (!confirm('Recusar este pedido?')) return; await fbUpdate(`giaAccess/resets/${b.dataset.fmRstno}`, { status: 'RECUSADO', doneAt: nowIso() }); }; });
+    box.querySelectorAll('[data-fm-rstno]').forEach((b) => { b.onclick = () => perguntar('Recusar pedido', 'Recusar este pedido de nova senha? A pessoa não recebe aviso.', 'Recusar', async (m, close) => { await fbUpdate(`giaAccess/resets/${b.dataset.fmRstno}`, { status: 'RECUSADO', doneAt: nowIso() }); close(); }); });
     if ($('fm-migrate')) $('fm-migrate').onclick = migrateLegacy;
     if ($('fm-extacc')) $('fm-extacc').onclick = createExtDialog;
     renderCloudUsers();
@@ -1602,6 +1602,19 @@
   const guessRole = (cargo) => (/Auxiliar/i.test(cargo || '') ? 'OPERADOR_CURSO' : /Gestor/i.test(cargo || '') ? 'GESTOR' : /L[ií]der/i.test(cargo || '') ? 'LIDER' : 'ANALISTA');
   const guessOps = (r) => r.opsAccess || (/Invent/i.test(r.cargo || '') ? 'LM' : /FM/i.test(r.cargo || '') ? 'FM' : '');
   const msgSenha = (nome, ops, pass, novo) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
+  /* janelas da própria tela: o Chrome pode bloquear confirm() e alert(), e aí o botão parecia morto */
+  const textoErro = (e) => { const c = (e && e.code) || (e && e.message) || 'erro'; return /permission.?denied/i.test(c) ? 'O banco recusou (' + c + '). Saia, entre de novo e tente outra vez.' : /network/i.test(c) ? 'Sem internet agora. Tente de novo.' : 'Motivo: ' + c + '. Tente de novo.'; };
+  const avisaLento = (el) => { const t = setTimeout(() => { el.textContent = 'A internet está lenta e o G.ia ainda está tentando. Não feche esta janela.'; }, 8000); return () => clearTimeout(t); };
+  function perguntar(titulo, texto, botao, acao) {
+    modal(`<h3>${esc(titulo)}</h3><p style="white-space:pre-line">${esc(texto)}</p><div id="fm-pg-msg" class="fm-msg" role="status"></div>
+      <div class="fm-row"><button class="btn btn-primary" id="fm-pg-ok">${esc(botao)}</button><button class="btn btn-secondary" id="fm-pg-x">Cancelar</button></div>`, (m, close) => {
+      const msg = m.querySelector('#fm-pg-msg'), ok = m.querySelector('#fm-pg-ok'), x = m.querySelector('#fm-pg-x'); x.onclick = close;
+      ok.onclick = async () => {
+        ok.disabled = x.disabled = true; msg.className = 'fm-msg warn'; msg.textContent = 'Aguarde…'; const parar = avisaLento(msg);
+        try { await acao(m, close); } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Não deu certo. ' + textoErro(e); ok.disabled = x.disabled = false; } finally { parar(); }
+      };
+    });
+  }
   /* acha o acesso pelo OPS mesmo se um lado tem "ops" na frente e o outro só o número; erro de leitura sobe para quem chamou */
   async function acharPerfil(ops) {
     const key = idKey(ops), n = key.replace(/^ops/, ''); if (!key) return null;
@@ -1621,10 +1634,11 @@
     m.querySelector('#fm-ap-copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(text);
     m.querySelector('#fm-ap-close').onclick = close;
   }
-  function approveDialog(id) {
-    const r = (st.requests || {})[id]; if (!r) return;
+  /* deReset: dados de quem pediu nova senha sem ter acesso; sem ele, é a solicitação de acesso normal */
+  function approveDialog(id, deReset) {
+    const r = deReset || (st.requests || {})[id]; if (!r) { modal('<h3>Pedido não encontrado</h3><p>Ele não está mais na lista. Feche e abra a tela de novo.</p><button class="btn btn-secondary">Fechar</button>', (m, close) => { m.querySelector('button').onclick = close; }); return; }
     const gr = r.externo || (r.hubName && !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(r.hubName).toLowerCase())) ? 'EXTERNO' : guessRole(r.cargo);
-    modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
+    modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc([r.cargo, r.hubName, r.ops].filter(Boolean).join(' · '))}</p><p class="fm-msg warn" style="font-size:13px">${foneOk(r.whatsapp) ? `A senha vai para o WhatsApp final ${esc(foneOk(r.whatsapp).slice(-4))}, ${deReset && !r.foneNovo ? 'que já estava registrado' + (r.foneDiferente ? '. No pedido veio outro número' : '') : 'informado no pedido'}. Confirme com a pessoa.` : 'Sem WhatsApp válido: a senha aparece só aqui.'}</p>
       <label>Perfil</label><select id="fm-ap-role" class="form-control">${roleOptions(gr)}</select>
       <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
       ${opsSelect('fm-ap-ops', guessOps(r), r.hubName)}
@@ -1634,21 +1648,25 @@
     (m, close) => {
       m.querySelector('#fm-ap-cancel').onclick = close;
       m.querySelector('#fm-ap-ok').onclick = async () => {
-        const msg = m.querySelector('#fm-ap-msg'); msg.className = 'fm-msg warn'; msg.textContent = 'Criando a conta…';
-        const hub = await registerHub(m.querySelector('#fm-ap-hub').value || r.hubName);
+        const msg = m.querySelector('#fm-ap-msg'); msg.className = 'fm-msg warn'; msg.textContent = 'Criando a conta…'; msg.scrollIntoView({ block: 'nearest' });
+        const ok = m.querySelector('#fm-ap-ok'); if (ok.disabled) return; ok.disabled = true;      // toque duplo criava duas contas
+        const parar = avisaLento(msg);
         const pass = tempPassword(), key = idKey(r.ops);
         const roleSel = m.querySelector('#fm-ap-role').value;
         try {
+          const hub = await registerHub(m.querySelector('#fm-ap-hub').value || r.hubName);
           // OPS que já tem acesso: aprovar de novo trocaria a senha e o WhatsApp dele pelos de quem pediu
           const ja = await acharPerfil(r.ops);
           if (ja) { msg.className = 'fm-msg bad'; msg.textContent = 'Esse OPS já tem acesso liberado (' + (ja.prof.id || ja.key) + ', ' + (ja.prof.name || 'sem nome') + '). Se a pessoa esqueceu a senha, use "Pedidos de nova senha". Para refazer o acesso, remova o atual primeiro.'; return; }
           const { uid, v } = await provisionAccount(key, pass);
           const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, hubScope: m.querySelector('#fm-ap-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
           await fbSet(`giaProfiles/${key}`, rec);
-          await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' });
           safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name} · ${rec.opsAccess})`);
-          showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true);
-        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Falha ao criar o acesso (' + ((e && e.code) || (e && e.message) || 'erro') + '). Tente de novo.'; }
+          showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true);      // a senha só aparece uma vez: mostra antes de marcar o pedido
+          const quem = (user() || {}).id || '';
+          (deReset ? fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: quem }) : fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: quem })).catch(() => {});
+        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Não consegui criar o acesso. ' + textoErro(e); }
+        finally { parar(); ok.disabled = false; msg.scrollIntoView({ block: 'nearest' }); }
       };
     });
   }
@@ -1696,24 +1714,48 @@
       };
     });
   }
+  /* pedido de senha de quem não está nos acessos da nuvem: descobre o motivo e o que já se sabe da pessoa */
+  async function historicoOps(r) {
+    const n = (x) => idKey(x).replace(/^ops(?=\d+$)/, ''), alvo = n(r.ops), igual = (x) => !!alvo && n(x) === alvo;
+    const aprovado = Object.values(st.requests || {}).filter((x) => x && x.status === 'APROVADO' && igual(x.ops)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+    let antigo = null; try { antigo = Object.values((await fbGet('giaAccess/users')) || {}).find((x) => x && igual(x.id)); } catch (_) {}
+    const local = ((dbRef() || {}).users || []).find((x) => x && igual(x.id));
+    const motivo = antigo ? 'Tem só o acesso antigo, que não foi passado para o login seguro.' : aprovado ? 'O acesso já foi aprovado uma vez, mas depois foi removido.' : local ? 'Tem só um login criado neste computador, que não vale nos outros aparelhos.' : 'Não há acesso aprovado com esse OPS. Pode nunca ter sido liberado, ou o OPS foi digitado errado.';
+    const x = antigo ? { ops: antigo.id, nome: antigo.name, cargo: antigo.cargo, hubName: antigo.hubName, opsAccess: antigo.opsAccess, whatsapp: antigo.phone } : aprovado || {};
+    const conhecido = foneOk(x.whatsapp);
+    return { motivo, dados: { ops: x.ops || r.ops, nome: x.nome || r.nome, cargo: x.cargo || '', hubName: x.hubName || defaultHub(), opsAccess: x.opsAccess || '', whatsapp: conhecido || r.whatsapp, foneNovo: !conhecido, foneDiferente: !!conhecido && !mesmoFone(conhecido, r.whatsapp) } };
+  }
+  function semAcesso(m, close, id, r, h) {
+    m.querySelector('.box').innerHTML = `<h3>${esc(r.ops)} ainda não tem acesso</h3><p>${esc(h.motivo)}</p><p style="color:var(--text-muted);font-size:13px">Por isso não há senha para trocar. Se você conhece a pessoa e o OPS está certo, crie o acesso agora: ela recebe login e senha provisória.</p>
+      <div class="fm-row"><button class="btn btn-primary" id="fm-sa-ok">Criar o acesso</button><button class="btn btn-secondary" id="fm-sa-x">Fechar</button></div>`;
+    m.querySelector('#fm-sa-x').onclick = close;
+    m.querySelector('#fm-sa-ok').onclick = () => { close(); approveDialog(id, h.dados); };
+  }
   async function approveReset(id) {
-    const r = (st.resets || {})[id]; if (!r) return;
-    let achado; try { achado = await acharPerfil(r.ops); } catch (e) { alert('Não consegui ler o cadastro agora (' + ((e && e.code) || (e && e.message) || 'erro') + '). Isso não quer dizer que a pessoa está sem acesso. Confira a internet e, se continuar, saia e entre de novo. O pedido continua pendente.'); return; }
-    if (!achado) { alert(`Não achei acesso liberado para o OPS "${r.ops}".\n\nEle pode ter sido removido ou digitado errado no pedido. Confira a lista "Acessos liberados", no fim desta tela:\n• Se a pessoa está lá com outro OPS, recuse e peça para ela pedir de novo com o OPS da lista.\n• Se não está, recuse e peça para ela usar "Solicitar acesso".`); return; }
-    const { key, prof } = achado, login = prof.id || key;
-    const fone = foneOk(prof.phone);              // só o número do cadastro: o do pedido pode ser de qualquer pessoa
-    const destino = fone ? `Vai para o WhatsApp do cadastro, final ${fone.slice(-4)}.` : 'Não há WhatsApp no cadastro: a senha aparece só aqui, para entregar pessoalmente.';
-    const alerta = fone && r.whatsapp && !mesmoFone(r.whatsapp, fone) ? '\n\nATENÇÃO: o número informado no pedido não é o do cadastro. Confirme com a pessoa antes. Se ela trocou de número, atualize em Permissões.' : '';
-    if (!confirm(`Gerar senha provisória para ${prof.name} (${login})? A senha antiga deixa de valer.\n\n${destino}${alerta}`)) return;
-    const pass = tempPassword();
-    try {
-      if (prof.uid) await fbSet(`giaUid/${prof.uid}`, null);
-      const { uid, v } = await provisionAccount(key, pass);
-      await fbUpdate(`giaProfiles/${key}`, { uid, loginV: v, mustChangePassword: true, active: true, passResetAt: nowIso() });
-      await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
-      safeLog('PASSWORD_RESET', login, 'Senha redefinida pelo admin');
-    } catch (e) { alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + ').'); return; }
-    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, login, pass, false));
+    const r = (st.resets || {})[id];
+    modal(`<h3>Nova senha</h3><p id="fm-rs-txt">Procurando o cadastro…</p><div class="fm-row"><button class="btn btn-secondary" id="fm-rs-x">Fechar</button></div>`, async (m, close) => {
+      const txt = m.querySelector('#fm-rs-txt'); m.querySelector('#fm-rs-x').onclick = close;
+      txt.style.whiteSpace = 'pre-line';
+      if (!r) { txt.textContent = 'Este pedido não está mais na lista. Feche e abra a tela de novo.'; return; }
+      const parar = avisaLento(txt); let achado = null;
+      try { achado = await acharPerfil(r.ops); } catch (e) { parar(); txt.textContent = `Não consegui ler o cadastro agora. ${textoErro(e)}\n\nIsso não quer dizer que a pessoa está sem acesso. O pedido continua pendente.`; return; }
+      if (!achado) { const h = await historicoOps(r); parar(); if (m.isConnected) semAcesso(m, close, id, r, h); return; }
+      parar(); if (!m.isConnected) return;
+      const { key, prof } = achado, login = prof.id || key;
+      const fone = foneOk(prof.phone);              // só o número do cadastro: o do pedido pode ser de qualquer pessoa
+      const destino = fone ? `Vai para o WhatsApp do cadastro, final ${fone.slice(-4)}.` : 'Não há WhatsApp no cadastro: a senha aparece só aqui, para entregar pessoalmente.';
+      const alerta = fone && r.whatsapp && !mesmoFone(r.whatsapp, fone) ? '\n\nATENÇÃO: o número informado no pedido não é o do cadastro. Confirme com a pessoa antes. Se ela trocou de número, atualize em Permissões.' : '';
+      close();
+      perguntar('Nova senha', `Gerar senha provisória para ${prof.name} (${login})? A senha antiga deixa de valer.\n\n${destino}${alerta}`, 'Gerar senha', async (m2, close2) => {
+        const pass = tempPassword();
+        const { uid, v } = await provisionAccount(key, pass);
+        await fbUpdate(`giaProfiles/${key}`, { uid, loginV: v, mustChangePassword: true, active: true, passResetAt: nowIso() });
+        if (prof.uid && prof.uid !== uid) await fbSet(`giaUid/${prof.uid}`, null);   // só depois que a conta nova existe: se falhar antes, a pessoa não fica sem acesso
+        safeLog('PASSWORD_RESET', login, 'Senha redefinida pelo admin');
+        showPass(m2, close2, prof.name, fone, login, pass, false);
+        fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' }).catch(() => {});
+      });
+    });
   }
   /* conta técnica: usada pela extensão G.ia Monitor e por PCs de mesa. Só grava dados do hub dela. */
   function createExtDialog() {
@@ -1759,7 +1801,7 @@
     out.innerHTML = `<p><b>Anote ou envie agora: as senhas provisórias só aparecem aqui.</b></p><table><thead><tr><th>Login</th><th>Nome</th><th>Senha provisória</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
     safeLog('MIGRATE_USERS', '-', `${list.length} acesso(s) migrado(s) para o login seguro`); renderCloudUsers();
   }
-  async function rejectRequest(id) { if (!confirm('Recusar esta solicitação?')) return; await fbUpdate(`giaAccess/requests/${id}`, { status: 'RECUSADO', rejectedAt: nowIso() }); safeLog('ACCESS_REJECT', id, 'Solicitação recusada'); }
+  function rejectRequest(id) { perguntar('Recusar solicitação', 'Recusar esta solicitação de acesso? A pessoa não recebe aviso.', 'Recusar', async (m, close) => { await fbUpdate(`giaAccess/requests/${id}`, { status: 'RECUSADO', rejectedAt: nowIso() }); safeLog('ACCESS_REJECT', id, 'Solicitação recusada'); close(); }); }
 
   /* ================= 6) REPORTE DIÁRIO ================= */
   function reportData() {
