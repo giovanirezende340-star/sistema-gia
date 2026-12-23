@@ -3150,6 +3150,16 @@ function giaCalcOndasRepetidas(turnos) {
   });
   return out;
 }
+/* Antes de carregar: outra onda de hoje já tem estes mesmos BRs (95% ou mais, nos dois sentidos)? Devolve a onda, ou ''. */
+function giaOndaComMesmosBRs(rows, shift, day) {
+  const br = (v) => String(v || '').replace(/\s/g, '').toUpperCase();
+  const novos = new Set(rows.map((r) => br(r['SPX TN'] || r['spx_tn'] || r['Tracking Number'])).filter(Boolean));
+  return ['AM1', 'AM2', 'PM'].find((id) => {
+    const t = db.turnos?.[id], p = t?.pacotes || [];
+    if (id === shift || !p.length || (t.operationDay && t.operationDay !== day)) return false;
+    return p.filter((x) => novos.has(br(x.spxTn))).length >= Math.max(novos.size, p.length) * 0.95;
+  }) || '';
+}
 function giaDayInput() {
   const day = giaDayKey();
   const turnos = {};
@@ -5915,7 +5925,14 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
   try {
     prepared=await window.GIA_FAST_IMPORT.prepare(file,shift);
     if(!prepared.rows?.length)throw new Error('Arquivo sem linhas válidas: nenhum BR com tracking foi importado.');
+    const igual=giaOndaComMesmosBRs(prepared.rows,shift,prepared.operationDay);
+    if(igual && !confirm(`ATENÇÃO: este arquivo tem os mesmos pacotes do ${igual}, que já está carregado hoje.\n\nCarregar também no ${shift} mistura as duas ondas e conta em dobro.\n\nToque em Cancelar e confira o arquivo e a onda. Só confirme se o ${igual} é que foi carregado errado e você vai trocar o arquivo dele em seguida.`)) {
+      Object.assign(window.GIA_IMPORT_STATE,{busy:false,elapsedMs:performance.now()-started});
+      giaSetImportProgress({stage:'error',message:`Nada foi carregado: o arquivo é igual ao do ${igual}.`});
+      return null;
+    }
     const result=await parseRowsToDB(prepared.rows,prepared.shift,{day:prepared.operationDay,importStats:prepared.importStats,silent:true,onProgress:giaSetImportProgress});
+    try { window.GIA_ONDAS?.gravarDash(file,prepared.shift,prepared.operationDay); } catch (_) {}
     Object.assign(window.GIA_IMPORT_STATE,{busy:false,result,elapsedMs:performance.now()-started,metrics:prepared.metrics,stats:prepared.importStats});
     giaSetImportProgress({stage:'complete',percent:100});
     const warnings=[];
@@ -5933,6 +5950,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=70"></script>
+  <script src="gia-central.js?v=72"></script>
 </body>
 </html>

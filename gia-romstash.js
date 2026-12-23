@@ -12,6 +12,8 @@
   var br = function (day) { var p = String(day || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : day; };
   var KEY = function (day, shift) { return 'giaRomStash_' + day + '_' + shift; };
 
+  var quem = function () { try { return currentUser ? { id: String(currentUser.id || ''), name: String(currentUser.name || '') } : null; } catch (_) { return null; } };
+
   function idb() {
     return new Promise(function (res, rej) {
       if (!global.indexedDB) return rej(new Error('IndexedDB não disponível'));
@@ -92,7 +94,8 @@
         aviso('Lendo o arquivo para guardar…', 'ok');
         var prep = await global.GIA_FAST_IMPORT.prepare(file, shift);
         if (!prep.rows || !prep.rows.length) throw new Error('Arquivo sem linhas válidas.');
-        await put(KEY(alvo, shift), { day: alvo, shift: prep.shift || shift, rows: prep.rows, importStats: prep.importStats || null, fileName: String(file.name || '').slice(0, 80), savedAt: new Date().toISOString() });
+        await put(KEY(alvo, shift), { day: alvo, shift: prep.shift || shift, rows: prep.rows, importStats: prep.importStats || null, fileName: String(file.name || '').slice(0, 80), savedAt: new Date().toISOString(), savedBy: quem() });
+        try { global.GIA_ONDAS.gravarDash(file, shift, alvo); } catch (_) {}
         aviso('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado (' + prep.rows.length.toLocaleString('pt-BR') + ' linhas). Entra sozinho em ' + br(alvo) + ' às 00h. O de hoje continua igual.', 'ok');
         alert('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado.\n\nEle entra sozinho no dia ' + br(alvo) + ' à meia-noite (com o G.ia aberto) ou quando você abrir o G.ia nesse dia.\nO romaneio de hoje NÃO mudou.');
         return { stashed: true, day: alvo, shift: shift, rows: prep.rows.length };
@@ -116,7 +119,7 @@
         if (m[1] !== t) continue;
         var rec = await get(k); if (!rec || !rec.rows) { await del(k).catch(function () {}); continue; }
         try {
-          await global.parseRowsToDB(rec.rows, m[2], { day: t, importStats: rec.importStats || undefined, silent: true });
+          await global.parseRowsToDB(rec.rows, m[2], { day: t, importStats: rec.importStats || undefined, silent: true, guardado: { em: rec.savedAt || '', por: rec.savedBy || null } });
           await del(k);
           try { if (typeof global.registrarLog === 'function') global.registrarLog('ROMANEIO_AGENDADO', m[2], 'Romaneio ' + m[2] + ' guardado entrou no dia ' + t + ' (' + rec.fileName + ')'); } catch (_) {}
           aviso('Romaneio ' + m[2] + ' guardado entrou hoje (' + br(t) + ').', 'ok');

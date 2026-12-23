@@ -666,6 +666,7 @@
       const tot = c.recebido, av = [];
       if (c.rt != null && c.lh != null && c.rt !== c.lh) av.push(c.rt > c.lh ? `LH recebeu <b>${num(c.rt - c.lh)} a mais</b>: pacote fora do romaneio (XPT, outra onda, sem rota)` : c.fim ? `LH recebeu <b>${num(c.lh - c.rt)} a menos</b>: conferir carretas` : '');
       if (c.bk != null && c.backlog != null && c.bk !== c.backlog) av.push((c.bk > c.backlog ? `backlog com <b>${num(c.bk - c.backlog)} a mais</b> que o informado` : c.fim ? `backlog com <b>${num(c.backlog - c.bk)} a menos</b>: procurar no piso` : ''));
+      if (c.dashDe) av.push(`<b>os números gravados aqui eram do ${c.dashDe}</b>: mostrando a contagem dos BRs do ${w.id}`);
       if (c.amanha) av.push(`<b>${num(c.amanha)}</b> bipados depois já são do AM de amanhã (fora desta conta)`);
       if (c.bipDesde) av.push(`bipagem do ${w.id} contada desde ${new Date(c.bipDesde * 1000).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' })}`);
       return `<div class="gia-pl"><div class="gia-pl-id">${w.id}</div>${cx('Total disponível', c.disponivel, true, tot, c.fim)}${cx('Total roteirizado', c.roteirizado, c.rotArq, tot, c.fim)}${cx('Total LH', c.lh, c.lhArq, c.rt, c.fim)}${cx('Total backlog', c.backlog, c.bkArq, c.bk, c.fim)}${av.filter(Boolean).length ? `<div class="gia-pl-av">${av.filter(Boolean).join(' · ')}</div>` : ''}</div>`;
@@ -1028,8 +1029,8 @@
   }
   const originalParse = global.parseRowsToDB;
   if (typeof originalParse === 'function') {
-    global.parseRowsToDB = async function giaParseAndShare(rows, shift) {
-      const onda = shift || 'AM1';
+    global.parseRowsToDB = async function giaParseAndShare(rows, shift, options) {
+      const onda = shift || 'AM1', guardado = options && options.guardado;          // guardado = arquivo de outro dia que entrou sozinho hoje
       publishing[onda] = 'importando';            // o que vier da nuvem no meio da importação espera ela acabar
       let ok = false;
       try {
@@ -1037,13 +1038,15 @@
         ok = true;
         const t = db.turnos?.[onda];
         if (t) {          // carregado agora: marca quem foi e que falta enviar (se cair a internet, vai quando voltar)
-          t.syncBy = quemSou(); t.syncPending = podeEnviar() ? new Date().toISOString() : ''; envioFalhou[onda] = '';
+          // o guardado vale pela hora em que foi guardado: se alguém já enviou um mais novo, fica o da nuvem
+          t.syncBy = guardado?.por?.id ? guardado.por : quemSou(); t.syncPending = podeEnviar() ? (guardado?.em || new Date().toISOString()) : ''; t.syncVersion = ''; envioFalhou[onda] = '';
           saveDB(false);
         }
         return result;
       } finally {
         publishing[onda] = '';
-        if (ok && podeEnviar()) publishRomaneio(onda);
+        if (ok && guardado) { if (central.metas[onda] !== undefined) onMetaValue(onda, central.metas[onda]); }          // nuvem ainda não lida: decide quando a leitura chegar
+        else if (ok && podeEnviar()) publishRomaneio(onda);
         else if (ok) { if (podeReceber()) setNote(T('Seu perfil não envia romaneio. Peça a um analista ou administrador.'), true); }
         else if (central.metas[onda]) onMetaValue(onda, central.metas[onda]);
       }
@@ -1095,7 +1098,7 @@
     if (activeView() === 'view-dashboard') ovRender();          // ritmo/hora e frescor mudam com o tempo
     if (activeView() === 'view-recebimento') recebimentoRender();
   }, 1500);
-  global.GIA_CENTRAL = { hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender, normalizeAuditTaskId };
+  global.GIA_CENTRAL = { podeEnviarRomaneio: podeEnviar, hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender, normalizeAuditTaskId };
 })(window);
 
 /* Carrega o módulo FM (separado): se o arquivo não existir, o G.ia segue normal. */
@@ -1107,4 +1110,4 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=35'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=2'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=1'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=7'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=44'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=1'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=4'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=35'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=2'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=1'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=7'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=46'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=3'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=4'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
