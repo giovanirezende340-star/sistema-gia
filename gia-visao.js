@@ -20,7 +20,7 @@
   var nums = function (l) { return '<div class="gv-n">' + l.map(function (x) { return '<div><small>' + x[0] + '</small><b>' + x[1] + '</b></div>'; }).join('') + '</div>'; };
   function user() { try { return currentUser; } catch (_) { return null; } }
   function mesa() { try { return !!isMesaMode; } catch (_) { return false; } }
-  function canSee() { var u = user(); if (!u || mesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
+  function canSee() { var u = user(); if (!u || mesa() || giaOutroHub(u)) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
   function hora() { return Number(new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).slice(0, 2)) % 24; }
 
   /* ---------- 1. Recebimento: LH bipada (tarefas RT) × LH do romaneio ---------- */

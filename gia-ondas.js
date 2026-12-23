@@ -17,8 +17,8 @@
   var curUser = function () { try { return typeof currentUser !== 'undefined' ? currentUser : null; } catch (_) { return null; } };
   var isMesa = function () { try { return typeof isMesaMode !== 'undefined' && !!isMesaMode; } catch (_) { return false; } };
   var role = function () { var u = curUser(); return u ? String(u.role || '').toUpperCase() : ''; };
-  var canSee = function () { var r = role(); return !!r && !isMesa() && r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; };
-  var canManual = function () { var r = role(); return !isMesa() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR'); };
+  var canSee = function () { var r = role(); return !!r && !isMesa() && !giaOutroHub() && r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; };
+  var canManual = function () { var r = role(); return !isMesa() && !giaOutroHub() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR'); };
   /* login de outro hub, ou romaneio que um login de outro hub carregou neste PC: não grava nada nos dados de Campo Grande */
   var outroHub = function () { var c = global.GIA_CENTRAL; return !!(c && c.outroHub && c.outroHub()); };
   var romDeFora = function (id) { try { return !!(db.turnos[id] && db.turnos[id].deOutroHub); } catch (_) { return false; } };
@@ -374,7 +374,7 @@
     lerEscolhido(t.files[0]);
   }, true);
   function bindDash(day) {
-    var db = fbdb(); if (!db || S.dashDay === day) return; S.dashDay = day; S.dash = S.dash || {};
+    var db = fbdb(); if (!db || giaOutroHub() || S.dashDay === day) return; S.dashDay = day; S.dash = S.dash || {};
     if (S.dashOff) { try { S.dashOff(); } catch (_) {} }
     var ref = db.ref('giaFm/romDash/' + day), fn = function (sn) { var o = sn.val() || {}; Object.keys(o).forEach(function (k) { S.dash[day + '_' + k] = o[k]; }); };
     ref.on('value', fn, function () {}); S.dashOff = function () { ref.off('value', fn); };

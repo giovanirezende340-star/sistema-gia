@@ -14,7 +14,7 @@
   var curUser = function () { try { return typeof currentUser !== 'undefined' ? currentUser : null; } catch (_) { return null; } };
   var role = function () { var u = curUser(); return String((u && u.role) || '').toUpperCase(); };
   var isMesa = function () { try { return typeof isMesaMode !== 'undefined' && !!isMesaMode; } catch (_) { return false; } };
-  var pode = function () { var r = role(); return !isMesa() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR' || r === 'GESTOR'); };
+  var pode = function () { var r = role(); return !isMesa() && !giaOutroHub() && (r === 'ADMIN' || r === 'LIDER' || r === 'LÍDER' || r === 'SUPERVISOR' || r === 'GESTOR'); };
   /* login de outro hub não grava escala, metas nem nomes de Campo Grande */
   var outroHub = function () { var c = global.GIA_CENTRAL; return !!(c && c.outroHub && c.outroHub()); };
   var barrado = function () { if (!outroHub()) return false; alert('O seu login é de outro hub. A escala de Campo Grande não pode ser alterada por ele.'); return true; };

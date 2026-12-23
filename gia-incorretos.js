@@ -28,7 +28,7 @@
 
   /* ---------- Firebase ---------- */
   function bind() {
-    var d = fbdb(); if (!d) return;
+    var d = fbdb(); if (!d || giaOutroHub()) return;
     var day = S.day || dayKey();
     if (S.started && S.boundDay === day) return;
     S.unsubs.forEach(function (u) { try { u(); } catch (_) {} }); S.unsubs = []; S.started = true; S.boundDay = day;
@@ -228,7 +228,7 @@
   function renderAll() { try { renderLeader(); } catch (e) { console.warn('[GIA-INC]', e); } try { renderMesaCards(); } catch (e) { console.warn('[GIA-INC]', e); } }
 
   /* ---------- integração: seção, botão de menu e gancho de abertura (só adiciona) ---------- */
-  function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
+  function canSee() { var u = curUser(); if (!u || isMesa() || giaOutroHub(u)) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
   function inject() {
     if (!$(VIEW)) { var holder = doc.querySelector('.content-scroll') || ($('view-auditoria-alertas') && $('view-auditoria-alertas').parentElement); if (holder) holder.insertAdjacentHTML('beforeend', '<section id="' + VIEW + '" class="view-section"><div id="inc-root"></div></section>'); }
     var anchor = doc.querySelector('.nav-item[onclick*="view-auditoria-alertas"]');

@@ -60,7 +60,7 @@
 
   /* ---------- Firebase ---------- */
   function bind() {
-    var d = fbdb(); if (!d) return; var ym = S.ym || nowYm(); if (S.bound === ym) return;
+    var d = fbdb(); if (!d || giaOutroHub()) return; var ym = S.ym || nowYm(); if (S.bound === ym) return;
     S.unsubs.forEach(function (u) { try { u(); } catch (_) {} }); S.unsubs = []; S.rec = {}; S.bound = ym;
     [ym, prevYm(ym)].forEach(function (m) { var r = d.ref('giaFm/invResumo/' + m), h = r.on('value', function (sn) { S.rec[m] = sn.val() || {}; S.recAt = Date.now(); render(); }, function () {}); S.unsubs.push(function () { r.off('value', h); }); });
     var ri = d.ref('giaFm/invViagens/' + ym), hi = ri.on('value', function (sn) { S.inv[ym] = sn.val() || {}; render(); }, function () {}); S.unsubs.push(function () { ri.off('value', hi); });
@@ -271,7 +271,7 @@
     state: S, invViagens: invViagens, recMes: recMes, missMes: missMes, daysOf: daysOf
   };
 
-  function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
+  function canSee() { var u = curUser(); if (!u || isMesa() || giaOutroHub(u)) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
   function inject() {
     if (!$('view-inventario')) { var holder = doc.querySelector('.content-scroll'); if (holder) holder.insertAdjacentHTML('beforeend', '<section id="view-inventario" class="view-section"><div id="inv-root"></div></section>'); }
     var btn = doc.querySelector('[data-inv-nav]'), anchor = doc.querySelector('[data-xpt-nav]') || doc.querySelector('.nav-item[onclick*="view-recebimento"]');

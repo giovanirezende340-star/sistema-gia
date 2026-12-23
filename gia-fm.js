@@ -133,8 +133,9 @@
   const activeHub = () => st.hub || myHubKey();
   const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
   /* Outro hub: não vê dados de Campo Grande nem Reportes IA; só sobe romaneio, baixa relatórios, curso e Idioma (pedidos técnicos ficam com o admin) */
-  const isExterno = () => String((user() || {}).role || '').toUpperCase() === 'EXTERNO';
-  const EXT_VIEWS = ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'];
+  /* vale pelo perfil EXTERNO e também pelo hub do cadastro (analista ou líder de outro hub); a regra fica em index.html */
+  const isExterno = () => giaOutroHub(user());
+  const EXT_VIEWS = ['view-romaneio', 'view-idioma', 'view-estudos'];
   const strictViews = () => isCourse() || isExterno();
   const CG_HUBS = ['LM Hub_MS_Campo Grande', 'FM Hub_MS_CampoGrande_02'];
   function allowedViews() {
@@ -511,6 +512,7 @@
         bindHubState();
         if (/[?&]curso=/.test(global.location.search) && !isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); if (global.GIA_KB && global.GIA_KB._S) global.GIA_KB._S.tab = 'quiz'; return r; }
         if (isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); return r; }
+        if (isExterno()) { global.openView('view-romaneio', 'Romaneio & dados', doc.querySelector('.nav-item[onclick*="view-romaneio"]')); return r; }          // com F5 ficava aberta a Visão Geral de Campo Grande
         const btn = doc.querySelector('[data-fm-view="view-fm"]');
         global.openView('view-fm', 'FM / First Mile', btn);
       } catch (e) { console.warn('[GIA-FM] iniciarApp', e); }
@@ -1851,7 +1853,7 @@
     injectCss(); addLoginLink(); brandLogin(); hookLogin(); hookOpenView(); hookIniciarApp(); restartAutoSync();
     if (st.timer) clearInterval(st.timer); st.timer = setInterval(tickTimers, 1000);
     // sessão já aberta (F5 com sessão salva): garante menu/escopo
-    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
+    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); if (isExterno()) { global.openView('view-romaneio', 'Romaneio & dados', doc.querySelector('.nav-item[onclick*="view-romaneio"]')); return; } try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
   }
   global.GIA_FM = { ehDono, fbGet, fbSet, fb, fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
   global.fmIngestLiveData = fmIngestLiveData; global.fmSyncApi = fmSyncApi;
