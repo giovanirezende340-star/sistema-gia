@@ -355,7 +355,7 @@
       try { localStorage.setItem('giaRomDash_' + day + '_' + shift, JSON.stringify(d)); } catch (_) {}
       S.dash = S.dash || {}; S.dash[day + '_' + shift] = d;
       var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + day + '/' + shift).set(d); } catch (_) {} }
-      var root = $('gia-ondas-root'); if (root) root.__h = ''; try { render(); } catch (_) {}
+      try { render(); } catch (_) {}
     });
   }
   doc.addEventListener('click', function (e) {
@@ -407,7 +407,7 @@
     S.dash = S.dash || {}; S.dash[M.day + '_' + id] = d;
     try { localStorage.setItem('giaRomDash_' + M.day + '_' + id, JSON.stringify(d)); } catch (_) {}
     var db = fbdb(); if (db) { try { db.ref('giaFm/romDash/' + M.day + '/' + id).set(d); } catch (_) {} }
-    var root = $('gia-ondas-root'); if (root) root.__h = '';
+    if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur();
     try { render(); } catch (_) {}
   }
   /* ---------- planejado (fixo, do romaneio/dashboard) × realizado (ao vivo) ---------- */
@@ -568,34 +568,29 @@
     var h = D().health(); return fonteChip('Recebimento RT', rtAt) + ' ' + fonteChip('LHs', h.desde || 0);
   }
 
+  /* cada bloco na aba da sua categoria (antes ficava tudo na Visão Geral) */
+  var LUG = { desc: 'view-descarga', xpt: 'view-xpt', inv: 'view-inventario', num: 'view-romaneio' };
+  function lugar(k) { var v = $(LUG[k]); if (!v) return null; var e = $('gia-od-' + k); if (!e) { e = doc.createElement('div'); e.id = 'gia-od-' + k; e.setAttribute('data-gia-no-translate', ''); e.style.marginTop = '14px'; v.appendChild(e); } return v.classList.contains('active') ? e : null; }
   function render() {
-    var root = $('gia-ondas-root'); if (!root) return;
-    var M; try { M = model(); } catch (e) { root.innerHTML = '<div class="fm-glass" style="color:#fca5a5">Ondas: ' + esc(e.message) + '</div>'; return; }
+    var M; try { M = model(); } catch (e) { console.warn('[GIA-ONDAS]', e); return; }
     if (!M) return;
-    try { renderM(root, M); } catch (e) { var hx = '<div class="fm-glass" style="color:#fca5a5">Painel das ondas com erro: ' + esc(e && e.message || e) + '</div>'; if (root.__h !== hx) { root.innerHTML = hx; root.__h = hx; } }
+    renderM(M);
   }
-  function renderM(root, M) {
-    var prod = M.ondas.filter(function (o) { return o.status === 'Em produção'; });
-    var patioTot = M.patioRom + M.semPed + M.emDesc;
-    var faixa = prod.length ? 'Em produção: ' + prod.map(function (o) { return '<b>' + esc(o.id) + '</b> (descarga ' + pctT(o.pctSPX) + ')'; }).join(' · ') : (M.patioN + M.sem.length ? 'Carretas aguardando — onda não iniciada' : 'Nenhuma onda em produção');
+  function renderM(M) {
     var cm = null; try { cm = C().overviewModel(); } catch (_) {}
     var bk = bipStats(), jan = janelas(M, cm, bk); try { bindDash(M.day); } catch (_) {}
     var ord = { 'Em produção': 0, 'Aguardando': 1, 'Concluída': 2, 'Sem romaneio': 3 };
-    var ondas = M.ondas.slice().sort(function (a, b) { return (ord[a.status] || 0) - (ord[b.status] || 0); });
-    /* os números da onda (backlog + roteirizados) ficam nos cards AM1/AM2/PM da Visão Geral; aqui só o detalhe, fechado */
-    var numeros = canManual() ? M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return dashForm(M, o.id, dashDe(M, o.id) || { disponivel: 0 }).replace('Corrigir os números', 'Corrigir backlog e roteirizados · ' + esc(o.id)); }).join('') : '';
-    var h =
-      '<details class="gia-ondas-det"' + (S.ui.open._det ? ' open' : '') + ' ontoggle="GIA_ONDAS.tog(\'_det\',this.open)"><summary style="cursor:pointer;font-size:14px;font-weight:700;padding:10px 0">Detalhes das carretas, XPT e backlog</summary>' +
-      '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><div style="font-size:16px"><span class="fm-chip ' + (prod.length ? 'sync' : 'wait') + '"' + (prod.length ? ' style="animation:giaPulse 1.4s ease-in-out infinite"' : '') + '>●</span> ' + faixa + '</div><div>' + frescor() + '</div></div>' +
-      '<style>@keyframes giaPulse{0%,100%{opacity:1}50%{opacity:.45}}</style>' +
-      '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
-      '<div style="font-size:15px;font-weight:700;margin:6px 0">Produção ao vivo</div><div class="fm-gridc2">' + ondas.filter(function (o) { return o.loaded; }).map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' +
-      xptBloco(M) +
-      backlogCard(M, bk) +
-      conciliacao(M, cm, jan) +
-      semRomaneio(M) + numeros + diag(M) + '</div></details>';
-    var foco = doc.activeElement; if (foco && foco.getAttribute && foco.getAttribute('data-dash')) return;
-    if (root.__h !== h) { root.innerHTML = h; root.__h = h; }
+    var ondas = M.ondas.slice().sort(function (a, b) { return (ord[a.status] || 0) - (ord[b.status] || 0); }).filter(function (o) { return o.loaded; });
+    var por = {
+      desc: function () { return '<details class="gia-ondas-det"' + (S.ui.open._det ? ' open' : '') + ' ontoggle="GIA_ONDAS.tog(\'_det\',this.open)"><summary style="cursor:pointer;font-size:14px;font-weight:700;padding:10px 0">Ondas × carretas: detalhe por onda, conciliação e diagnóstico</summary><div class="fm-main"><div style="margin-bottom:8px">' + frescor() + '</div>' +
+        '<div style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Etapas: <b style="color:#f59e0b">Na carreta</b> → <b style="color:#38bdf8">Descarregado</b> (tirado da carreta, ainda não bipado) → <b style="color:#22c55e">Recebido</b> (bipado pelos auxiliares: tarefas RT + backlog) → <b style="color:#a78bfa">Expedido</b>.</div>' +
+        '<div class="fm-gridc2">' + ondas.map(function (o) { return cartao(o, M, cm, bk, jan); }).join('') + '</div>' + conciliacao(M, cm, jan) + semRomaneio(M) + diag(M) + '</div></details>'; },
+      xpt: function () { return '<div class="fm-main">' + xptBloco(M) + '</div>'; },
+      inv: function () { return global.GIA_INV && global.GIA_INV.state.sub === 'backlog' ? '<div class="fm-main">' + backlogCard(M, bk) + '</div>' : ''; },
+      num: function () { return !canManual() || !ondas.length ? '' : '<div class="panel-box"><div class="panel-title"><span>Números da dashboard</span></div>' + ondas.map(function (o) { return dashForm(M, o.id, dashDe(M, o.id) || { disponivel: 0 }).replace('Corrigir os números', 'Corrigir backlog e roteirizados · ' + esc(o.id)); }).join('') + '</div>'; }
+    };
+    var foco = doc.activeElement, digitando = foco && foco.getAttribute && foco.getAttribute('data-dash');
+    Object.keys(por).forEach(function (k) { var e = lugar(k); if (!e || !canSee() || (k === 'num' && digitando)) return; var h; try { h = por[k](); } catch (x) { h = '<div class="fm-glass" style="color:#fca5a5">Bloco com erro: ' + esc(x && x.message || x) + '</div>'; } if (e.__h !== h) { e.innerHTML = h; e.__h = h; } });
     persistir(M);
   }
 
@@ -736,10 +731,7 @@
   /* ---------- montagem no topo da Visão Geral ---------- */
   function inject() {
     var view = $('view-dashboard'); if (!view) return;
-    if (!canSee()) { var r0 = $('gia-ondas-root'); if (r0) r0.style.display = 'none'; return; }
-    var root = $('gia-ondas-root');
-    if (!root) { root = doc.createElement('div'); root.id = 'gia-ondas-root'; root.setAttribute('data-gia-no-translate', ''); root.style.marginBottom = '12px'; var ov = $('gia-ov-root'), head = view.querySelector('.day-heading'); if (ov) ov.after(root); else if (head) head.after(root); else view.prepend(root); }
-    root.style.display = '';
+    if (!canSee()) return;
     try { if (D()) bind(diaRom()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); bindBk(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
   }
   /* números dos cards AM1/AM2/PM: backlog e roteirizados da dashboard do romaneio + recebido pela hora do bipe */
@@ -761,9 +753,11 @@
   }
   function recvOnda(id) { var M = S.last; if (!M) return null; for (var i = 0; i < M.ondas.length; i++) { var o = M.ondas[i]; if (o.id === id) return o.rec == null ? null : { value: o.rec, est: o.est, parcial: o.parcial, lhs: o.lhs }; } return null; }
   setInterval(function () { try { if (D() && C() && typeof C().overviewModel === 'function') { bindTotais(); S.last = model(); } } catch (_) {} }, 5000);
-  setInterval(function () { try { inject(); var v = $('view-dashboard'); if (v && v.classList.contains('active') && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
+  function depressa() { if (typeof global.openView !== 'function' || global.openView.__ond) return; var p0 = global.openView, w = function () { var r = p0.apply(this, arguments); try { if (canSee()) render(); } catch (_) {} return r; }; w.__ond = true; Object.keys(p0).forEach(function (k) { w[k] = p0[k]; }); global.openView = w; }
+  setTimeout(depressa, 4000);
+  setInterval(function () { try { inject(); var v = ['view-dashboard', 'view-descarga', 'view-xpt', 'view-inventario', 'view-romaneio'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); }); if (v && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { cards: cards, salvarDashManual: salvarDashManual, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { bipStats: bipStats, bindPool: poolKpis, cards: cards, salvarDashManual: salvarDashManual, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);

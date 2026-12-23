@@ -121,9 +121,9 @@
   var NAOREG = '—<br><small>operador não registrado</small>';
 
   /* ---------- Descarregamento ---------- */
-  function renderDescarga() {
-    var root = $('desc-root'); if (!root) return;
-    var day = S.day || opDayNow(), w = win(day), agora = Math.floor(Date.now() / 1000), h = health(), m = merged();
+  /* listas únicas de carretas: a aba e o card da Visão Geral usam exatamente a mesma conta */
+  function listas(d) {
+    var day = d || opDayNow(), w = win(day), agora = Math.floor(Date.now() / 1000), m = merged();
     var all = m.trips.filter(function (t) { return !(/^XPT[_-]/i.test(t.orig || '') || /^FM\b/i.test(t.orig || '') || /LH INTERNO/i.test(t.mot || '') || t.placa === 'AAA1234'); }).map(function (t) { return carreta(t, agora); });   // devolução XPT e FM/LM são inventário, não carreta
     /* Descarregadas: fim da descarga dentro do dia operacional (D-1 20:00 → D 20:00). Só carreta que chegou hoje ou ontem; antiga só se ainda Aguardando/Descarregando (em vermelho). */
     var finsDia = all.filter(function (c) { return c.fim && c.fim >= w[0] && c.fim < w[1]; }), finsAntigas = finsDia.filter(function (c) { return antiga(c, day); });
@@ -134,6 +134,12 @@
     var by = function (st) { return ativasOk.filter(function (c) { return c.sit === st; }); };
     var desc = by('Descarregando').sort(function (a, b) { return a.lacre - b.lacre; }), patio = by('Aguardando').sort(function (a, b) { return (a.cheg || 9e15) - (b.cheg || 9e15); });
     var estrada = by('Na estrada').sort(function (a, b) { return (a.v.eta || a.v.sta || 9e15) - (b.v.eta || b.v.sta || 9e15); });
+    return { fins: fins, finsAntigas: finsAntigas, desc: desc, patio: patio, estrada: estrada };
+  }
+  function renderDescarga() {
+    var root = $('desc-root'); if (!root) return;
+    var day = S.day || opDayNow(), w = win(day), agora = Math.floor(Date.now() / 1000), h = health(), m = merged();
+    var L = listas(day), fins = L.fins, finsAntigas = L.finsAntigas, desc = L.desc, patio = L.patio, estrada = L.estrada;
     var cnt = function (t, n, cor) { var cls = cor === '#22c55e' ? 'ok' : cor === '#f59e0b' ? 'warn' : ''; return global.GIA_VIZ.kpi(t, n, '', cls); };
     var faixa = '<div class="fm-kpis">' + cnt('Descarregadas no dia', fins.length, '#22c55e') + cnt('Descarregando agora', desc.length, '#38bdf8') + cnt('Aguardando descarga', patio.length, '#f59e0b') + cnt('Na estrada', estrada.length, '#94a3b8') + '</div>';
     var box = function (titulo, n, corpo, extra) { return '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt"><span>' + titulo + ' · ' + n + '</span>' + (extra || '') + '</div>' + corpo + '</div>'; };
@@ -268,7 +274,7 @@
       csv('xpt-expedido-' + day + '.csv', rows);
     },
     xptReal: function () { var m = merged(), day = opDayNow(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, hoje = 0, ontem = 0, n = 0; (m.xpt || []).forEach(function (t) { if (t.c >= ini) { hoje += t.q || 0; if (t.q > 0) n++; } else if (!(t.f > 0) || t.f >= ini) ontem += t.q || 0; }); var sai = (m.saidas || []).filter(function (x) { return x.st !== 100; }), tot = 0, comQ = 0; sai.forEach(function (x) { var q = saidaQ(x); if (q) { tot += q.n; comQ++; } }); return { tos: hoje, ontem: ontem, nTos: n, saidas: sai.length && comQ ? tot : null }; },
-    antiga: antiga, limiteDia: limiteDia, state: S, merged: merged, carreta: carreta, onda: onda, opdia: opdia, resumo: resumo, health: health, win: win, opDayNow: opDayNow
+    listas: listas, antiga: antiga, limiteDia: limiteDia, state: S, merged: merged, carreta: carreta, onda: onda, opdia: opdia, resumo: resumo, health: health, win: win, opDayNow: opDayNow
   };
   global.GIA_DESC = API;
 

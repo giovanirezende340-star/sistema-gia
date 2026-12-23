@@ -55,6 +55,7 @@
     v.insertAdjacentHTML('afterbegin', '<div class="panel-box" id="gia-rt"><div class="panel-title"><span>Separação por AT</span><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" id="gia-rt-q" class="form-control" style="width:230px" placeholder="Rota A-1, AT ou BR" oninput="GIA_ROTAS.q(this.value)"><select class="form-control" style="width:180px" onchange="GIA_ROTAS.onda(this.value)"><option value="">Todas as ondas</option><option>AM1</option><option>AM2</option><option>PM</option></select></div></div><div id="gia-rt-body"></div></div>');
   }
   global.GIA_ROTAS = {
+    rotas: rotas, conf: conf,
     q: function (t) { S.q = t; S.ab = ''; clearTimeout(S.t); S.t = setTimeout(render, 200); },
     onda: function (o) { S.onda = o; S.ab = ''; render(); },
     abrir: function (k, aberto) { S.ab = aberto ? '-' : k; render(); },

@@ -547,11 +547,11 @@
       const c = cs[w.id];
       if (!c) return `<div class="gia-pl"><div class="gia-pl-id">${w.id}</div><div class="gia-pl-vazio">Sem romaneio: preenche sozinho quando o arquivo for carregado.</div></div>`;
       const tot = c.recebido, av = [];
-      if (c.rt != null && c.lh != null && c.rt !== c.lh) av.push(c.rt > c.lh ? `LH recebeu <b>${num(c.rt - c.lh)} a mais</b>: pacote fora do romaneio (XPT, outra onda, sem rota)` : c.fim ? `LH recebeu <b>${num(c.lh - c.rt)} a menos</b>: conferir carretas` : `LH: faltam <b>${num(c.lh - c.rt)}</b>`);
-      if (c.bk != null && c.backlog != null && c.bk !== c.backlog) av.push((c.bk > c.backlog ? `backlog com <b>${num(c.bk - c.backlog)} a mais</b> que o informado` : c.fim ? `backlog com <b>${num(c.backlog - c.bk)} a menos</b>: procurar no piso` : `backlog: faltam <b>${num(c.backlog - c.bk)}</b>`) + (c.conf != null && c.conf < 99 && c.bk < c.backlog ? ` (a extensão conferiu ${num(c.conf)}% dos BRs, o número ainda sobe)` : ''));
+      if (c.rt != null && c.lh != null && c.rt !== c.lh) av.push(c.rt > c.lh ? `LH recebeu <b>${num(c.rt - c.lh)} a mais</b>: pacote fora do romaneio (XPT, outra onda, sem rota)` : c.fim ? `LH recebeu <b>${num(c.lh - c.rt)} a menos</b>: conferir carretas` : '');
+      if (c.bk != null && c.backlog != null && c.bk !== c.backlog) av.push((c.bk > c.backlog ? `backlog com <b>${num(c.bk - c.backlog)} a mais</b> que o informado` : c.fim ? `backlog com <b>${num(c.backlog - c.bk)} a menos</b>: procurar no piso` : ''));
       if (c.amanha) av.push(`<b>${num(c.amanha)}</b> bipados depois já são do AM de amanhã (fora desta conta)`);
       if (c.bipDesde) av.push(`bipagem do ${w.id} contada desde ${new Date(c.bipDesde * 1000).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' })}`);
-      return `<div class="gia-pl"><div class="gia-pl-id">${w.id}</div>${cx('Total disponível', c.disponivel, true, tot, c.fim)}${cx('Total roteirizado', c.roteirizado, c.rotArq, tot, c.fim)}${cx('Total LH', c.lh, c.lhArq, c.rt, c.fim)}${cx('Total backlog', c.backlog, c.bkArq, c.bk, c.fim)}${av.length ? `<div class="gia-pl-av">${av.join(' · ')}</div>` : ''}</div>`;
+      return `<div class="gia-pl"><div class="gia-pl-id">${w.id}</div>${cx('Total disponível', c.disponivel, true, tot, c.fim)}${cx('Total roteirizado', c.roteirizado, c.rotArq, tot, c.fim)}${cx('Total LH', c.lh, c.lhArq, c.rt, c.fim)}${cx('Total backlog', c.backlog, c.bkArq, c.bk, c.fim)}${av.filter(Boolean).length ? `<div class="gia-pl-av">${av.filter(Boolean).join(' · ')}</div>` : ''}</div>`;
     }).join('');
     return `<section class="day-panel gia-pl-box"><div class="gia-live-title" style="margin-bottom:6px"><h2 style="color:var(--text-main);font-size:18px;">Planejado × recebido</h2></div>${linhas}</section>`;
   }
@@ -595,6 +595,12 @@
       </div></section>`;
   }
 
+  /* cards AM1/AM2/PM (carregar, finalizar, LHs) e resultado do dia: ficam na aba Recebimento */
+  function ondasHtml(m) {
+    let cs = {}; try { cs = window.GIA_ONDAS.cards(m); } catch (e) { console.warn('[GIA] cards das ondas', e); }
+    return `<div class="day-overview"><div class="day-section-heading"><div><h2>Ondas do dia</h2><p>Backlog e roteirizados vêm da dashboard de cada romaneio.</p></div><button class="btn btn-secondary btn-sm" data-act="loadAny">${esc(T('Carregar romaneio'))}</button></div>
+      <div class="day-wave-grid">${m.waves.map((w) => waveCard(w, m, cs[w.id])).join('')}</div>${totalPanel(m, m.waves.some((w) => w.state === 'live'), cs)}</div>`;
+  }
   function buildOverview(m) {
     const live = m.waves.filter((w) => w.state === 'live');
     const loaded = m.waves.filter((w) => w.loaded);
@@ -602,10 +608,7 @@
     const nextWave = m.waves.find((w) => !w.loaded);
     if (window.GIA_ONDAS && window.GIA_ONDAS.cards) {
       let cs = {}; try { cs = window.GIA_ONDAS.cards(m); } catch (e) { console.warn('[GIA] cards das ondas', e); }
-      return `<div class="day-section-heading"><div><h2>Ondas do dia</h2><p>Backlog e roteirizados vêm da dashboard de cada romaneio.</p></div><button class="btn btn-secondary btn-sm" data-act="loadAny">${esc(T('Carregar romaneio'))}</button></div>
-      <div class="day-wave-grid">${m.waves.map((w) => waveCard(w, m, cs[w.id])).join('')}</div>
-      ${planejadoLinhas(m, cs)}
-      ${totalPanel(m, live.length > 0, cs)}`;
+      return planejadoLinhas(m, cs);
     }
     let liveHtml;
     if (live.length) liveHtml = `<div class="gia-live-grid ${live.length > 1 ? 'multi' : ''}">${live.map((w) => liveBlock(w, m)).join('')}</div>`;
@@ -638,17 +641,18 @@
     root.setAttribute('data-gia-no-translate', '');
     const heading = view.querySelector('.day-heading');
     (heading ? heading.after.bind(heading) : view.prepend.bind(view))(root);
-    root.addEventListener('click', (event) => {
+    root.addEventListener('click', ondaClick);
+    return root;
+  }
+  function ondaClick(event) {
       const b = event.target.closest('[data-act]');
       if (!b) return;
       const id = b.dataset.wave;
       if (b.dataset.act === 'load') giaSelectImportWave(id);
       else if (b.dataset.act === 'loadAny') irParaRomaneio();
-      else if (b.dataset.act === 'lhs') { ui.open[id] = !ui.open[id]; ovRender(true); }
+      else if (b.dataset.act === 'lhs') { ui.open[id] = !ui.open[id]; if (activeView() === 'view-recebimento') recebimentoRender(); else ovRender(true); }
       else if (b.dataset.act === 'finish') finalizeShift(id);
       else if (b.dataset.act === 'reopen') giaReopenWave(id);
-    });
-    return root;
   }
   function ovRender(force) {
     if (typeof giaCurrentDayModel !== 'function') return;
@@ -728,6 +732,11 @@
     if (!ensureRecebimentoRoots()) return;
     const m = overviewModel();
     const box = document.getElementById('gia-rec-waves');
+    if (window.GIA_ONDAS && window.GIA_ONDAS.cards) {
+      let od = document.getElementById('gia-rec-ondas');
+      if (!od) { od = document.createElement('div'); od.id = 'gia-rec-ondas'; od.setAttribute('data-gia-no-translate', ''); od.addEventListener('click', ondaClick); document.getElementById('view-recebimento').prepend(od); }
+      const h = ondasHtml(m); if (od.__html !== h) { od.innerHTML = h; od.__html = h; }
+    }
     box.innerHTML = `<div class="panel-title"><span>${esc(T('Recebimento por onda'))}</span><span class="gia-note">${esc(T('Meta da onda = previsto do romaneio. O ranking abaixo reúne todas as ondas.'))}</span></div><div class="gia-wave-rec-grid">${m.waves.map((w) => recWaveCard(w, m)).join('')}</div>`;
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     set('gia-team-title', T('Produção do time por hora'));
@@ -965,4 +974,4 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=31'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=1'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=6'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=43'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=1'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-fm.js?v=31'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=2'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=1'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var rd=document.createElement('script'); rd.src='gia-radar.js?v=4'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=7'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=44'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=1'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=1'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=1'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=2'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
