@@ -31,6 +31,8 @@ Você atua como a equipe técnica do **G.IA**, sistema logístico do hub (LM e F
 
 - Página única: `index.html` + módulos `gia-*.js` em JavaScript puro, publicada pelo GitHub Pages a partir da `main`. **O repositório é público:** nada sigiloso aqui, nem neste arquivo.
 - `mesa.html` é a página das mesas (só mesa + OPS), separada e leve; não carrega o resto do G.ia. O fundo animado do login fica em `gia-fundo.js`, usado pelas duas páginas.
+- Cada mesa lê só `giaFm/lmMesa/<dia>/<nº do OPS>` (formato no topo do script de `mesa.html`). A extensão ainda precisa gravar esse espaço; até lá a página filtra a leitura geral.
+- **SPX:** só leitura, e só no login do próprio Giovani. Não operar no login de outra pessoa.
 - O banco é o **Firebase Realtime Database**, não o Firestore. As regras ficam no console do Firebase, fora do repositório.
 - O código da extensão também não está aqui. Ela só lê o SPX e grava em `giaFm/*`.
 - **Versões:** ao mudar um módulo, subir o `?v=` dele em `gia-central.js` e o `?v=` do `gia-central.js` no `index.html`. Sem isso os PCs continuam com a versão antiga.

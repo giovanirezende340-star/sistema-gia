@@ -135,10 +135,12 @@
 <script src="gia-fundo.js?v=1"></script>
 <script>
 /* Página só da mesa: entra com mesa + OPS e não carrega o resto do G.ia. Leve para PC de 2 GB.
- * Lê do Firebase o que a extensão traz do SPX. Só grava: quem está na mesa e o botão "Peguei". Nenhum dado de cliente aqui.
- *   giaFm/vtRotas/<dia>/<pc>    {at, rotas:[[gaiola, AT, status 2=conferindo 4=finalizada, ops, nome, fim]]}
- *   giaLive/liveActive|liveAll  quantidades, começo e fim por AT
- *   giaFm/lmMesas/<dia>/<pc>    {at, mesas:[{mesa, ops, nome, rota, prox}]}  (Gerenciamento de Estação; a extensão ainda vai enviar) */
+ * Cada mesa lê SÓ o espaço do próprio OPS, gravado pela extensão:
+ *   giaFm/lmMesa/<dia>/<nº do OPS>  {at, mesa, nome, prox, rotas:[[gaiola, AT, status 2=conferindo 4=finalizada, inicio, fim, total, bipados, faltantes, incorretos]],
+ *                                    buscar:{<chave do incorreto>:{br, achadoEm, nome, mesa, rota}}}
+ * Enquanto a extensão não grava esse espaço, usa a leitura geral de hoje (vtRotas, liveActive, liveAll, incorretos) e filtra pelo OPS.
+ *   giaFm/mesaOps/<dia>/<nº do OPS> {mesa, ops, at, id}  quem está em qual mesa; o id é desta entrada: mudou, é porque o OPS entrou em outro lugar.
+ * Só grava mesaOps e o botão "Peguei". Nenhum dado de cliente aqui. */
 (function () {
   'use strict';
   const GIA_FIREBASE_CONFIG = {
@@ -151,7 +153,7 @@
   appId: '1:531983000643:web:0a7b50cf0ba3a58861a0f6'
 };
   var TZ = 'America/Campo_Grande', CHAVE = 'GIA_MESA_SESSION_V1', $ = function (i) { return document.getElementById(i); };
-  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, est: null, inc: {}, mesas: {}, nomes: {}, avisados: {}, ses: null, feitas: -1, online: true, erro: '' }, banco = null, pisca = null;
+  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {} }, banco = null, pisca = null;
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var dig = function (v) { return String(v || '').replace(/\D/g, ''); }, nat = function (v) { return String(v || '').toUpperCase().trim(); };
   var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
@@ -165,21 +167,47 @@
   var novo = function (o, k) { var b = null; Object.keys(o || {}).forEach(function (p) { var v = o[p]; if (v && (!b || String(v[k] || '') > String(b[k] || ''))) b = v; }); return b; };
   var linhas = function () { return S.vt && Array.isArray(S.vt.rotas) ? S.vt.rotas : []; };
   function qtd(at, fim) { var r = null; (fim ? [S.ativo, S.tudo] : [S.tudo, S.ativo]).forEach(function (n) { ((n && n.rows) || []).forEach(function (x) { if (nat(x.a) === nat(at)) r = x; }); }); return r; }
-  function nomeDe(d) { var l = linhas().filter(function (x) { return dig(x[3]) === d && x[4]; }), e = estacao(d); return l.length ? l[l.length - 1][4] : S.nomes[d] || (e && e.nome) || ''; }
-  function estacao(d) { return ((S.est && S.est.mesas) || []).filter(function (m) { return m && dig(m.ops) === d; })[0] || null; }
+  function nomeDe(d) { var l = linhas().filter(function (x) { return dig(x[3]) === d && x[4]; }), e = estacao(d); return (e && e.nome) || (l.length ? l[l.length - 1][4] : S.nomes[d] || ''); }
+  function estacao(d) { return S.meuDe === d ? S.meu : null; }
+  /* minhas rotas no mesmo formato, venham do espaço do OPS ou da leitura geral */
+  function rotasDe(d) {
+    var e = estacao(d); if (e) return (Array.isArray(e.rotas) ? e.rotas : []).map(function (x) { return { g: x[0], at: x[1], st: x[2], i: hora(x[3]), f: hora(x[4]), tot: x[5], n: x[6], m: x[7], x: x[8] }; });
+    return linhas().filter(function (x) { return dig(x[3]) === d; }).map(function (x) { var q = qtd(x[1], x[2] === 4) || {}; return { g: x[0], at: x[1], st: x[2], i: hora(q.b), f: hora(q.e) || hora(x[5]), tot: x[2] === 4 && q.f != null ? q.f : q.i, n: q.n, m: q.m, x: q.x, ok: !!q.e }; });
+  }
+  function buscas(d, agora) {
+    var e = estacao(d), o = e ? e.buscar || {} : {};
+    if (!e) Object.keys(S.inc).forEach(function (k) { var r = S.inc[k] || {}, c = r.rotaCerta || r.rotaCertaSpx, m = S.mesas[dig(r.ops)]; if (r.br && c && !r.peguei && !r.salvamento && !r.resultado && agora.some(function (x) { return x.g === c; })) o[k] = { br: r.br, achadoEm: r.achadoEm, nome: r.nome || 'ops' + r.ops, mesa: m && m.mesa, rota: c }; });
+    return Object.keys(o).filter(function (k) { return o[k] && o[k].br && !S.pegos[k]; }).map(function (k) { return { k: k, r: o[k] }; });
+  }
 
   /* ---------- Firebase ---------- */
+  function ouvir(p, f, falhou) { var r = banco.ref(p), h = function (s) { f(s.val()); tela(); }, fim = function () { r.off('value', h); }; r.on('value', h, falhou || function () { S.erro = 'O banco recusou a leitura. Avise o líder.'; tela(); }); return fim; }
   function ligar() {
     var dia = hoje(); if (!banco || S.dia === dia) return;
-    S.off.forEach(function (f) { f(); }); S.off = []; S.dia = dia; S.vt = S.ativo = S.tudo = S.est = null; S.inc = {}; S.feitas = -1; S.painel = '';
-    var on = function (p, f) { var r = banco.ref(p), h = function (s) { S.erro = ''; f(s.val() || {}); tela(); }; r.on('value', h, function () { if (p.indexOf('lmMesas') < 0) { S.erro = 'O banco recusou a leitura. Avise o líder.'; tela(); } }); S.off.push(function () { r.off('value', h); }); };
-    on('giaFm/vtRotas/' + dia, function (v) { S.vt = novo(v, 'at'); });
-    on('giaFm/mesaOps/' + dia, function (v) { S.mesas = v; });
-    on('giaFm/lmMesas/' + dia, function (v) { S.est = novo(v, 'at'); });
-    if (S.ses) ligarPainel(on);
-    S.ligar = function () { ligarPainel(on); };
+    S.off.forEach(function (f) { f(); }); soltarMeu(); soltarGeral(); S.off = []; S.dia = dia; S.mesas = {}; S.pegos = {};
+    S.off.push(ouvir('giaFm/mesaOps/' + dia, function (v) { S.mesas = v || {}; conferirEntrada(); }));
+    if (S.ses) ouvirMeu(dig(S.ses.ops));
   }
-  function ligarPainel(on) { if (S.painel === S.dia) return; S.painel = S.dia; on('giaLive/liveActive/' + S.dia, function (v) { S.ativo = novo(v, 'capturedAt'); }); on('giaFm/incorretos/' + S.dia, function (v) { S.inc = v; }); }
+  /* só o espaço deste OPS; a leitura geral entra apenas se ele ainda não existir */
+  function ouvirMeu(d) {
+    if (!banco || !S.dia || S.meuDe === d) return; soltarMeu(); S.meuDe = d;
+    S.meuOff = ouvir('giaFm/lmMesa/' + S.dia + '/' + d, function (v) { if (S.meuDe !== d) return; S.meu = v && v.at ? v : null; if (S.meu) { soltarGeral(); mesaDoSpx(); } else geral(); }, function () { if (S.meuDe === d) { S.meu = null; geral(); tela(); } });
+  }
+  function soltarMeu() { if (S.meuOff) S.meuOff(); S.meuOff = null; S.meu = null; S.meuDe = ''; }
+  function geral() {
+    if (!S.gVt) S.gVt = ouvir('giaFm/vtRotas/' + S.dia, function (v) { S.vt = novo(v || {}, 'at'); });
+    if (S.ses && !S.gPn) { var a = ouvir('giaLive/liveActive/' + S.dia, function (v) { S.ativo = novo(v || {}, 'capturedAt'); }), b = ouvir('giaFm/incorretos/' + S.dia, function (v) { S.inc = v || {}; }); S.gPn = function () { a(); b(); }; }
+  }
+  function soltarGeral() { if (S.gVt) S.gVt(); if (S.gPn) S.gPn(); S.gVt = S.gPn = null; S.vt = S.ativo = S.tudo = null; S.inc = {}; S.feitas = -1; }
+  /* a mesa que vale é a que o SPX mostra */
+  function mesaDoSpx() { var n = Number(dig(S.meu && S.meu.mesa)); if (!S.ses || !(n >= 1 && n <= 30)) return; var m = 'Mesa ' + String(n).padStart(2, '0'); if (m !== S.ses.mesa) { S.ses.mesa = m; guardar(); registrar(); } }
+  /* mesmo OPS em dois lugares: fica a última entrada, a anterior sai sozinha */
+  function conferirEntrada() {
+    if (!S.ses) return; var x = S.mesas[dig(S.ses.ops)];
+    if (!x || !x.id) { if (!S.recusado) registrar(); return; }
+    clearTimeout(S.tira); if (x.id === S.ses.id) return;
+    S.tira = setTimeout(function () { var y = S.ses && S.mesas[dig(S.ses.ops)]; if (!y || !y.id || y.id === S.ses.id || S.recusado) return; sair(true); $('erro').textContent = 'Seu OPS entrou em outro computador (' + (y.mesa || 'outra mesa') + '). Se não foi você, avise o líder.'; $('erro').style.display = 'block'; }, 2000);
+  }
   function lerFeitas(n) {   // a lista completa é grande: só lê quando fecha mais uma rota desta pessoa
     if (S.feitas === n || !banco) return; S.feitas = n; if (!n) return;
     banco.ref('giaLive/liveAll/' + S.dia).once('value').then(function (s) { S.tudo = novo(s.val(), 'capturedAt'); tela();
@@ -187,15 +215,19 @@
       if (S.ses && (S.vez = S.vezN === n ? (S.vez || 0) + 1 : 0) < 5 && linhas().some(function (x) { return x[2] === 4 && dig(x[3]) === dig(S.ses.ops) && !(qtd(x[1], true) || {}).e; })) { S.vezN = n; setTimeout(function () { S.feitas = -1; tela(); }, 60000); } else S.vezN = n;
     }).catch(function () { S.feitas = -1; });
   }
-  function sinal() { if (S.ses && banco) banco.ref('giaFm/mesaOps/' + hoje() + '/' + dig(S.ses.ops)).set({ mesa: S.ses.mesa, ops: S.ses.ops, at: Date.now() }).catch(function () { S.erro = 'Sua mesa não foi registrada. Avise o líder.'; tela(); }); }
+  function guardar() { try { localStorage.setItem(CHAVE, JSON.stringify(S.ses)); } catch (_) {} }
+  function registrar() { if (!S.ses || !banco) return; banco.ref('giaFm/mesaOps/' + hoje() + '/' + dig(S.ses.ops)).set({ mesa: S.ses.mesa, ops: S.ses.ops, at: Date.now(), id: S.ses.id }).then(function () { S.recusado = false; }).catch(function () { S.recusado = true; S.erro = 'Sua mesa não foi registrada. Avise o líder.'; tela(); }); }
+  function sinal() { var x = S.ses && S.mesas[dig(S.ses.ops)]; if (x && x.id === S.ses.id) registrar(); }   // sinal de vida: nunca toma o lugar de outra entrada
   function buscarNome(d) { if (!banco || d.length < 4 || S.nomes[d] != null) return; S.nomes[d] = ''; banco.ref('giaFm/opsNomes/ops' + d).once('value').then(function (s) { S.nomes[d] = String(s.val() || ''); tela(); }).catch(function () {}); }
 
   /* ---------- entrada ---------- */
+  function outroNaMesa(m, d) { return m && Object.keys(S.mesas).map(function (k) { return S.mesas[k]; }).filter(function (x) { return x && x.mesa === m && dig(x.ops) !== d && Date.now() - Number(x.at) < 45 * 60000; })[0]; }
   function quem() {
-    var d = dig($('ops').value), e = estacao(d), t = ''; buscarNome(d);
+    var d = dig($('ops').value), e = estacao(d), t = '';
+    if (d.length >= 4 && S.meuDe !== d) { clearTimeout(S.digita); S.digita = setTimeout(function () { if (!S.ses && dig($('ops').value) === d) { buscarNome(d); ouvirMeu(d); } }, 350); }
     if (e && e.mesa && !$('mesa').value) { var n = 'Mesa ' + dig(e.mesa).slice(-2).padStart(2, '0'); if ([].some.call($('mesa').options, function (o) { return o.value === n; })) $('mesa').value = n; }
-    if (d.length >= 4) { var nome = nomeDe(d), r = linhas().filter(function (x) { return x[2] === 2 && dig(x[3]) === d; }); t = nome ? '<b>' + esc(nome) + '</b>' + (r.length ? ' · conferindo ' + esc(r.map(function (x) { return x[0]; }).join(', ')) : '') : 'Nome ainda não encontrado no SPX. Confira o número; se estiver certo, pode entrar.'; }
-    var m = $('mesa').value, out = m && Object.keys(S.mesas).map(function (k) { return S.mesas[k]; }).filter(function (x) { return x && x.mesa === m && dig(x.ops) !== d && Date.now() - Number(x.at) < 45 * 60000; })[0];
+    if (d.length >= 4) { var nome = nomeDe(d), r = rotasDe(d).filter(function (x) { return x.st === 2; }); t = nome ? '<b>' + esc(nome) + '</b>' + (r.length ? ' · conferindo ' + esc(r.map(function (x) { return x.g; }).join(', ')) : '') : 'Nome ainda não encontrado no SPX. Confira o número; se estiver certo, pode entrar.'; }
+    var m = $('mesa').value, out = outroNaMesa(m, d);
     if (out) t += (t ? '<br>' : '') + '<span style="color:#fde68a">' + esc(m) + ' também está com ' + esc(nomeDe(dig(out.ops)) || out.ops) + '.</span>';
     if ($('mesa-quem').innerHTML !== t) $('mesa-quem').innerHTML = t;
   }
@@ -203,57 +235,60 @@
     ev.preventDefault(); var m = $('mesa').value, d = dig($('ops').value), e = $('erro');
     var falta = !m ? 'Escolha a sua mesa.' : !/^\s*(ops)?\s*\d{4,8}\s*$/i.test($('ops').value) ? 'Digite o seu OPS, por exemplo ops179126.' : '';
     e.textContent = falta; e.style.display = falta ? 'block' : 'none'; if (falta) return;
-    S.ses = { mesa: m, ops: 'ops' + d }; try { localStorage.setItem(CHAVE, JSON.stringify(S.ses)); } catch (_) {}
+    S.ses = { mesa: m, ops: 'ops' + d, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; S.erro = ''; guardar(); registrar(); mesaDoSpx();
     som(); try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (_) {}
     abrir();
   }
   function abrir() {
-    var d = dig(S.ses.ops); buscarNome(d); sinal(); if (S.ligar) S.ligar();
+    var d = dig(S.ses.ops); buscarNome(d); ouvirMeu(d); if (S.meuDe === d && !S.meu && S.gVt) geral();
     try { $('painel').style.backgroundImage = 'linear-gradient(rgba(7,13,29,.35),rgba(7,13,29,.35)),url(' + $('neural-canvas').toDataURL('image/jpeg', 0.8) + ')'; } catch (_) {}   // fundo igual, parado, para não pesar
     $('login-screen').style.display = 'none'; $('painel').style.display = 'block'; tela();
   }
-  function sair() {
-    if (banco && S.ses) banco.ref('giaFm/mesaOps/' + hoje() + '/' + dig(S.ses.ops)).remove().catch(function () {});
-    try { localStorage.removeItem(CHAVE); } catch (_) {} S.ses = null; piscar(0); S.dia = ''; ligar();
+  function sair(tirado) {
+    clearTimeout(S.tira); var x = S.ses && S.mesas[dig(S.ses.ops)];
+    var ops = S.ses && dig(S.ses.ops), minha = S.ses && (!x || !x.id || x.id === S.ses.id); S.ses = null;   // antes de apagar, senão a própria saída registraria a mesa de novo
+    if (tirado !== true && banco && minha) banco.ref('giaFm/mesaOps/' + hoje() + '/' + ops).remove().catch(function () {});
+    try { localStorage.removeItem(CHAVE); } catch (_) {} S.ses = null; piscar(0); soltarMeu(); soltarGeral();
     $('ops').value = ''; $('painel').style.display = 'none'; $('login-screen').style.display = 'flex'; if (window.GIA_FUNDO) GIA_FUNDO.iniciar(); quem();
   }
 
   /* ---------- painel ---------- */
   function som() { try { var A = window.AudioContext || window.webkitAudioContext; S.ctx = S.ctx || new A(); var c = S.ctx; if (c.resume) c.resume(); [880, 1174.66].forEach(function (f, i) { var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.17); }); } catch (_) {} }
   function piscar(n) { if (!n) { clearInterval(pisca); pisca = null; document.title = 'Mesa · G.ia'; return; } if (!pisca) { var f = 0; pisca = setInterval(function () { document.title = (f = !f) ? '🚨 BUSCAR PACOTE' : 'Mesa · G.ia'; }, 800); } }
+  function relogio() { document.querySelectorAll('[data-ini]').forEach(function (e) { var i = Number(e.dataset.ini); if (i) e.textContent = dur(Date.now() - i); }); }
   function por(id, h) { var e = $(id); if (e.__h !== h) { e.innerHTML = h; e.__h = h; } }
   function tela() {
     if (!S.ses) { quem(); return; }
-    var d = dig(S.ses.ops), nome = nomeDe(d), meus = linhas().filter(function (x) { return dig(x[3]) === d; }), agora = meus.filter(function (x) { return x[2] === 2; }), feitas = meus.filter(function (x) { return x[2] === 4; }).sort(function (a, b) { return hora(b[5]) - hora(a[5]); }), e = estacao(d);
-    lerFeitas(feitas.length); $('t-mesa').textContent = S.ses.mesa + ' · ' + (nome || S.ses.ops);
-    var lida = S.vt ? Date.parse(S.vt.at) || 0 : 0, idade = lida ? Date.now() - lida : 0;
+    var d = dig(S.ses.ops), nome = nomeDe(d), meus = rotasDe(d), agora = meus.filter(function (x) { return x.st === 2; }), feitas = meus.filter(function (x) { return x.st === 4; }).sort(function (a, b) { return b.f - a.f; }), e = estacao(d), fonte = e || S.vt;
+    if (!e) lerFeitas(feitas.length); $('t-mesa').textContent = S.ses.mesa + ' · ' + (nome || S.ses.ops);
+    var lida = fonte ? Date.parse(fonte.at) || 0 : 0, idade = lida ? Date.now() - lida : 0, velha = idade > 180000, out = outroNaMesa(S.ses.mesa, d);
     $('t-lida').textContent = (nome ? S.ses.ops + ' · ' : '') + (lida ? 'SPX lido às ' + new Date(lida).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : 'aguardando leitura do SPX');
-    var av = !S.online ? 'Sem internet. Os dados abaixo podem estar atrasados.' : S.erro || (idade > 180000 ? 'A leitura do SPX parou há ' + dur(idade) + '. Avise o líder.' : ''); $('aviso').textContent = av; $('aviso').style.display = av ? 'block' : 'none';
-    por('agora', agora.length ? agora.map(function (x) { var q = qtd(x[1]) || {}, p = q.i ? Math.min(100, (q.n || 0) / q.i * 100) : 0, i = hora(q.b);
-      return '<div class="rota">' + esc(x[0]) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(q.n) + '</b> de <b>' + nf(q.i) + '</b> pacotes</span><span>faltam <b>' + (q.i ? nf(Math.max(0, q.i - (q.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(q.x) + '</b></span><span>tempo <b data-ini="' + i + '">' + (i ? dur(Date.now() - i) : '—') + '</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>');
-    por('prox', e && e.prox ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">A próxima rota ainda não está sendo lida do SPX para esta mesa.</p>');
-    var busca = Object.keys(S.inc).map(function (k) { return { k: k, r: S.inc[k] || {} }; }).filter(function (o) { var r = o.r, c = r.rotaCerta || r.rotaCertaSpx; return r.br && c && !r.peguei && !r.salvamento && !r.resultado && agora.some(function (x) { return x[0] === c; }); });
-    por('buscar', busca.map(function (o) { var m = S.mesas[dig(o.r.ops)]; return '<div class="cx buscar"><div><b>Buscar ' + esc(o.r.br) + '</b><p>Foi bipado na rota ' + esc(o.r.achadoEm) + (m ? ', ' + esc(m.mesa) : '') + ', com ' + esc(o.r.nome || 'ops' + o.r.ops) + '. É da sua rota ' + esc(o.r.rotaCerta || o.r.rotaCertaSpx) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
+    var av = !S.online ? 'Sem internet. Os dados abaixo podem estar atrasados.' : S.erro || (velha ? 'A leitura do SPX parou há ' + dur(idade) + '. Avise o líder.' : out ? S.ses.mesa + ' também está com ' + (nomeDe(dig(out.ops)) || out.ops) + '. Confira o número da mesa.' : ''); $('aviso').textContent = av; $('aviso').style.display = av ? 'block' : 'none';
+    por('agora', agora.length ? agora.map(function (x) { var p = x.tot ? Math.min(100, (x.n || 0) / x.tot * 100) : 0;
+      return '<div class="rota">' + esc(x.g) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(x.n) + '</b> de <b>' + nf(x.tot) + '</b> pacotes</span><span>faltam <b>' + (x.tot ? nf(Math.max(0, x.tot - (x.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(x.x) + '</b></span><span>tempo <b data-ini="' + x.i + '">—</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>'); relogio();
+    por('prox', e && e.prox && !velha ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">' + (e && e.prox ? 'Leitura parada: a próxima rota pode ter mudado.' : e ? 'O SPX não mostra próxima rota para você agora.' : 'A próxima rota ainda não está sendo lida do SPX para esta mesa.') + '</p>');
+    var busca = buscas(d, agora);
+    por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b>Buscar ' + esc(o.r.br) + '</b><p>Foi bipado na rota ' + esc(o.r.achadoEm) + (o.r.mesa ? ', ' + esc(o.r.mesa) : '') + ', com ' + esc(o.r.nome) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
     var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: novos[0].r.br + ' está na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
-    var ts = [], lin = feitas.map(function (x) { var q = qtd(x[1], true) || {}, i = hora(q.b), f = hora(q.e) || hora(x[5]), t = i && f > i ? f - i : 0; if (t) ts.push(t); return '<tr><td><b>' + esc(x[0]) + '</b></td><td>' + nf(q.f != null ? q.f : q.i) + '</td><td>' + dur(t) + '</td><td>' + nf(q.m) + '</td><td>' + nf(q.x) + '</td><td>' + (f ? new Date(f).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</td></tr>'; }).join('');
-    $('t-feitas').textContent = 'Rotas feitas hoje: ' + (S.vt ? feitas.length : '—') + (ts.length ? ' · média ' + dur(ts.reduce(function (a, b) { return a + b; }, 0) / ts.length) + ' por rota' : '');
+    var ts = [], lin = feitas.map(function (x) { var t = x.i && x.f > x.i ? x.f - x.i : 0; if (t) ts.push(t); return '<tr><td><b>' + esc(x.g) + '</b></td><td>' + nf(x.tot) + '</td><td>' + dur(t) + '</td><td>' + nf(x.m) + '</td><td>' + nf(x.x) + '</td><td>' + (x.f ? new Date(x.f).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</td></tr>'; }).join('');
+    $('t-feitas').textContent = 'Rotas feitas hoje: ' + (fonte ? feitas.length : '—') + (ts.length ? ' · média ' + dur(ts.reduce(function (a, b) { return a + b; }, 0) / ts.length) + ' por rota' : '');
     por('feitas', lin ? '<table><thead><tr><th>Rota</th><th>Pacotes</th><th>Tempo</th><th>Faltantes</th><th>Incorretos</th><th>Fim</th></tr></thead><tbody>' + lin + '</tbody></table>' : '<p class="vazio">Nenhuma rota finalizada ainda.</p>');
   }
 
   /* ---------- início ---------- */
   var op = '<option value="">Selecione a mesa</option>'; for (var i = 1; i <= 30; i++) { var n = 'Mesa ' + String(i).padStart(2, '0'); op += '<option>' + n + '</option>'; } $('mesa').innerHTML = op;
   var fixa = dig(new URLSearchParams(location.search).get('mesa')); if (fixa >= 1 && fixa <= 30) $('mesa').value = 'Mesa ' + String(Number(fixa)).padStart(2, '0');
-  $('mesa-form').onsubmit = entrar; $('ops').oninput = function () { $('erro').style.display = 'none'; quem(); }; $('mesa').onchange = quem; $('b-som').onclick = som; $('b-sair').onclick = sair;
-  $('buscar').onclick = function (ev) { var b = ev.target.closest('[data-pegou]'); if (!b || !banco) return; b.disabled = true; banco.ref('giaFm/incorretos/' + S.dia + '/' + b.dataset.pegou + '/peguei').set({ by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); }); };
-  try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops) }; } catch (_) {}
+  $('mesa-form').onsubmit = entrar; $('ops').oninput = function () { $('erro').style.display = 'none'; quem(); }; $('mesa').onchange = quem; $('b-som').onclick = som; $('b-sair').onclick = function () { sair(); };
+  $('buscar').onclick = function (ev) { var b = ev.target.closest('[data-pegou]'); if (!b || !banco) return; b.disabled = true; var ch = b.dataset.pegou; banco.ref('giaFm/incorretos/' + S.dia + '/' + ch + '/peguei').set({ by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }).then(function () { S.pegos[ch] = 1; tela(); }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); }); };
+  try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops), id: g.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; } catch (_) {}
   function conectar() {
     if (!window.firebase) { S.online = false; tela(); $('erro').textContent = 'Sem conexão com o G.ia. Verifique a internet e recarregue.'; $('erro').style.display = 'block'; return; }
     if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
-    var au = firebase.auth(), t = 0, off = au.onAuthStateChanged(function (u) { if (t++) return; setTimeout(function () { off(); }, 0); Promise.resolve(u || au.signInAnonymously()).then(function () { banco = firebase.database(); ligar(); if (S.ses) sinal(); tela(); banco.ref('.info/connected').on('value', function (s) { var v = s.val(); if (v === false) { clearTimeout(S.queda); S.queda = setTimeout(function () { S.online = false; tela(); }, 8000); } else { clearTimeout(S.queda); S.online = true; tela(); } }); }).catch(function () { setTimeout(function () { t = 0; conectar(); }, 15000); S.online = false; tela(); }); });
+    var au = firebase.auth(), t = 0, off = au.onAuthStateChanged(function (u) { if (t++) return; setTimeout(function () { off(); }, 0); Promise.resolve(u || au.signInAnonymously()).then(function () { banco = firebase.database(); ligar(); if (S.ses) guardar(); tela(); banco.ref('.info/connected').on('value', function (s) { var v = s.val(); if (v === false) { clearTimeout(S.queda); S.queda = setTimeout(function () { S.online = false; tela(); }, 8000); } else { clearTimeout(S.queda); S.online = true; tela(); } }); }).catch(function () { setTimeout(function () { t = 0; conectar(); }, 15000); S.online = false; tela(); }); });
   }
   if (S.ses) setTimeout(abrir, 400);   // espera o fundo desenhar uma vez
   conectar();
-  setInterval(function () { document.querySelectorAll('[data-ini]').forEach(function (e) { var i = Number(e.dataset.ini); if (i) e.textContent = dur(Date.now() - i); }); }, 1000);
+  setInterval(relogio, 1000);
   setInterval(function () { ligar(); tela(); }, 15000); setInterval(sinal, 600000);
 })();
 </script>
