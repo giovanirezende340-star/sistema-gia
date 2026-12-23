@@ -101,15 +101,19 @@
   async function createAuthUser(key, startV, password) {
     const a = await secondaryAuth(); let v = startV || 1, last = null;
     for (let i = 0; i < 12; i += 1, v += 1) {
-      try { const cred = await a.createUserWithEmailAndPassword(loginEmail(key, v), password); const uid = cred.user.uid; try { await a.signOut(); } catch (_) {} return { uid, v }; }
+      try { const cred = await a.createUserWithEmailAndPassword(loginEmail(key, v), password); const uid = cred.user.uid; return { uid, v, conta: cred.user, sair: () => a.signOut().catch(() => {}) }; }
       catch (e) { last = e; if (!e || e.code !== 'auth/email-already-in-use') break; }
     }
     throw last || new Error('Falha ao criar a conta');
   }
   async function provisionAccount(key, password) {
     let cur = 1; try { const l = await fbGet(`giaLogin/${key}`); cur = ((l && l.v) || 0) + 1; } catch (_) {}
-    const { uid, v } = await createAuthUser(key, Math.max(1, cur), password);
-    await fbSet(`giaUid/${uid}`, key); await fbSet(`giaLogin/${key}`, { v, at: nowIso() });
+    /* pergunta ao banco se pode gravar antes de criar a conta (apagar um nome que não existe não muda nada); sem isso sobrava conta pela metade */
+    await fbSet('giaUid/_teste', null); await fbSet('giaProfiles/_teste', null);
+    const { uid, v, conta, sair } = await createAuthUser(key, Math.max(1, cur), password);
+    try { await fbSet(`giaUid/${uid}`, key); await fbSet(`giaLogin/${key}`, { v, at: nowIso() }); }
+    catch (e) { try { await conta.delete(); } catch (_) {} await sair(); throw e; }      // desfaz só a conta que acabou de criar
+    await sair();
     return { uid, v };
   }
 
@@ -1630,7 +1634,7 @@
       const msg = m.querySelector('#fm-pg-msg'), ok = m.querySelector('#fm-pg-ok'), x = m.querySelector('#fm-pg-x'); x.onclick = close;
       ok.onclick = async () => {
         ok.disabled = x.disabled = true; msg.className = 'fm-msg warn'; msg.textContent = 'Aguarde…'; const parar = avisaLento(msg);
-        try { await acao(m, close); } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Não deu certo. ' + textoErro(e); ok.disabled = x.disabled = false; } finally { parar(); }
+        try { await acao(m, close); } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Não deu certo. ' + (await diagnostico(e) || textoErro(e)); ok.disabled = x.disabled = false; } finally { parar(); }
       };
     });
   }
@@ -1684,7 +1688,7 @@
           showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true);      // a senha só aparece uma vez: mostra antes de marcar o pedido
           const quem = (user() || {}).id || '';
           (deReset ? fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: quem }) : fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: quem })).catch(() => {});
-        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Não consegui criar o acesso. ' + textoErro(e); }
+        } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Não consegui criar o acesso. ' + (await diagnostico(e) || textoErro(e)); }
         finally { parar(); ok.disabled = false; msg.scrollIntoView({ block: 'nearest' }); }
       };
     });
@@ -1757,7 +1761,7 @@
       txt.style.whiteSpace = 'pre-line';
       if (!r) { txt.textContent = 'Este pedido não está mais na lista. Feche e abra a tela de novo.'; return; }
       const parar = avisaLento(txt); let achado = null;
-      try { achado = await acharPerfil(r.ops); } catch (e) { parar(); txt.textContent = `Não consegui ler o cadastro agora. ${textoErro(e)}\n\nIsso não quer dizer que a pessoa está sem acesso. O pedido continua pendente.`; return; }
+      try { achado = await acharPerfil(r.ops); } catch (e) { parar(); txt.textContent = `Não consegui ler o cadastro agora. ${await diagnostico(e) || textoErro(e)}\n\nIsso não quer dizer que a pessoa está sem acesso. O pedido continua pendente.`; return; }
       if (!achado) { const h = await historicoOps(r); parar(); if (m.isConnected) semAcesso(m, close, id, r, h); return; }
       parar(); if (!m.isConnected) return;
       const { key, prof } = achado, login = prof.id || key;
