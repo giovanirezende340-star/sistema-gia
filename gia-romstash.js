@@ -12,7 +12,7 @@
   var br = function (day) { var p = String(day || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : day; };
   var KEY = function (day, shift) { return 'giaRomStash_' + day + '_' + shift; };
 
-  var quem = function () { try { return currentUser ? { id: String(currentUser.id || ''), name: String(currentUser.name || '') } : null; } catch (_) { return null; } };
+  var quem = function () { try { return currentUser ? { id: String(currentUser.id || ''), name: String(currentUser.name || ''), outroHub: !!(global.GIA_CENTRAL && GIA_CENTRAL.outroHub && GIA_CENTRAL.outroHub()) } : null; } catch (_) { return null; } };
 
   function idb() {
     return new Promise(function (res, rej) {

@@ -72,6 +72,9 @@
   }
   function resolveRotas() {
     if (isMesa()) return;
+    /* romaneio de outro hub não serve para dizer a rota certa de Campo Grande */
+    var c = global.GIA_CENTRAL, t = (gdb() || {}).turnos || {};
+    if ((c && c.outroHub && c.outroHub()) || Object.keys(t).some(function (k) { return t[k] && t[k].deOutroHub && (t[k].pacotes || []).length; })) return;
     var m = romaneioMap(); if (!m || !fbdb()) return;
     var upd = {}, n = 0;
     Object.keys(S.recs).forEach(function (k) {
@@ -125,7 +128,7 @@
   function all() { return Object.keys(S.recs).map(function (k) { return derive(k, S.recs[k] || {}); }).filter(function (o) { return o.r && o.r.br; }).sort(function (a, b) { return b.det - a.det; }); }
 
   /* ---------- ações (só dentro do G.ia) ---------- */
-  function act(key, kind) { write(base() + '/' + key + '/' + kind, { by: who(), at: Date.now() }).catch(function (e) { console.warn('[GIA-INC]', e); }); }
+  function act(key, kind) { var c = global.GIA_CENTRAL; if (c && c.outroHub && c.outroHub()) { alert('O seu login é de outro hub. Os incorretos de Campo Grande não podem ser alterados por ele.'); return; } write(base() + '/' + key + '/' + kind, { by: who(), at: Date.now() }).catch(function (e) { console.warn('[GIA-INC]', e); }); }
   global.giaIncAct = act;
   global.giaIncFilter = function (k, v) { S.f[k] = v; renderLeader(); };
   global.giaIncExport = function () {
