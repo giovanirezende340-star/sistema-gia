@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Mesa · G.ia</title>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <style>
+    :root {
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --primary-glow: rgba(56, 189, 248, 0.35);
+      --bg-dark: #060a14;
+      --bg-sidebar: #0b1120;
+      --bg-card: #11192e;
+      --bg-input: #080d1a;
+      --border: #1e2d4a;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --blue-pkg: #3b82f6;
+      --yellow-vol: #eab308;
+      --red-realoc: #ef4444;
+      --green-ok: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg-dark); color: var(--text-main); min-height: 100vh; }
+    .hidden { display: none !important; }
+
+    /* ================= TELA DE LOGIN + VIDRO TRANSLÚCIDO ================= */
+    #login-screen {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #0c162d 0%, #04070f 100%);
+    }
+    #neural-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .login-card {
+      position: relative; z-index: 2; width: 410px; max-width: 92vw;
+      background: rgba(10, 17, 34, 0.56);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      border: 1px solid rgba(186, 230, 253, 0.24);
+      border-top: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 20px;
+      padding: 36px 32px;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.8), inset 0 0 24px rgba(56, 189, 248, 0.08);
+      text-align: center;
+    }
+    .brand-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 70px; height: 70px; border-radius: 20px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(255, 255, 255, 0.1));
+      border: 1px solid rgba(186, 230, 253, 0.45);
+      font-size: 26px; font-weight: 900; color: #ffffff;
+      box-shadow: 0 0 32px rgba(56, 189, 248, 0.35);
+      margin-bottom: 14px; overflow: hidden;
+    }
+    .brand-badge img { width: 100%; height: 100%; object-fit: cover; }
+    .login-card h1 { font-size: 28px; font-weight: 800; color: #ffffff; }
+    .login-card p.sub { color: #cbd5e1; font-size: 13px; margin: 6px 0 22px; }
+    .form-group { text-align: left; margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 6px; font-weight: 600; }
+    .form-control {
+      width: 100%; padding: 10px 12px; border-radius: 9px;
+      background: rgba(6, 11, 24, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      color: var(--text-main); font-size: 13.5px; outline: none; transition: 0.2s;
+    }
+    .form-control:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-glow);
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 16px; border-radius: 9px; border: none; cursor: pointer;
+      font-weight: 700; font-size: 13.5px; transition: 0.2s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      color: #ffffff;
+      box-shadow: 0 4px 18px rgba(56, 189, 248, 0.35);
+    }
+    .btn-primary:hover { background: linear-gradient(135deg, #7dd3fc, #0ea5e9); }
+    .btn-secondary { background: #16223b; color: var(--text-main); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: #1f2f50; }
+    .btn-success { background: #10b981; color: #04130d; }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+    .login-error { color: #fda4af; font-size: 12px; margin-top: 10px; display: none; }
+
+
+    #mesa-quem { min-height: 34px; font-size: 12.5px; color: #cbd5e1; text-align: left; margin-bottom: 10px; line-height: 1.4; }
+    #painel { display: none; min-height: 100vh; padding: 18px; background: #070d1d center/cover fixed no-repeat; }
+    .dentro { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .cx { background: rgba(10, 17, 34, 0.86); border: 1px solid rgba(186, 230, 253, 0.2); border-radius: 16px; padding: 18px; }
+    .topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .topo h1 { font-size: 22px; } .topo p { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+    .rotas { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
+    h2 { font-size: 14px; font-weight: 600; color: #cbd5e1; margin-bottom: 8px; }
+    .rota { font-size: 46px; font-weight: 800; line-height: 1.1; } .prox .rota { color: var(--primary); }
+    .barra { height: 10px; border-radius: 10px; background: rgba(148,163,184,.22); overflow: hidden; margin: 12px 0 8px; } .barra i { display: block; height: 100%; background: var(--primary); }
+    .linha { display: flex; gap: 6px 20px; flex-wrap: wrap; font-size: 14px; color: #cbd5e1; } .linha b { color: #fff; }
+    .vazio { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+    .buscar { border: 1px solid #ef4444; background: rgba(127, 29, 29, 0.55); display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+    .buscar b { font-size: 17px; } .buscar p { font-size: 14px; margin-top: 4px; }
+    .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    #aviso { display: none; background: rgba(120, 53, 15, 0.85); border-color: #f59e0b; color: #fde68a; font-size: 14px; padding: 12px 16px; }
+    @media (max-width: 700px) { .rotas { grid-template-columns: 1fr; } .rota { font-size: 38px; } #painel { padding: 10px; } }
+  </style>
+</head>
+<body>
+<div id="login-screen">
+  <canvas id="neural-canvas"></canvas>
+  <form class="login-card" id="mesa-form">
+    <div class="brand-badge" style="padding:0;border:0;background:transparent;box-shadow:none"><svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="G.ia"><defs><linearGradient id="gialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1c44"/><stop offset="1" stop-color="#1d5fb8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gialg)"/><path d="M69 69.2A28 28 0 1 1 69 36.8" fill="none" stroke="#fff" stroke-width="11.5" stroke-linecap="butt"/><rect x="47" y="48.5" width="21" height="11" fill="#fff"/><circle cx="70.5" cy="54" r="6.4" fill="#ffb800"/><rect x="66" y="27" width="5" height="9" rx="1.5" fill="#38bdf8"/><rect x="74" y="21" width="5" height="15" rx="1.5" fill="#38bdf8"/><rect x="82" y="14" width="5" height="22" rx="1.5" fill="#ffb800"/></svg></div>
+    <h1>G.ia</h1>
+    <p class="sub">Acesso da Mesa</p>
+    <div class="form-group"><label for="mesa">Mesa</label><select id="mesa" class="form-control"></select></div>
+    <div class="form-group"><label for="ops">Seu OPS</label><input id="ops" class="form-control" placeholder="Ex: ops179126" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
+    <div id="mesa-quem" role="status"></div>
+    <button class="btn btn-primary" style="width:100%">Entrar na Mesa</button>
+    <div class="login-error" id="erro" role="alert"></div>
+  </form>
+</div>
+<main id="painel"><div class="dentro">
+  <div class="cx topo"><div><h1 id="t-mesa"></h1><p id="t-lida"></p></div><div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm" id="b-som">Testar som</button><button class="btn btn-secondary btn-sm" id="b-sair">Trocar mesa / OPS</button></div></div>
+  <div class="cx" id="aviso" role="status"></div>
+  <div id="buscar" style="display:contents" aria-live="assertive"></div>
+  <div class="rotas"><section class="cx"><h2>Rota de agora</h2><div id="agora"></div></section><section class="cx prox"><h2>Próxima rota</h2><div id="prox"></div></section></div>
+  <section class="cx"><h2 id="t-feitas"></h2><div class="rolar" id="feitas"></div></section>
+</div></main>
+<script src="gia-fundo.js?v=1"></script>
+<script>
+/* Página só da mesa: entra com mesa + OPS e não carrega o resto do G.ia. Leve para PC de 2 GB.
+ * Lê do Firebase o que a extensão traz do SPX. Só grava: quem está na mesa e o botão "Peguei". Nenhum dado de cliente aqui.
+ *   giaFm/vtRotas/<dia>/<pc>    {at, rotas:[[gaiola, AT, status 2=conferindo 4=finalizada, ops, nome, fim]]}
+ *   giaLive/liveActive|liveAll  quantidades, começo e fim por AT
+ *   giaFm/lmMesas/<dia>/<pc>    {at, mesas:[{mesa, ops, nome, rota, prox}]}  (Gerenciamento de Estação; a extensão ainda vai enviar) */
+(function () {
+  'use strict';
+  const GIA_FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyB6uHhwY1hpQTlUizLo0JgGU8txtXClr24',
+  authDomain: 'gia-d8b19.firebaseapp.com',
+  databaseURL: 'https://gia-d8b19-default-rtdb.firebaseio.com',
+  projectId: 'gia-d8b19',
+  storageBucket: 'gia-d8b19.firebasestorage.app',
+  messagingSenderId: '531983000643',
+  appId: '1:531983000643:web:0a7b50cf0ba3a58861a0f6'
+};
+  var TZ = 'America/Campo_Grande', CHAVE = 'GIA_MESA_SESSION_V1', $ = function (i) { return document.getElementById(i); };
+  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, est: null, inc: {}, mesas: {}, nomes: {}, avisados: {}, ses: null, feitas: -1, online: true, erro: '' }, banco = null, pisca = null;
+  var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+  var dig = function (v) { return String(v || '').replace(/\D/g, ''); }, nat = function (v) { return String(v || '').toUpperCase().trim(); };
+  var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
+  var nf = function (n) { return n == null || n === '' || isNaN(n) ? '—' : Number(n).toLocaleString('pt-BR'); };
+  var dur = function (ms) { if (!(ms > 0)) return '—'; var s = Math.floor(ms / 1000), m = Math.floor(s / 60); return m >= 60 ? Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') : m + 'min ' + String(s % 60).padStart(2, '0') + 's'; };
+  function hora(v) {   // aceita segundos, milissegundos ou "AAAA-MM-DD HH:MM:SS" (hora do hub)
+    if (!v) return 0; if (!isNaN(v)) { v = Number(v); return v < 1e12 ? v * 1000 : v; }
+    var t = String(v).trim().replace(' ', 'T'); if (/^\d{1,2}:\d{2}/.test(t)) t = hoje() + 'T' + t.padStart(t.length + (t.indexOf(':') === 1 ? 1 : 0), '0');
+    return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(t) ? t : t + '-04:00') || 0;
+  }
+  var novo = function (o, k) { var b = null; Object.keys(o || {}).forEach(function (p) { var v = o[p]; if (v && (!b || String(v[k] || '') > String(b[k] || ''))) b = v; }); return b; };
+  var linhas = function () { return S.vt && Array.isArray(S.vt.rotas) ? S.vt.rotas : []; };
+  function qtd(at, fim) { var r = null; (fim ? [S.ativo, S.tudo] : [S.tudo, S.ativo]).forEach(function (n) { ((n && n.rows) || []).forEach(function (x) { if (nat(x.a) === nat(at)) r = x; }); }); return r; }
+  function nomeDe(d) { var l = linhas().filter(function (x) { return dig(x[3]) === d && x[4]; }), e = estacao(d); return l.length ? l[l.length - 1][4] : S.nomes[d] || (e && e.nome) || ''; }
+  function estacao(d) { return ((S.est && S.est.mesas) || []).filter(function (m) { return m && dig(m.ops) === d; })[0] || null; }
+
+  /* ---------- Firebase ---------- */
+  function ligar() {
+    var dia = hoje(); if (!banco || S.dia === dia) return;
+    S.off.forEach(function (f) { f(); }); S.off = []; S.dia = dia; S.vt = S.ativo = S.tudo = S.est = null; S.inc = {}; S.feitas = -1; S.painel = '';
+    var on = function (p, f) { var r = banco.ref(p), h = function (s) { S.erro = ''; f(s.val() || {}); tela(); }; r.on('value', h, function () { if (p.indexOf('lmMesas') < 0) { S.erro = 'O banco recusou a leitura. Avise o líder.'; tela(); } }); S.off.push(function () { r.off('value', h); }); };
+    on('giaFm/vtRotas/' + dia, function (v) { S.vt = novo(v, 'at'); });
+    on('giaFm/mesaOps/' + dia, function (v) { S.mesas = v; });
+    on('giaFm/lmMesas/' + dia, function (v) { S.est = novo(v, 'at'); });
+    if (S.ses) ligarPainel(on);
+    S.ligar = function () { ligarPainel(on); };
+  }
+  function ligarPainel(on) { if (S.painel === S.dia) return; S.painel = S.dia; on('giaLive/liveActive/' + S.dia, function (v) { S.ativo = novo(v, 'capturedAt'); }); on('giaFm/incorretos/' + S.dia, function (v) { S.inc = v; }); }
+  function lerFeitas(n) {   // a lista completa é grande: só lê quando fecha mais uma rota desta pessoa
+    if (S.feitas === n || !banco) return; S.feitas = n; if (!n) return;
+    banco.ref('giaLive/liveAll/' + S.dia).once('value').then(function (s) { S.tudo = novo(s.val(), 'capturedAt'); tela();
+      /* a lista completa chega depois: se faltar o fim de alguma rota, lê de novo em 1 min (até 5 vezes) */
+      if (S.ses && (S.vez = S.vezN === n ? (S.vez || 0) + 1 : 0) < 5 && linhas().some(function (x) { return x[2] === 4 && dig(x[3]) === dig(S.ses.ops) && !(qtd(x[1], true) || {}).e; })) { S.vezN = n; setTimeout(function () { S.feitas = -1; tela(); }, 60000); } else S.vezN = n;
+    }).catch(function () { S.feitas = -1; });
+  }
+  function sinal() { if (S.ses && banco) banco.ref('giaFm/mesaOps/' + hoje() + '/' + dig(S.ses.ops)).set({ mesa: S.ses.mesa, ops: S.ses.ops, at: Date.now() }).catch(function () { S.erro = 'Sua mesa não foi registrada. Avise o líder.'; tela(); }); }
+  function buscarNome(d) { if (!banco || d.length < 4 || S.nomes[d] != null) return; S.nomes[d] = ''; banco.ref('giaFm/opsNomes/ops' + d).once('value').then(function (s) { S.nomes[d] = String(s.val() || ''); tela(); }).catch(function () {}); }
+
+  /* ---------- entrada ---------- */
+  function quem() {
+    var d = dig($('ops').value), e = estacao(d), t = ''; buscarNome(d);
+    if (e && e.mesa && !$('mesa').value) { var n = 'Mesa ' + dig(e.mesa).slice(-2).padStart(2, '0'); if ([].some.call($('mesa').options, function (o) { return o.value === n; })) $('mesa').value = n; }
+    if (d.length >= 4) { var nome = nomeDe(d), r = linhas().filter(function (x) { return x[2] === 2 && dig(x[3]) === d; }); t = nome ? '<b>' + esc(nome) + '</b>' + (r.length ? ' · conferindo ' + esc(r.map(function (x) { return x[0]; }).join(', ')) : '') : 'Nome ainda não encontrado no SPX. Confira o número; se estiver certo, pode entrar.'; }
+    var m = $('mesa').value, out = m && Object.keys(S.mesas).map(function (k) { return S.mesas[k]; }).filter(function (x) { return x && x.mesa === m && dig(x.ops) !== d && Date.now() - Number(x.at) < 45 * 60000; })[0];
+    if (out) t += (t ? '<br>' : '') + '<span style="color:#fde68a">' + esc(m) + ' também está com ' + esc(nomeDe(dig(out.ops)) || out.ops) + '.</span>';
+    if ($('mesa-quem').innerHTML !== t) $('mesa-quem').innerHTML = t;
+  }
+  function entrar(ev) {
+    ev.preventDefault(); var m = $('mesa').value, d = dig($('ops').value), e = $('erro');
+    var falta = !m ? 'Escolha a sua mesa.' : !/^\s*(ops)?\s*\d{4,8}\s*$/i.test($('ops').value) ? 'Digite o seu OPS, por exemplo ops179126.' : '';
+    e.textContent = falta; e.style.display = falta ? 'block' : 'none'; if (falta) return;
+    S.ses = { mesa: m, ops: 'ops' + d }; try { localStorage.setItem(CHAVE, JSON.stringify(S.ses)); } catch (_) {}
+    som(); try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (_) {}
+    abrir();
+  }
+  function abrir() {
+    var d = dig(S.ses.ops); buscarNome(d); sinal(); if (S.ligar) S.ligar();
+    try { $('painel').style.backgroundImage = 'linear-gradient(rgba(7,13,29,.35),rgba(7,13,29,.35)),url(' + $('neural-canvas').toDataURL('image/jpeg', 0.8) + ')'; } catch (_) {}   // fundo igual, parado, para não pesar
+    $('login-screen').style.display = 'none'; $('painel').style.display = 'block'; tela();
+  }
+  function sair() {
+    if (banco && S.ses) banco.ref('giaFm/mesaOps/' + hoje() + '/' + dig(S.ses.ops)).remove().catch(function () {});
+    try { localStorage.removeItem(CHAVE); } catch (_) {} S.ses = null; piscar(0); S.dia = ''; ligar();
+    $('ops').value = ''; $('painel').style.display = 'none'; $('login-screen').style.display = 'flex'; if (window.GIA_FUNDO) GIA_FUNDO.iniciar(); quem();
+  }
+
+  /* ---------- painel ---------- */
+  function som() { try { var A = window.AudioContext || window.webkitAudioContext; S.ctx = S.ctx || new A(); var c = S.ctx; if (c.resume) c.resume(); [880, 1174.66].forEach(function (f, i) { var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.17); }); } catch (_) {} }
+  function piscar(n) { if (!n) { clearInterval(pisca); pisca = null; document.title = 'Mesa · G.ia'; return; } if (!pisca) { var f = 0; pisca = setInterval(function () { document.title = (f = !f) ? '🚨 BUSCAR PACOTE' : 'Mesa · G.ia'; }, 800); } }
+  function por(id, h) { var e = $(id); if (e.__h !== h) { e.innerHTML = h; e.__h = h; } }
+  function tela() {
+    if (!S.ses) { quem(); return; }
+    var d = dig(S.ses.ops), nome = nomeDe(d), meus = linhas().filter(function (x) { return dig(x[3]) === d; }), agora = meus.filter(function (x) { return x[2] === 2; }), feitas = meus.filter(function (x) { return x[2] === 4; }).sort(function (a, b) { return hora(b[5]) - hora(a[5]); }), e = estacao(d);
+    lerFeitas(feitas.length); $('t-mesa').textContent = S.ses.mesa + ' · ' + (nome || S.ses.ops);
+    var lida = S.vt ? Date.parse(S.vt.at) || 0 : 0, idade = lida ? Date.now() - lida : 0;
+    $('t-lida').textContent = (nome ? S.ses.ops + ' · ' : '') + (lida ? 'SPX lido às ' + new Date(lida).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : 'aguardando leitura do SPX');
+    var av = !S.online ? 'Sem internet. Os dados abaixo podem estar atrasados.' : S.erro || (idade > 180000 ? 'A leitura do SPX parou há ' + dur(idade) + '. Avise o líder.' : ''); $('aviso').textContent = av; $('aviso').style.display = av ? 'block' : 'none';
+    por('agora', agora.length ? agora.map(function (x) { var q = qtd(x[1]) || {}, p = q.i ? Math.min(100, (q.n || 0) / q.i * 100) : 0, i = hora(q.b);
+      return '<div class="rota">' + esc(x[0]) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(q.n) + '</b> de <b>' + nf(q.i) + '</b> pacotes</span><span>faltam <b>' + (q.i ? nf(Math.max(0, q.i - (q.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(q.x) + '</b></span><span>tempo <b data-ini="' + i + '">' + (i ? dur(Date.now() - i) : '—') + '</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>');
+    por('prox', e && e.prox ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">A próxima rota ainda não está sendo lida do SPX para esta mesa.</p>');
+    var busca = Object.keys(S.inc).map(function (k) { return { k: k, r: S.inc[k] || {} }; }).filter(function (o) { var r = o.r, c = r.rotaCerta || r.rotaCertaSpx; return r.br && c && !r.peguei && !r.salvamento && !r.resultado && agora.some(function (x) { return x[0] === c; }); });
+    por('buscar', busca.map(function (o) { var m = S.mesas[dig(o.r.ops)]; return '<div class="cx buscar"><div><b>Buscar ' + esc(o.r.br) + '</b><p>Foi bipado na rota ' + esc(o.r.achadoEm) + (m ? ', ' + esc(m.mesa) : '') + ', com ' + esc(o.r.nome || 'ops' + o.r.ops) + '. É da sua rota ' + esc(o.r.rotaCerta || o.r.rotaCertaSpx) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
+    var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: novos[0].r.br + ' está na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
+    var ts = [], lin = feitas.map(function (x) { var q = qtd(x[1], true) || {}, i = hora(q.b), f = hora(q.e) || hora(x[5]), t = i && f > i ? f - i : 0; if (t) ts.push(t); return '<tr><td><b>' + esc(x[0]) + '</b></td><td>' + nf(q.f != null ? q.f : q.i) + '</td><td>' + dur(t) + '</td><td>' + nf(q.m) + '</td><td>' + nf(q.x) + '</td><td>' + (f ? new Date(f).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</td></tr>'; }).join('');
+    $('t-feitas').textContent = 'Rotas feitas hoje: ' + (S.vt ? feitas.length : '—') + (ts.length ? ' · média ' + dur(ts.reduce(function (a, b) { return a + b; }, 0) / ts.length) + ' por rota' : '');
+    por('feitas', lin ? '<table><thead><tr><th>Rota</th><th>Pacotes</th><th>Tempo</th><th>Faltantes</th><th>Incorretos</th><th>Fim</th></tr></thead><tbody>' + lin + '</tbody></table>' : '<p class="vazio">Nenhuma rota finalizada ainda.</p>');
+  }
+
+  /* ---------- início ---------- */
+  var op = '<option value="">Selecione a mesa</option>'; for (var i = 1; i <= 30; i++) { var n = 'Mesa ' + String(i).padStart(2, '0'); op += '<option>' + n + '</option>'; } $('mesa').innerHTML = op;
+  var fixa = dig(new URLSearchParams(location.search).get('mesa')); if (fixa >= 1 && fixa <= 30) $('mesa').value = 'Mesa ' + String(Number(fixa)).padStart(2, '0');
+  $('mesa-form').onsubmit = entrar; $('ops').oninput = function () { $('erro').style.display = 'none'; quem(); }; $('mesa').onchange = quem; $('b-som').onclick = som; $('b-sair').onclick = sair;
+  $('buscar').onclick = function (ev) { var b = ev.target.closest('[data-pegou]'); if (!b || !banco) return; b.disabled = true; banco.ref('giaFm/incorretos/' + S.dia + '/' + b.dataset.pegou + '/peguei').set({ by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); }); };
+  try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops) }; } catch (_) {}
+  function conectar() {
+    if (!window.firebase) { S.online = false; tela(); $('erro').textContent = 'Sem conexão com o G.ia. Verifique a internet e recarregue.'; $('erro').style.display = 'block'; return; }
+    if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
+    var au = firebase.auth(), t = 0, off = au.onAuthStateChanged(function (u) { if (t++) return; setTimeout(function () { off(); }, 0); Promise.resolve(u || au.signInAnonymously()).then(function () { banco = firebase.database(); ligar(); if (S.ses) sinal(); tela(); banco.ref('.info/connected').on('value', function (s) { var v = s.val(); if (v === false) { clearTimeout(S.queda); S.queda = setTimeout(function () { S.online = false; tela(); }, 8000); } else { clearTimeout(S.queda); S.online = true; tela(); } }); }).catch(function () { setTimeout(function () { t = 0; conectar(); }, 15000); S.online = false; tela(); }); });
+  }
+  if (S.ses) setTimeout(abrir, 400);   // espera o fundo desenhar uma vez
+  conectar();
+  setInterval(function () { document.querySelectorAll('[data-ini]').forEach(function (e) { var i = Number(e.dataset.ini); if (i) e.textContent = dur(Date.now() - i); }); }, 1000);
+  setInterval(function () { ligar(); tela(); }, 15000); setInterval(sinal, 600000);
+})();
+</script>
+</body>
+</html>
