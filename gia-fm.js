@@ -172,7 +172,7 @@
     #gia-fm-tv .tv-conta{display:flex;flex-wrap:wrap;align-items:center;gap:.4vh 1.6vw;margin:0 0 1vh;padding:.7vh 1.4vw;border-radius:14px;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.14)}
     #gia-fm-tv .ct-l{display:flex;align-items:center;gap:.8vw;white-space:nowrap}#gia-fm-tv .ct-e small{font-size:max(11px,1.5vh);color:#9fb3d1;margin-right:.4vw}#gia-fm-tv .ct-e b{font-size:max(14px,2.4vh);font-variant-numeric:tabular-nums}
     #gia-fm-tv .ct-l i{font-style:normal;font-weight:800;font-size:max(12px,1.9vh);color:#fbbf24}#gia-fm-tv .ct-l i.ok{color:#34d399}
-    #gia-fm-tv .ct-v{font-size:max(12px,2vh);font-weight:700;flex:1;min-width:260px}#gia-fm-tv .ct-v small{color:#fcd34d;font-weight:400}
+    #gia-fm-tv .ct-v{font-size:max(12px,2vh);font-weight:700;flex:1;min-width:260px}#gia-fm-tv .ct-v small{color:#fcd34d;font-weight:400}#gia-fm-tv .ct-v small.ok{color:#6ee7b7}
     #gia-fm-tv .tv-body{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vw}
     #gia-fm-tv .tv-col{display:flex;flex-direction:column;min-height:0;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.1);border-top:.6vh solid var(--c);border-radius:18px;padding:1.4vh 1vw;backdrop-filter:blur(8px)}
     #gia-fm-tv .tv-s-warn{border-color:#f59e0b;border-top-color:#f59e0b}#gia-fm-tv .tv-s-bad{border-color:#ef4444;border-top-color:#ef4444}

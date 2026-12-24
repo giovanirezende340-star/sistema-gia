@@ -69,7 +69,36 @@
 
     const c = { R, S, T, desc, sep2: s2 ? n0(s2.orders) : null, exc: d.excRecv ? n0(d.excRecv.total) : null, difRS, difST, difRT, horas, antes, pessoas, parado, anda, duvidas, live };
     c.v = veredito(c);
+    c.agora = o.agora || Date.now();
+    c.confs = conferencias(d, horas, c.agora);
     return c;
+  }
+
+  /* Conferência de hora em hora (extensão 1.9.49, giaFmDay/.../horas/<HH>): a hora só vale como conferida se houve releitura completa do SPX DEPOIS que ela terminou. */
+  const hm = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' });
+  const fimDaHora = (dia, h) => Date.parse(`${dia}T00:00:00-04:00`) + ((h < 10 ? h + 24 : h) + 1) * 3600000;
+  function conferencias(d, horas, agora) {
+    const lista = Object.values(d.horas || {}).filter((x) => x && n0(x.at)).sort((a, b) => a.at - b.at);
+    horas.forEach((x) => {
+      const fim = fimDaHora(d.day, x.h);
+      if (!lista.length) { x.conf = null; return; }                       // extensão antiga: não há conferência para mostrar
+      if (agora < fim) { x.conf = { st: 'anda', tx: 'em andamento' }; return; }
+      const c = lista.find((k) => k.ok && k.at >= fim);
+      x.conf = c ? { st: 'ok', tx: `conferida ${hm(c.at)}` } : { st: 'ver', tx: 'não conferida' };
+    });
+    return lista;
+  }
+  const dif2 = (a, b) => (a == null || b == null ? null : a - b);
+  /* em qual etapa não bate, com os dois números do próprio SPX */
+  function etapas(x) {
+    const out = [], f = (v, a, b) => { if (v) out.push(v > 0 ? `${num(v)} a menos ${a}` : `${num(-v)} a mais ${b || a}`); };
+    f(dif2(x.r, x.s), 'na separação'); f(dif2(x.s, x.t), 'em TO');
+    return out;
+  }
+  function corrigiu(x) {
+    const a = x.antes || {}, out = [];
+    [['Recebido', a.r, x.r], ['Separado', a.s, x.s], ['Em TO', a.t, x.t]].forEach(([n, v, w]) => { if (v != null && w != null && v !== w) out.push(`${n} ${num(v)} → ${num(w)}`); });
+    return out;
   }
 
   function veredito(c) {
@@ -98,11 +127,16 @@
   const difTx = (v) => (v == null ? '—' : v === 0 ? '✔' : (v > 0 ? '−' : '+') + num(Math.abs(v)));
   const COR = { ok: '#34d399', anda: '#38bdf8', ver: '#fbbf24', sem: '#94a3b8' };
 
+  function seloSpx(c) {
+    if (!c.confs.length) return '';
+    const u = c.confs.filter((x) => x.ok).pop(), velha = c.live && (!u || c.agora - u.at > 75 * 60000);
+    return ` <small${velha ? '' : ' class="ok"'}>${velha ? '⚠ ' : '✔ '}${u ? 'SPX conferido às ' + hm(u.at) : 'SPX ainda não conferido'}</small>`;
+  }
   /* faixa do Modo TV */
   function tira(c) {
     if (!c) return '';
     const et = (t, v) => `<span class="ct-e"><small>${t}</small><b>${val(v)}</b></span>`, sg = (v) => `<i class="${v === 0 ? 'ok' : ''}">${difTx(v)}</i>`;
-    return `<div class="ct-l">${et('Recebido', c.R)}${sg(c.difRS)}${et('Separado', c.S)}${sg(c.difST)}${et('Em TO', c.T)}</div><div class="ct-v" style="color:${COR[c.v.st]}">${esc(c.v.tx)}${c.duvidas.length ? ` <small>⚠ ${esc(c.duvidas[0])}</small>` : ''}</div>`;
+    return `<div class="ct-l">${et('Recebido', c.R)}${sg(c.difRS)}${et('Separado', c.S)}${sg(c.difST)}${et('Em TO', c.T)}</div><div class="ct-v" style="color:${COR[c.v.st]}">${esc(c.v.tx)}${seloSpx(c)}${c.duvidas.length ? ` <small>⚠ ${esc(c.duvidas[0])}</small>` : ''}</div>`;
   }
 
   /* aba completa */
@@ -121,8 +155,11 @@
         ${card('Em TO antes do 1º recebimento', val(c.R == null || c.T == null ? null : c.antes), 'não entrou no recebido de hoje')}
         ${card('Exceções recebidas', val(c.exc), 'pacotes com problema no recebimento')}</div>
       <div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Hora a hora (acumulado do turno)</div>
-        ${tab(['Até', 'Recebido', 'Separado', 'Em TO', 'Receb. → Separ.', 'Separ. → TO'], c.horas.map((x, i) => `<tr><td>${c.live && i === c.horas.length - 1 ? 'agora' : x.h + 'h59'}</td>${cel(x.ar)}${cel(x.as)}${cel(x.at)}${cel(sub(x.ar, x.as), true)}${cel(sub(x.as, x.at), true)}</tr>`).join(''))}
-        <small style="color:var(--text-muted)">"−" = faltam na etapa seguinte · "+" = a etapa seguinte tem mais · ✔ = bateu. A hora é a de conclusão da tarefa no SPX.</small></div>
+        ${tab(['Até', 'Recebido', 'Separado', 'Em TO', 'Receb. → Separ.', 'Separ. → TO', 'SPX'], c.horas.map((x, i) => `<tr><td>${c.live && i === c.horas.length - 1 ? 'agora' : x.h + 'h59'}</td>${cel(x.ar)}${cel(x.as)}${cel(x.at)}${cel(sub(x.ar, x.as), true)}${cel(sub(x.as, x.at), true)}<td style="color:${x.conf ? COR[x.conf.st] : 'inherit'}">${x.conf ? esc(x.conf.tx) : '—'}</td></tr>`).join(''))}
+        <small style="color:var(--text-muted)">"−" = faltam na etapa seguinte · "+" = a etapa seguinte tem mais · ✔ = bateu. A hora é a de conclusão da tarefa no SPX.${c.confs.length ? '' : ' A coluna SPX precisa da extensão 1.9.49.'}</small></div>
+      ${c.confs.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Conferências com o SPX, de hora em hora</div>
+        ${tab(['Hora', 'Recebido', 'Descarga', 'Separado', '2ª separação', 'Em TO', 'Em carga que saiu', 'Onde não bate', 'Número atualizado'], c.confs.slice().reverse().map((x) => `<tr><td>${hm(x.at)}${x.fecho ? '<br><small>fecho do dia</small>' : ''}</td>${[x.r, x.desc, x.s, x.s2, x.t, x.saiu].map((v) => cel(v)).join('')}<td style="color:${x.ok ? (etapas(x).length ? COR.ver : COR.ok) : COR.ver}">${x.ok ? esc(etapas(x).join(' · ') || '✔ bateu') : '⚠ leitura incompleta: ' + esc(x.falta || '')}</td><td>${esc(corrigiu(x).join(' · ') || '—')}</td></tr>`).join(''))}
+        <small style="color:var(--text-muted)">Uma vez por hora a extensão relê o turno inteiro no SPX e o número dele passa a valer. "Número atualizado" mostra o que o G.ia tinha antes. Durante o turno é normal a etapa seguinte ter menos.</small></div>` : ''}
       <div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Por auxiliar: recebeu × separou</div>
         ${tab(['OPS', 'Nome', 'Recebeu', 'Separou', 'Diferença', 'Para verificar'], c.pessoas.map((p) => `<tr><td>${esc(p.o || '—')}</td><td>${esc(p.n || '—')}</td>${cel(p.r)}${cel(p.s)}${cel(p.dif, true)}<td>${p.parado ? `<b style="color:#fbbf24">${num(p.parado)}</b>` : '—'}</td></tr>`).join(''))}
         <small style="color:var(--text-muted)">"+" = separou mais do que recebeu, ou seja, separou pacote recebido por outra pessoa. "Para verificar" tira o que a pessoa recebeu na última hora, que ainda pode estar em andamento.</small></div>`;
