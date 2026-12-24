@@ -965,7 +965,14 @@
   /* Recebimento/TOs em 0 mas outra etapa do mesmo dia prova que houve pacote: é falha de leitura -> "—", não 0. */
   const fmRecFail = (d) => !(Number(((d && d.receiving) || {}).total) > 0) && Number(((d && d.handovers) || {}).recv) > 0;
   const fmToFail = (d) => !(Number(((d && d.packing) || {}).total) > 0) && (Number(((((d && d.sorting) || {}).stage2) || {}).tos) > 0 || Object.values((((d && d.totals) || {}).byDest) || {}).some((v) => Number(v && v.qty != null ? v.qty : v) > 0));
-  const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}</div>`; };
+  /* Quem gravou a leitura: versão e final do código do PC. A 1.9.47 em diante não grava o dia quando as 7 consultas falham juntas; se isso apareceu, veio de extensão antiga. */
+  const FM_SETE = ['viagens', 'docas', 'fila', 'docas-operação', 'descarga', 'separação', 'coleta'];
+  function fmQuemLeu(d, errs) {
+    const ver = String((d.health && d.health.ver) || ''), pc = String(d.sourceDeviceId || '').slice(-4), nomes = errs.map((x) => String(x).split(':')[0]);
+    const n = ver.split('.').map(Number), velha = ver ? (n[0] - 1 || n[1] - 9 || (n[2] || 0) - 47) < 0 : false;
+    return ` <small>Gravado pela extensão ${ver ? 'versão ' + esc(ver) : 'de versão não informada'}${pc ? ' · PC final ' + esc(pc) : ''}.${velha || FM_SETE.every((x) => nomes.includes(x)) ? ' Parece uma extensão antiga aberta em outro Chrome ou PC: atualize ou feche.' : ''}</small>`;
+  }
+  const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}${fmQuemLeu(d, e)}</div>`; };
   const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
   const fmHoursItems = (arr) => { const a = (arr || []).map((v) => Number(v) || 0); const first = a.findIndex((v) => v > 0); if (first < 0) return []; const to = Math.max(fmHourNow(), a.length ? a.reduce((m, v, i) => (v > 0 ? i : m), 0) : 0); const out = []; for (let h = first; h <= to; h++) out.push({ l: h + 'h', v: a[h] || 0 }); return out; };
   function fmPending(d) {
