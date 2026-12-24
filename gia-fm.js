@@ -86,7 +86,7 @@
     const dica = !us || us.isAnonymous ? 'O login do banco caiu: saia e entre de novo.' : admin ? 'A conta é de administrador, mas a regra do banco recusou.' : 'O banco não reconhece esta conta como administrador.';
     return `${dica} Mande um print desta mensagem. [conta: ${conta} · perfil no banco: ${perfil} · lista de acessos: ${lista} · parou ao ${(e && e.etapa) || '—'}]`;
   }
-  async function fbListen(path, cb) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val())); }
+  async function fbListen(path, cb, erro) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val()), erro || (() => {})); }
 
   /* ---------------- Contas reais (Firebase Authentication) ----------------
    * Cada pessoa tem uma conta de e-mail/senha derivada do OPS (ops123 -> ops123@gia.local).
@@ -129,7 +129,7 @@
   const defaultHub = () => { const d = dbRef(); return (d && d.config && d.config.hubName) || 'LM Hub_MS_Campo Grande'; };
   const myHubName = () => { const u = user(); return (u && u.hubName) || defaultHub(); };
   const myHubKey = () => hubKey(myHubName());
-  const st = { hub: '', consolidated: false, hubs: {}, requests: {}, fmState: { loads: {}, scans: {}, notes: '' }, live: { status: 'AGUARDANDO', lastSyncAt: '', error: '' }, ext: {}, timer: null, syncTimer: null, unsub: null, summaries: {} };
+  const st = { hub: '', consolidated: false, hubs: {}, requests: {}, pedidosLidos: {}, pedidosErro: {}, fmState: { loads: {}, scans: {}, notes: '' }, live: { status: 'AGUARDANDO', lastSyncAt: '', error: '' }, ext: {}, timer: null, syncTimer: null, unsub: null, summaries: {} };
   const activeHub = () => st.hub || myHubKey();
   const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
   /* Outro hub: não vê dados de Campo Grande nem Reportes IA; só sobe romaneio, baixa relatórios, curso e Idioma (pedidos técnicos ficam com o admin) */
@@ -305,7 +305,23 @@
     return { key, name: clean };
   }
 
+  const protocolo = (id) => String(id || '').slice(-6).toUpperCase();
+  /* grava um pedido feito na tela de login. Só devolve null (deu certo) depois que o banco confirma; senão devolve o motivo.
+   * Sem internet o Firebase fica esperando sem dar erro: avisa a pessoa para não fechar a tela. */
+  async function gravarPedido(path, dados, msg, btn) {
+    btn.disabled = true; msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
+    const lento = setTimeout(() => { msg.textContent = 'A internet está lenta e o pedido ainda NÃO foi enviado. Não feche esta tela.'; }, 8000);
+    try { await fbSet(path, dados); return null; }
+    catch (e) {
+      const codigo = String((e && (e.code || e.message)) || 'erro');
+      const motivo = /permission.?denied/i.test(codigo) ? 'O banco recusou o pedido.' : /network/i.test(codigo) ? 'Sem internet agora.' : 'O banco não respondeu como deveria.';
+      msg.className = 'fm-msg bad'; btn.disabled = false;
+      return { codigo, texto: `O pedido NÃO foi enviado. ${motivo} Toque de novo para tentar outra vez. (${codigo})` };
+    } finally { clearTimeout(lento); }
+  }
+
   function openRequestAccess() {
+    const reqId = `req_${Date.now()}_${randHex(3)}`;      // o mesmo em toda tentativa: tentar de novo não duplica o pedido
     const hubs = Object.values(st.hubs || {}), d = dbRef();
     if (d && d.hubs) Object.values(d.hubs).forEach((h) => { if (!hubs.some((x) => x.key === h.key)) hubs.push(h); });
     modal(`<h3>Solicitar acesso</h3>
@@ -330,16 +346,20 @@
         const wpp = g('#fm-rq-wpp').replace(/\D/g, '');
         if (!g('#fm-rq-nome') || !hubName || wpp.length < 10 || !g('#fm-rq-ops') || !g('#fm-rq-opsx')) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha nome, hub, WhatsApp com DDD, matrícula e a operação (LM ou FM).'; return; }
         msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
-        const hub = await registerHub(hubName);
-        const id = `req_${Date.now()}_${randHex(3)}`;
-        const req = { id, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), opsAccess: g('#fm-rq-opsx'), externo: !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(hubName).toLowerCase()), status: 'PENDENTE', createdAt: nowIso() };
-        const d2 = dbRef(); if (d2) { d2.accessRequests = d2.accessRequests || []; d2.accessRequests.unshift(req); try { saveDB(false); } catch (_) {} }
-        let saved = true; try { await fbSet(`giaAccess/requests/${id}`, req); } catch (_) { saved = false; }
+        /* só monta o nome do hub; quem cria o hub no banco é o admin, ao aprovar */
+        const chave = hubKey(hubName), hub = { key: chave, name: ((st.hubs || {})[chave] || {}).name || normHub(hubName) };
+        const req = { id: reqId, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), opsAccess: g('#fm-rq-opsx'), externo: !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(hubName).toLowerCase()), status: 'PENDENTE', createdAt: nowIso() };
+        const avisar = (texto) => `<a class="btn btn-success" target="_blank" rel="noopener" href="${esc(`https://wa.me/?text=${encodeURIComponent(texto)}`)}">Avisar o administrador no WhatsApp</a>`;
+        const erro = await gravarPedido(`giaAccess/requests/${reqId}`, req, msg, m.querySelector('#fm-rq-send'));
+        if (erro) {      // o formulário continua preenchido para tentar de novo
+          msg.innerHTML = `${esc(erro.texto)}<div class="fm-row">${avisar(`Tentei pedir acesso ao G.ia (${req.hubName}) e o pedido NÃO foi enviado. Nome: ${req.nome}. OPS: ${req.ops}. Erro: ${erro.codigo}.`)}</div>`;
+          return;
+        }
         webhookPost({ type: 'ACCESS_REQUEST', ...req });
         safeLog('ACCESS_REQUEST', req.ops, `Solicitação de acesso: ${req.nome} (${req.hubName})`);
-        const text = `Olá! Recebemos sua solicitação de acesso ao G.ia (${req.hubName}). Ela está em processo de liberação. Você receberá o login e a senha provisória por aqui.`;
-        m.querySelector('.box').innerHTML = `<h3>Solicitação ${saved ? 'enviada' : 'salva neste aparelho'}</h3><p>Status: <b>PENDENTE</b>. ${saved ? 'O administrador do hub vai liberar seu acesso.' : 'Sem conexão com o banco; reenvie quando houver internet.'}</p>
-          <div class="fm-row"><a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(wpp, text))}">Abrir WhatsApp</a><button class="btn btn-secondary" id="fm-rq-ok">Fechar</button></div>`;
+        const prot = protocolo(reqId);
+        m.querySelector('.box').innerHTML = `<h3>Solicitação enviada</h3><p>Protocolo: <b>${esc(prot)}</b><br>Status: <b>PENDENTE</b>. O pedido já está na lista do administrador, que vai liberar seu acesso e mandar o login e a senha provisória no seu WhatsApp.</p>
+          <div class="fm-row">${avisar(`Pedi acesso ao G.ia (${req.hubName}). Nome: ${req.nome}. OPS: ${req.ops}. Protocolo: ${prot}.`)}<button class="btn btn-secondary" id="fm-rq-ok">Fechar</button></div>`;
         m.querySelector('#fm-rq-ok').onclick = close;
       };
     });
@@ -532,6 +552,13 @@
 
   /* ================= 4) FM: dados, bipagem, KPIs ================= */
   const statePath = () => `giaFm/${activeHub()}/${dayKey()}`;
+  /* lista de pedidos do admin: se a leitura cair, a tela diz, em vez de mostrar lista velha ou "0 pendente" */
+  function ouvirPedidos(so) {
+    [['requests', 'giaAccess/requests'], ['resets', 'giaAccess/resets']].filter(([nome]) => !so || so.includes(nome)).forEach(([nome, path]) => {
+      const falhou = (e) => { st.pedidosErro[nome] = String((e && (e.code || e.message)) || 'erro'); accessPanelRender(); };
+      fbListen(path, (v) => { st[nome] = v || {}; st.pedidosLidos[nome] = true; delete st.pedidosErro[nome]; accessPanelRender(); }, falhou).catch(falhou);
+    });
+  }
   function bindHubState() {
     if (st.unsub) { try { st.unsub(); } catch (_) {} st.unsub = null; }
     const path = statePath();
@@ -547,8 +574,7 @@
     }).catch(() => setLive('ERRO', 'Sem conexão com o banco'));
     fbListen('giaAccess/hubs', (v) => { st.hubs = v || {}; }).catch(() => {});
     if ((user() || {}).role === 'ADMIN') {
-      fbListen('giaAccess/requests', (v) => { st.requests = v || {}; accessPanelRender(); }).catch(() => {});
-      fbListen('giaAccess/resets', (v) => { st.resets = v || {}; accessPanelRender(); }).catch(() => {});
+      ouvirPedidos();
     }
     fbListen('giaAccess/ext', (v) => { st.ext = v || {}; }).catch(() => {});
   }
@@ -1613,16 +1639,22 @@
     let box = $('fm-access-panel');
     if (!box) { box = doc.createElement('div'); box.id = 'fm-access-panel'; box.className = 'panel-box'; view.appendChild(box); }
     const u = user(); if (!u || u.role !== 'ADMIN') { box.style.display = 'none'; return; } box.style.display = '';
-    const reqs = Object.values(st.requests || {}).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    const resets = Object.values(st.resets || {}).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    box.innerHTML = `<div class="panel-title"><span>Solicitações de acesso</span><span class="fm-chip ${reqs.some((r) => r.status === 'PENDENTE') ? 'wait' : 'on'}">${reqs.filter((r) => r.status === 'PENDENTE').length} pendente(s)</span></div>
+    /* pendente sempre em cima: a data vem do celular de quem pediu e pode estar errada */
+    const pend = (r) => (r.status === 'PENDENTE' ? 1 : 0), ordem = (a, b) => pend(b) - pend(a) || String(b.createdAt).localeCompare(String(a.createdAt));
+    const reqs = Object.values(st.requests || {}).sort(ordem);
+    const resets = Object.values(st.resets || {}).sort(ordem);
+    const conta = (nome, lista) => { const ok = st.pedidosLidos[nome] && !st.pedidosErro[nome], n = lista.filter(pend).length; return `<span class="fm-chip ${!ok || n ? 'wait' : 'on'}">${ok ? n : '—'} pendente(s)</span>`; };
+    const vazio = (nome, texto) => (st.pedidosLidos[nome] ? texto : st.pedidosErro[nome] ? '—' : 'Lendo os pedidos…');
+    const erros = Object.values(st.pedidosErro);
+    box.innerHTML = `<div class="panel-title"><span>Solicitações de acesso</span>${conta('requests', reqs)}</div>
+      ${erros.length ? `<div class="fm-msg bad">Não consegui ler os pedidos agora; pode haver pedido novo que não aparece aqui. (${esc(erros[0])}) <button class="btn btn-secondary btn-sm" id="fm-ped-reler">Ler de novo</button></div>` : ''}
       <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>Cargo</th><th>Hub</th><th>OPS</th><th>WhatsApp</th><th>Status</th><th>Ação</th></tr></thead><tbody>
-      ${reqs.length ? reqs.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.cargo)}</td><td>${esc(r.hubName)}</td><td>${esc(r.ops)}</td><td>${esc(r.whatsapp)}</td><td>${esc(r.status)}</td>
-        <td>${r.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-appr="${esc(r.id)}">Aprovar</button> <button class="btn btn-danger btn-sm" data-fm-rej="${esc(r.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">Nenhuma solicitação.</td></tr>'}
+      ${reqs.length ? reqs.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.cargo)}</td><td>${esc(r.hubName)}</td><td>${esc(r.ops)}</td><td>${esc(r.whatsapp)}</td><td>${esc(r.status)}<br><small style="color:var(--text-muted)">${esc(protocolo(r.id))}</small></td>
+        <td>${r.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-appr="${esc(r.id)}">Aprovar</button> <button class="btn btn-danger btn-sm" data-fm-rej="${esc(r.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">' + vazio('requests', 'Nenhuma solicitação.') + '</td></tr>'}
       </tbody></table></div>
-      <div class="panel-title" style="margin-top:14px"><span>Pedidos de nova senha</span><span class="fm-chip ${resets.some((x) => x.status === 'PENDENTE') ? 'wait' : 'on'}">${resets.filter((x) => x.status === 'PENDENTE').length} pendente(s)</span></div>
+      <div class="panel-title" style="margin-top:14px"><span>Pedidos de nova senha</span>${conta('resets', resets)}</div>
       <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>OPS</th><th>WhatsApp informado</th><th>Status</th><th>Ação</th></tr></thead><tbody>
-      ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">Nenhum pedido.</td></tr>'}
+      ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">' + vazio('resets', 'Nenhum pedido.') + '</td></tr>'}
       </tbody></table></div>
       <div class="fm-row" style="margin-top:10px"><button class="btn btn-secondary btn-sm" id="fm-migrate">Migrar acessos antigos para o login seguro</button><button class="btn btn-secondary btn-sm" id="fm-extacc">Criar conta técnica (extensão / PC de mesa)</button></div><div id="fm-migrate-out"></div>
       <div id="fm-access-users" style="margin-top:14px"></div>`;
@@ -1630,6 +1662,7 @@
     box.querySelectorAll('[data-fm-rej]').forEach((b) => { b.onclick = () => rejectRequest(b.dataset.fmRej); });
     box.querySelectorAll('[data-fm-rst]').forEach((b) => { b.onclick = () => approveReset(b.dataset.fmRst); });
     box.querySelectorAll('[data-fm-rstno]').forEach((b) => { b.onclick = async () => { if (!confirm('Recusar este pedido?')) return; await fbUpdate(`giaAccess/resets/${b.dataset.fmRstno}`, { status: 'RECUSADO', doneAt: nowIso() }); }; });
+    if ($('fm-ped-reler')) $('fm-ped-reler').onclick = () => { const f = Object.keys(st.pedidosErro); st.pedidosErro = {}; ouvirPedidos(f); accessPanelRender(); };
     if ($('fm-migrate')) $('fm-migrate').onclick = migrateLegacy;
     if ($('fm-extacc')) $('fm-extacc').onclick = createExtDialog;
     renderCloudUsers();
@@ -1725,6 +1758,7 @@
   }
   /* ---- esqueci a senha: o usuário pede; o admin aprova e gera senha provisória ---- */
   function openForgot() {
+    const id = `rst_${Date.now()}_${randHex(3)}`;
     modal(`<h3>Esqueci minha senha</h3><p style="color:var(--text-muted);font-size:13px">Informe seus dados. O administrador confere e envia uma senha provisória para o WhatsApp do seu cadastro.</p>
       <label>Matrícula / OPS</label><input id="fm-fg-ops" class="form-control" placeholder="ops12345">
       <label>Nome completo</label><input id="fm-fg-nome" class="form-control">
@@ -1735,10 +1769,8 @@
       m.querySelector('#fm-fg-send').onclick = async () => {
         const g = (i) => m.querySelector(i).value.trim(), msg = m.querySelector('#fm-fg-msg'), wpp = g('#fm-fg-wpp').replace(/\D/g, '');
         if (!g('#fm-fg-ops') || !g('#fm-fg-nome') || wpp.length < 10) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha OPS, nome e WhatsApp com DDD.'; return; }
-        msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
-        const id = `rst_${Date.now()}_${randHex(3)}`;
-        try { await fbSet(`giaAccess/resets/${id}`, { id, ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome'), whatsapp: wpp, status: 'PENDENTE', createdAt: nowIso() }); }
-        catch (_) { msg.className = 'fm-msg bad'; msg.textContent = 'Não foi possível enviar agora. Tente de novo.'; return; }
+        const erro = await gravarPedido(`giaAccess/resets/${id}`, { id, ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome'), whatsapp: wpp, status: 'PENDENTE', createdAt: nowIso() }, msg, m.querySelector('#fm-fg-send'));
+        if (erro) { msg.textContent = erro.texto; return; }
         webhookPost({ type: 'PASSWORD_RESET_REQUEST', ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome') });
         m.querySelector('.box').innerHTML = `<h3>Pedido enviado</h3><p>O administrador vai conferir e enviar a senha provisória para o WhatsApp do seu cadastro. Se você trocou de número, avise o administrador.</p><button class="btn btn-secondary" id="fm-fg-ok">Fechar</button>`;
         m.querySelector('#fm-fg-ok').onclick = close;
