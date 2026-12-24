@@ -139,11 +139,13 @@
     const u = c.confs.filter((x) => x.ok).pop(), velha = c.live && (!u || c.agora - u.at > 75 * 60000);
     return ` <small${velha ? '' : ' class="ok"'}>${velha ? '⚠ ' : '✔ '}${u ? 'SPX conferido às ' + hm(u.at) : 'SPX ainda não conferido'}</small>`;
   }
+  /* Na TV do galpão não aparece nome ao lado de diferença: a conta aponta a etapa, não prova quem errou. Os nomes ficam na aba. */
+  const semNomes = (c) => c.pessoas.filter((p) => p.parado > 0).slice(0, 3).reduce((t, p, i, l) => (i ? t : t.replace(` (${l.map((q) => `${nome(q.n)} ${num(q.parado)}`).join(', ')})`, '')), c.v.tx);
   /* faixa do Modo TV */
   function tira(c) {
     if (!c) return '';
     const et = (t, v) => `<span class="ct-e"><small>${t}</small><b>${val(v)}</b></span>`, sg = (v) => `<i class="${v === 0 ? 'ok' : ''}">${difTx(v)}</i>`;
-    return `<div class="ct-l">${et('Recebido', c.R)}${sg(c.difRS)}${et('Separado', c.S)}${sg(c.difST)}${et('Em TO', c.T)}</div><div class="ct-v" style="color:${COR[c.v.st]}">${esc(c.v.tx)}${seloSpx(c)}${c.duvidas.length ? ` <small>⚠ ${esc(c.duvidas[0])}</small>` : ''}</div>`;
+    return `<div class="ct-l">${et('Recebido', c.R)}${sg(c.difRS)}${et('Separado', c.S)}${sg(c.difST)}${et('Em TO', c.T)}</div><div class="ct-v" style="color:${COR[c.v.st]}">${esc(semNomes(c))}${seloSpx(c)}${c.duvidas.length ? ` <small>⚠ ${esc(c.duvidas[0])}</small>` : ''}</div>`;
   }
 
   /* aba completa */

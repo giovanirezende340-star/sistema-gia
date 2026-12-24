@@ -243,6 +243,12 @@
     .fm-toast.m1{padding:12px 16px 12px 20px;border-radius:18px;background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.22);border-left:6px solid #f59e0b;backdrop-filter:blur(16px);box-shadow:0 10px 30px rgba(0,0,0,.4)}
     .fm-toast.m2{padding:15px 16px;border-radius:22px;background:linear-gradient(145deg,rgba(52,211,153,.45),rgba(14,116,144,.38));border:1px solid rgba(255,255,255,.4);backdrop-filter:blur(16px);box-shadow:0 22px 38px rgba(0,0,0,.5),0 0 26px rgba(52,211,153,.4),inset 0 2px 0 rgba(255,255,255,.5);transform:perspective(600px) rotateX(3deg)}
     .fm-toast.m3{padding:15px 16px;border-radius:20px;background:linear-gradient(135deg,rgba(239,68,68,.42),rgba(127,29,29,.34));border:1.5px solid #f87171;backdrop-filter:blur(14px);box-shadow:0 0 0 5px rgba(239,68,68,.15),0 0 32px rgba(239,68,68,.55);animation:fmtin .35s ease,fmtp 1.6s ease-in-out infinite .4s}
+    /* No Modo TV: embaixo à direita (não cobre relógio nem ✕), letra para ler de longe, sem desfoque nem pulso (PC de 2 GB). */
+    #gia-fm-tv #fm-toasts{top:auto;bottom:2.4vh;right:1.6vw;z-index:5;gap:1.2vh;width:min(31vw,640px)}
+    #gia-fm-tv .fm-toast{padding:1.6vh 1.2vw;transform:none;animation:fmtin .35s ease;backdrop-filter:none;-webkit-backdrop-filter:none}
+    #gia-fm-tv .fm-toast b{font-size:max(15px,2.3vh);padding-right:4em}#gia-fm-tv .fm-toast span{font-size:max(13px,2vh);opacity:1}#gia-fm-tv .fm-toast small{font-size:max(11px,1.5vh);opacity:.8}
+    #gia-fm-tv .fm-toast.m1{background:#3a2c12}#gia-fm-tv .fm-toast.m2{background:linear-gradient(145deg,#12805f,#0c4a5a)}#gia-fm-tv .fm-toast.m3{background:linear-gradient(135deg,#a32a2f,#5c1719)}
+    @media (max-width:760px),(orientation:portrait){#gia-fm-tv #fm-toasts{width:min(420px,92vw)}}
     @keyframes fmtp{50%{box-shadow:0 0 0 9px rgba(239,68,68,.25),0 0 44px rgba(239,68,68,.75)}}
     .fm-gk small{display:block;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}.fm-gk b{display:block;font-size:28px;margin:4px 0;color:#38bdf8}.fm-gk span{font-size:12px;color:var(--text-muted)}
     .fm-gk.ok b{color:#10b981}.fm-gk.warn b{color:#f59e0b}
@@ -1211,7 +1217,7 @@
 
 
   /* ================= MODO TV: 3 processos numa tela, ranking com rolagem automática e alertas de queda/parada ================= */
-  const TV = { open: false, timer: 0, raf: 0, scroll: {}, cfg: { drop: 0.3, idleMin: 10, minElapsedMin: 15 } };
+  const TV = { open: false, fila: [], timer: 0, raf: 0, scroll: {}, cfg: { drop: 0.3, idleMin: 10, minElapsedMin: 15 } };
   function tvShort(n) {
     const p = String(n || '').trim().toLowerCase().split(/\s+/).filter((x) => x && !['da', 'de', 'do', 'das', 'dos', 'e'].includes(x));
     const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -1339,6 +1345,7 @@
     ab.innerHTML = al.length ? `<span>⚠</span><div>${al.slice(0, 4).map((a) => `<b>${esc(a)}</b>`).join('')}${al.length > 4 ? `<b>+${al.length - 4} alertas</b>` : ''}</div>` : '<span class="ok">✔ Operação dentro do ritmo</span>';
     root.querySelector('.tv-body').innerHTML = P.map((p) => p.html).join('');
     root.querySelectorAll('.tv-list').forEach((l) => { if (keep[l.dataset.k] != null) l.scrollTop = keep[l.dataset.k]; });
+    if (live && !document.hidden) fmNotifyFire(P, nowHour);   // mesmos cartões das outras abas, com a conta que a TV já fez
   }
   function tvAuto() {
     if (!TV.open) return;
@@ -1355,7 +1362,8 @@
   }
   function tvClose() {
     TV.open = false; clearInterval(TV.timer); cancelAnimationFrame(TV.raf);
-    const r = document.getElementById('gia-fm-tv'); if (r) r.remove();
+    const r = document.getElementById('gia-fm-tv'), tb = document.getElementById('fm-toasts'); if (tb) document.body.appendChild(tb); if (r) r.remove();
+    TV.fila.splice(0).forEach((x) => giaFmToast(...x));
     try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) {}
   }
   function tvOpen() {
@@ -1364,6 +1372,7 @@
     const root = document.createElement('div'); root.id = 'gia-fm-tv';
     root.innerHTML = `<div class="tv-top"><div><div class="tv-title">FM</div><div class="tv-sub"></div></div><div class="tv-clock"></div><button class="tv-x" title="Fechar (Esc)">✕</button></div><div class="tv-alerts"></div><div class="tv-conta"></div><div class="tv-body"></div>`;
     document.body.appendChild(root); TV.open = true; TV.scroll = {};
+    { const tb = document.getElementById('fm-toasts'); if (tb) root.appendChild(tb); }   // em tela cheia só aparece o que está dentro da TV
     root.querySelector('.tv-x').onclick = tvClose;
     document.addEventListener('keydown', function esc1(e) { if (!TV.open) { document.removeEventListener('keydown', esc1); return; } if (e.key === 'Escape') { tvClose(); document.removeEventListener('keydown', esc1); } });
     try { if (root.requestFullscreen) root.requestFullscreen().catch(() => {}); } catch (_) {}
@@ -1412,15 +1421,26 @@
   const FM_TOAST_SEEN = {};
   function giaFmToast(model, title, msg, ms) {
     try {
-      let box = document.getElementById('fm-toasts'); if (!box) { box = document.createElement('div'); box.id = 'fm-toasts'; document.body.appendChild(box); }
+      let box = document.getElementById('fm-toasts'); if (!box) { box = document.createElement('div'); box.id = 'fm-toasts'; (document.getElementById('gia-fm-tv') || document.body).appendChild(box); }
+      if (TV.open && box.children.length >= 3) { if (TV.fila.length < 6) TV.fila.push([model, title, msg, ms]); return; }   // na TV aparecem 3 por vez; o resto espera a vez
       const t = document.createElement('div'); t.className = 'fm-toast ' + (model || 'm1');
       t.innerHTML = `<b>${esc(title)}</b><span>${esc(msg || '')}</span><small>${esc(hhmm(new Date().toISOString()))}</small>`;
-      box.appendChild(t); const kill = () => { try { t.remove(); } catch (_) {} };
+      box.appendChild(t); const kill = () => { if (!t.isConnected) return; t.remove(); if (TV.open && TV.fila.length) giaFmToast(...TV.fila.shift()); };
       t.onclick = kill; setTimeout(kill, ms || (model === 'm3' ? 20000 : 12000));
       while (box.children.length > 4) box.removeChild(box.firstChild);
     } catch (_) {}
   }
   global.giaFmToast = giaFmToast;
+  /* Dispara os cartões; a memória do que já avisou é uma só, então abrir ou fechar a TV não repete aviso. */
+  function fmNotifyFire(P, nowHour) {
+    try {
+      const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
+      P.forEach((p) => {
+        p.alerts.forEach((a) => { const parado = /parado|sem bipar/.test(a); fire((parado ? 'p' : 'w') + a.replace(/\d+/g, '#'), parado ? 15 * 60000 : 30 * 60000, () => giaFmToast(parado ? 'm3' : 'm1', parado ? 'Atenção: processo parado' : 'Ritmo abaixo da meta', a)); });
+        if (p.hit) fire('hit' + p.title + nowHour, 60 * 60000, () => giaFmToast('m2', 'Meta batida · ' + p.title, 'Parabéns, equipe! Meta da hora alcançada.'));
+      });
+    } catch (_) {}
+  }
   function fmNotifyCheck(d, o) {
     try {
       const isToday = !o.date || o.date === todayStr(); if (!d || !isToday || d.closed || document.hidden || TV.open) return;
@@ -1430,11 +1450,7 @@
       TV.lastOp = fmLastOps(rec, so, pk);
       const okL = (k) => !Object.values(d.apiErrors || {}).some((x) => String(x).split(':')[0] === k);   // leitura falhou = não acusa ninguém
       const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, okL('recebimento') && !(d._fb && d._fb.rc), mt.rec), tvProc('Separação', '', soPk(so), so.teamByHour, so.operators, nowHour, minIn, okL('separação'), mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, okL('TOs') && !(d._fb && d._fb.pack), mt.car)];
-      const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
-      P.forEach((p) => {
-        p.alerts.forEach((a) => { const parado = /parado|sem bipar/.test(a); fire((parado ? 'p' : 'w') + a.replace(/\d+/g, '#'), parado ? 15 * 60000 : 30 * 60000, () => giaFmToast(parado ? 'm3' : 'm1', parado ? 'Atenção: processo parado' : 'Ritmo abaixo da meta', a)); });
-        if (p.hit) fire('hit' + p.title + nowHour, 60 * 60000, () => giaFmToast('m2', 'Meta batida · ' + p.title, 'Parabéns, equipe! Meta da hora alcançada.'));
-      });
+      fmNotifyFire(P, nowHour);
     } catch (_) {}
   }
 
