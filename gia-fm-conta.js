@@ -94,6 +94,7 @@
   /* em qual etapa não bate, com os dois números do próprio SPX */
   function etapas(x) {
     const out = [], f = (v, a, b) => { if (v) out.push(v > 0 ? `${num(v)} a menos ${a}` : `${num(-v)} a mais ${b || a}`); };
+    if (x.s != null && x.r != null && n0(x.s2) > Math.max(x.r, x.s)) { f(dif2(x.desc || x.r, x.t), 'em TO que no recebido', 'em TO que no recebido'); return out; }   // separação repetida: compara direto com a TO
     const s = x.s == null ? null : Math.max(x.s, n0(x.s2));   // 2ª maior que a 1ª: vale a maior, o pacote foi separado
     f(dif2(x.r, s), 'na separação'); f(dif2(s, x.t), 'em TO');
     return out;
@@ -110,6 +111,10 @@
     if (falta.length) return { st: 'sem', tx: `Sem leitura de ${falta.join(' e ')}: não dá para fechar a conta.` };
     if (!R && !S && !T) return { st: 'sem', tx: 'Sem produção ainda.' };
     if (R === S && S === T) return { st: 'ok', tx: `Bateu: ${num(R)} nas três etapas.` };
+    if (c.pulou && c.sep2 > R) {      // 2ª separação maior que o recebido: o SPX conta o mesmo pacote mais de uma vez. A separação não serve para a conta.
+      const base = c.desc > 0 ? c.desc : R, f = base - T;
+      return { st: live && f >= 0 ? 'anda' : 'ver', tx: `A separação do SPX não serve para fechar a conta: a 1ª tem ${num(S)} e a 2ª ${num(c.sep2)}, mais que o recebido (${num(R)}), sinal de pacote contado mais de uma vez. ${c.desc > 0 ? 'Descarga dos motoristas' : 'Recebido'} ${num(base)} × em TO ${num(T)}: ${f > 0 ? `faltam ${num(f)}` : f < 0 ? `${num(-f)} a mais em TO` : 'bate'}.` };
+    }
     if (c.pulou) {
       const f = R - c.sep2, g = c.sep2 - T;
       return { st: live && f >= 0 ? 'anda' : 'ver', tx: `A 1ª separação está contada a menos: ${num(S)}, e a 2ª já tem ${num(c.sep2)}. ${f > 0 ? `Falta separar no máximo ${num(f)}` : f < 0 ? `A 2ª separação passa o recebido em ${num(-f)}` : 'A 2ª separação bate com o recebido'}${g > 0 ? ` · faltam ${num(g)} em TO` : g < 0 ? ` · TO passa a 2ª separação em ${num(-g)}` : ' · em TO bate'}.` };
