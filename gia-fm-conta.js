@@ -178,5 +178,25 @@
         ${tab(['OPS', 'Nome', 'Recebeu', 'Separou', 'Diferença', 'Para verificar'], c.pessoas.map((p) => `<tr><td>${esc(p.o || '—')}</td><td>${esc(p.n || '—')}</td>${cel(p.r)}${cel(p.s)}${cel(p.dif, true)}<td>${p.parado ? `<b style="color:#fbbf24">${num(p.parado)}</b>` : '—'}</td></tr>`).join(''))}
         <small style="color:var(--text-muted)">"+" = separou mais do que recebeu, ou seja, separou pacote recebido por outra pessoa. "Para verificar" tira o que a pessoa recebeu na última hora, que ainda pode estar em andamento.${c.pulou ? ' <b style="color:#fcd34d">Hoje a 2ª separação passa a 1ª, então a diferença por pessoa não indica pacote perdido.</b>' : ''}</small></div>`;
   }
-  global.GIA_FM_CONTA = { calc, tira, painel };
+  /* ===== Proteção contra extensão antiga (23/12): a 1.9.18, sem aba do SPX, regravava o dia com zero a cada 2-3 min =====
+     Só olha a gravação que veio de versão anterior à 1.9.47 com as 7 consultas falhando juntas (a 1.9.47 em diante não grava nesse caso).
+     Não apaga nem corrige o banco: só a tela deixa de acreditar nela. A hora mostrada volta a ser a da última leitura de verdade. */
+  const SETE = ['viagens', 'docas', 'fila', 'docas-operação', 'descarga', 'separação', 'coleta'];
+  const antiga = (v) => { const n = String(v || '').split('.').map(Number); return !v || n.some(Number.isNaN) || ((n[0] - 1) || (n[1] - 9) || ((n[2] || 0) - 47)) < 0; };
+  const ultimaBoa = {};
+  function guarda(d) {
+    if (!d || !d.day || d.closed) return d;
+    const k = `${(d.station || {}).id}_${d.day}`, h = d.health || {}, em = Date.parse(d.updatedAt || '') || 0;
+    const nomes = Object.values(d.apiErrors || {}).map((x) => String(x).split(':')[0]);
+    if (!antiga(h.ver) || !SETE.every((x) => nomes.includes(x))) { ultimaBoa[k] = Math.max(ultimaBoa[k] || 0, em); return d; }
+    d._ig = { ver: String(h.ver || ''), pc: String(d.sourceDeviceId || '').slice(-6) };
+    d.apiErrors = [];
+    // Recebimento quase ao vivo grava só o bloco e a hora: aí a hora é boa, mesmo com o resto marcado pela antiga.
+    if (n0((d.receiving || {}).total) > 0 && em - n0(h.at) > 3000) { ultimaBoa[k] = Math.max(ultimaBoa[k] || 0, em); return d; }
+    const provas = [ultimaBoa[k], (d.pickup || {}).at, (d.pickupDrivers || {}).at, ...Object.values(d.horas || {}).map((x) => x && x.ok && x.at)].map(n0).filter((t) => t > 0 && t <= Date.now() + 300000);
+    d.updatedAt = provas.length ? new Date(Math.max(...provas)).toISOString() : null;
+    return d;
+  }
+  const avisoIgnorada = (d) => (d && d._ig ? `Extensão antiga${d._ig.ver ? ' ' + d._ig.ver : ''} no PC final ${d._ig.pc || '?'} está gravando sem ler o SPX. O G.ia está ignorando; atualize ou desative nesse PC` : '');
+  global.GIA_FM_CONTA = { calc, tira, painel, guarda, avisoIgnorada, antiga };
 })(typeof window !== 'undefined' ? window : globalThis);

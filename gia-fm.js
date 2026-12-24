@@ -695,7 +695,9 @@
   const fmDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
   /* Aviso de extensão parada: lê o diagnóstico que a extensão publica a cada ~1 min (giaFmStations/<estação>/diag) */
   function fmExtProblem(o) {
+    const C = global.GIA_FM_CONTA, ig = C && o ? C.avisoIgnorada(o.data) : ''; if (ig) return ig;
     const g = o && o.diag; if (!g) return '';
+    if (C && C.antiga(g.ver) && g.tabsSpx === 0) return '';              // diagnóstico da extensão antiga não fala pela que está lendo
     const age = g.at ? Date.now() - Date.parse(g.at) : Infinity;
     if (age > 4 * 60000) return `Extensão sem sinal há ${Math.round(age / 60000)} min — confira se o PC do FM está ligado, com o Chrome aberto`;
     const a = g.guarda; if (a && a.estado && a.estado !== 'ok' && a.estado !== 'iniciando') return `Leitura parada: ${a.motivo || a.estado}${a.acao ? ' → ' + a.acao : ''}`;
@@ -753,7 +755,7 @@
     const day = o.date || todayStr();
     try {
       const d = await fb(); const ref = d.ref(`giaFmDay/${o.sel}/${day}`);
-      const h = ref.on('value', (sn) => { o.data = sn.val() || null; try { fmFill(o.data); } catch (_) {} fmOpsRender(); try { ritmoRender(); } catch (_) {}
+      const h = ref.on('value', (sn) => { o.data = fmLimpa(sn.val() || null); fmOpsRender(); try { ritmoRender(); } catch (_) {}
         /* cartões de conferência (fora do bloco SPX) acompanham a descarga do SPX; só redesenha quando esses números mudam */
         try { const hv = o.data && o.data.handovers, sig = hv ? [hv.drivers, hv.open, hv.recv, hv.qty, hv.hold, (hv.items || []).filter((x) => x.st === 3).length].join('|') : ''; if (sig !== o.kSig) { o.kSig = sig; const root = $('fm-ops'); if (root && typeof fmRender === 'function') fmRender(true); } } catch (_) {} });
       const mref = d.ref(`giaFm/cfg_${o.sel}/meta`);
@@ -1224,6 +1226,9 @@
     return p.length <= 1 ? cap(p[0] || '—') : cap(p[0]) + ' ' + cap(p[p.length - 1]);
   }
   /* Completa o dia recebido: etapa que veio zerada por falha de leitura volta com o último bloco bom (com os auxiliares), sempre marcado em d._fb. */
+  /* Tudo o que vem do banco passa por aqui: ignora gravação sem leitura de extensão antiga e completa etapa zerada com a última boa */
+  const fmLimpa = (d) => { try { if (global.GIA_FM_CONTA) global.GIA_FM_CONTA.guarda(d); } catch (_) {} try { fmFill(d); } catch (_) {} return d; };
+  global.giaFmLimpa = fmLimpa;
   const fmGoodMem = {};
   function fmFill(d) {
     if (!d || !d.day) return d;
