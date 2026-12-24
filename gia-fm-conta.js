@@ -50,7 +50,9 @@
       g[k] += n0(x.total); if (k === 'r') janela.forEach((h) => { g.novo += n0((x.h || {})[h]); });
     });
     if (R != null && S != null) { soma(rec.operators, 'r'); soma(so.operators, 's'); }
-    const pessoas = Object.values(gente).map((g) => { const dif = g.r - g.s, anda = Math.max(0, Math.min(dif, g.novo)); return { ...g, dif, anda, parado: Math.max(0, dif - anda) }; })
+    /* 2ª separação maior que a 1ª: teve pacote que foi para TO sem contar na 1ª. A diferença por pessoa deixa de valer e ninguém é apontado. */
+    const sep2 = s2 ? n0(s2.orders) : null, pulou = S != null && sep2 > S && R !== S ? sep2 - S : 0;
+    const pessoas = Object.values(gente).map((g) => { const dif = g.r - g.s, anda = Math.max(0, Math.min(dif, g.novo)); return { ...g, dif, anda, parado: pulou ? 0 : Math.max(0, dif - anda) }; })
       .sort((a, b) => b.parado - a.parado || b.dif - a.dif);
 
     const difRS = R == null || S == null ? null : R - S, difST = S == null || T == null ? null : S - T, difRT = R == null || T == null ? null : R - T;
@@ -67,7 +69,7 @@
     if (errs.length) duvidas.push(`Leitura do SPX falhou agora em: ${errs.join(', ')}.`);
     const desc = d.handovers ? n0(hv.recv) : null;
 
-    const c = { R, S, T, desc, sep2: s2 ? n0(s2.orders) : null, exc: d.excRecv ? n0(d.excRecv.total) : null, difRS, difST, difRT, horas, antes, pessoas, parado, anda, duvidas, live };
+    const c = { R, S, T, desc, sep2, pulou, exc: d.excRecv ? n0(d.excRecv.total) : null, difRS, difST, difRT, horas, antes, pessoas, parado, anda, duvidas, live };
     c.v = veredito(c);
     c.agora = o.agora || Date.now();
     c.confs = conferencias(d, horas, c.agora);
@@ -92,7 +94,8 @@
   /* em qual etapa não bate, com os dois números do próprio SPX */
   function etapas(x) {
     const out = [], f = (v, a, b) => { if (v) out.push(v > 0 ? `${num(v)} a menos ${a}` : `${num(-v)} a mais ${b || a}`); };
-    f(dif2(x.r, x.s), 'na separação'); f(dif2(x.s, x.t), 'em TO');
+    const s = x.s == null ? null : Math.max(x.s, n0(x.s2));   // 2ª maior que a 1ª: vale a maior, o pacote foi separado
+    f(dif2(x.r, s), 'na separação'); f(dif2(s, x.t), 'em TO');
     return out;
   }
   function corrigiu(x) {
@@ -107,6 +110,10 @@
     if (falta.length) return { st: 'sem', tx: `Sem leitura de ${falta.join(' e ')}: não dá para fechar a conta.` };
     if (!R && !S && !T) return { st: 'sem', tx: 'Sem produção ainda.' };
     if (R === S && S === T) return { st: 'ok', tx: `Bateu: ${num(R)} nas três etapas.` };
+    if (c.pulou) {
+      const f = R - c.sep2, g = c.sep2 - T;
+      return { st: live && f >= 0 ? 'anda' : 'ver', tx: `A 1ª separação está contada a menos: ${num(S)}, e a 2ª já tem ${num(c.sep2)}. ${f > 0 ? `Falta separar no máximo ${num(f)}` : f < 0 ? `A 2ª separação passa o recebido em ${num(-f)}` : 'A 2ª separação bate com o recebido'}${g > 0 ? ` · faltam ${num(g)} em TO` : g < 0 ? ` · TO passa a 2ª separação em ${num(-g)}` : ' · em TO bate'}.` };
+    }
     const quem = c.pessoas.filter((p) => p.parado > 0).slice(0, 3).map((p) => `${nome(p.n)} ${num(p.parado)}`).join(', ');
     if (live) {
       const p = [];
@@ -162,7 +169,7 @@
         <small style="color:var(--text-muted)">Uma vez por hora a extensão relê o turno inteiro no SPX e o número dele passa a valer. "Número atualizado" mostra o que o G.ia tinha antes. Durante o turno é normal a etapa seguinte ter menos.</small></div>` : ''}
       <div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Por auxiliar: recebeu × separou</div>
         ${tab(['OPS', 'Nome', 'Recebeu', 'Separou', 'Diferença', 'Para verificar'], c.pessoas.map((p) => `<tr><td>${esc(p.o || '—')}</td><td>${esc(p.n || '—')}</td>${cel(p.r)}${cel(p.s)}${cel(p.dif, true)}<td>${p.parado ? `<b style="color:#fbbf24">${num(p.parado)}</b>` : '—'}</td></tr>`).join(''))}
-        <small style="color:var(--text-muted)">"+" = separou mais do que recebeu, ou seja, separou pacote recebido por outra pessoa. "Para verificar" tira o que a pessoa recebeu na última hora, que ainda pode estar em andamento.</small></div>`;
+        <small style="color:var(--text-muted)">"+" = separou mais do que recebeu, ou seja, separou pacote recebido por outra pessoa. "Para verificar" tira o que a pessoa recebeu na última hora, que ainda pode estar em andamento.${c.pulou ? ' <b style="color:#fcd34d">Hoje a 2ª separação passa a 1ª, então a diferença por pessoa não indica pacote perdido.</b>' : ''}</small></div>`;
   }
   global.GIA_FM_CONTA = { calc, tira, painel };
 })(typeof window !== 'undefined' ? window : globalThis);
