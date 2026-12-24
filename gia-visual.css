@@ -1,0 +1,75 @@
+/* G.ia — visual único: as telas do LM no mesmo estilo do FM (cartões de vidro, cantos redondos, números em azul).
+ * Só aparência: não muda texto, número, posição nem função. O modelo é o .fm-glass / .fm-gk / .fm-kpi do gia-fm.js.
+ * Leve de propósito (PC de 2 GB): sem backdrop-filter e sem animação nova; o vidro é só um degradê, porque o fundo
+ * atrás do cartão é liso e o desfoque não apareceria. Ao mudar, subir o ?v= no index.html. */
+:root {
+  --vidro: linear-gradient(135deg, rgba(255,255,255,.14), rgba(255,255,255,.04));
+  --vidro-borda: rgba(255,255,255,.2);
+  --vidro-luz: inset 0 1px 0 rgba(255,255,255,.32);
+  --vidro-foco: rgba(125,211,252,.5);
+  --dentro: rgba(17,25,46,.9);
+  --miolo: #171c28;
+}
+
+/* 1. Fundo: um brilho só (azul em cima, violeta embaixo) para todas as telas, na área que rola; assim não aparece corte. */
+.content-scroll {
+  background: radial-gradient(520px 320px at 12% 0, rgba(56,189,248,.20), transparent 70%),
+              radial-gradient(620px 380px at 92% 85%, rgba(167,139,250,.22), transparent 70%);
+}
+.view-section .fm-main { background: none; }
+
+/* 2. Cartão e painel de primeiro nível = .fm-glass */
+.view-section .panel-box, .view-section .kpi-card, .view-section .day-panel, .view-section .day-kpi,
+.view-section .day-wave, .view-section .day-difference, .view-section .gv-c, .view-section .shift-card,
+.view-section .route-card, .view-section .location-card, .view-section .reconcile-route-card,
+.view-section .audit-route-card {
+  background: var(--vidro);
+  border-color: var(--vidro-borda);
+  border-radius: 20px;
+  box-shadow: var(--vidro-luz);
+}
+.view-section .day-wave-placeholder { background: rgba(255,255,255,.04); }
+
+/* 3. Cartão dentro de painel = .fm-kpi (mais escuro, para o número saltar) */
+.view-section .panel-box .kpi-card, .view-section .day-panel .day-kpi, .view-section .panel-box .day-kpi,
+.view-section .panel-box .route-card, .view-section .panel-box .location-card,
+.view-section .panel-box .reconcile-route-card, .view-section .panel-box .audit-route-card,
+.view-section .panel-box .stat-card, .view-section .panel-box .panel-box {
+  background: var(--dentro);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: none;
+}
+.view-section .panel-box .stat-card { padding: 12px 14px; }
+
+/* 4. Bordas que avisam alguma coisa continuam avisando */
+.view-section .day-wave.selected, .view-section .day-wave.state-live, .view-section .shift-card.selected { border-color: var(--primary); }
+.view-section .panel-box .audit-route-card { border-color: rgba(16,185,129,.55); }
+.view-section .panel-box .audit-route-card.time-yellow { border-color: #facc15; }
+.view-section .panel-box .audit-route-card.time-red { border-color: #ef4444; }
+
+/* 5. Mesmo toque do FM ao passar o mouse nos cartões que abrem ou são clicáveis */
+.view-section .gv-c:hover, .view-section .gv-c:focus-visible, .view-section .shift-card:hover,
+.view-section .panel-box .route-card:hover { border-color: var(--vidro-foco); }
+.view-section .gv-c { transition: transform .15s; }
+.view-section .gv-c:hover { transform: translateY(-2px); }
+
+/* 6. Rótulo e número = .fm-gk. Cor com significado (verde, amarelo, vermelho) fica como está. */
+.view-section .kpi-card .label, .view-section .day-kpi .day-label { font-size: 11px; font-weight: 400; letter-spacing: .04em; }
+.view-section .kpi-card .val, .view-section .day-kpi > strong { font-size: 28px; font-weight: 700; letter-spacing: 0; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.view-section .panel-box .kpi-card .val, .view-section .day-panel .day-kpi > strong { font-size: 26px; }
+.view-section .kpi-card .val:not([class*="c-"]), .view-section .kpi-card .val.c-blue,
+.view-section .day-kpi > strong:not([class*="day-"]), .view-section .gv-g { color: #38bdf8; }
+.view-section .kpi-card .hint, .view-section .day-kpi small { font-size: 12px; }
+
+/* 7. Títulos de painel do mesmo tamanho dos do FM; o miolo dos anéis acompanha o vidro */
+.view-section .panel-title { font-size: 14px; }
+.view-section .day-ring > div, .view-section .reconcile-donut::after { background: var(--miolo); }
+
+/* 8. Detalhe em tela cheia dos cartões da Visão Geral */
+#gv-tela { background: radial-gradient(520px 320px at 12% 0, rgba(56,189,248,.16), transparent 70%), radial-gradient(620px 380px at 92% 85%, rgba(167,139,250,.18), transparent 70%), var(--bg-dark); }
+
+@media (max-width: 820px) {
+  .view-section .panel-box, .view-section .kpi-card, .view-section .day-panel, .view-section .day-kpi,
+  .view-section .day-wave, .view-section .gv-c { border-radius: 16px; }
+}
