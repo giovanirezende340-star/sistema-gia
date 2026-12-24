@@ -56,4 +56,5 @@ Repositório público: nada sigiloso aqui.
 ## O que já está no código
 `gia-conferencia.js` (painel "Conferência do G.ia" na Visão Geral): G1 arquivo repetido em duas ondas · G2 LH em duas ondas · G3 disponível ≠ LH + backlog · G4 roteirizado × romaneio (>15%) · M1 dashboard de outro dia · M2 carreta sem total de pacotes · M3 LH sem leitura · M4 onda finalizada com carreta pendente · L1 pátio parado >2h.
 `gia-fm-conta.js` (FM, aba "Conta das 3 etapas" e faixa no Modo TV): recebido × separado × em TO, hora a hora e por auxiliar. No fim do turno os três têm que bater; dois iguais mostram a etapa da diferença. "Em TO" não prova que subiu na carreta.
-**Ainda não feito:** conferência horária com o SPX (E), XPT previsto/piso/expedido por fórmula (D), tempos por processo (F), selo de saúde da extensão (G), regras de fora (H).
+Conferência horária do FM (E): a extensão 1.9.49 relê o turno no SPX uma vez por hora e grava `giaFmDay/<estação>/<dia>/horas/<HH>`; a aba mostra hora conferida, não conferida e onde não bate.
+**Ainda não feito:** conferência horária do LM (E), XPT previsto/piso/expedido por fórmula (D), tempos por processo (F), selo de saúde da extensão (G), regras de fora (H).

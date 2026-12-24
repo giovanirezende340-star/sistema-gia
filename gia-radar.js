@@ -130,7 +130,7 @@
     if (!S.started) { S.started = true; d.ref('giaFmStations').on('value', function (sn) { S.stations = sn.val() || {}; if (!S.sel) { var k = Object.keys(S.stations)[0]; if (k) { S.sel = k; bind(); } } render(); }); }
     if (S.unsub) { try { S.unsub(); } catch (_) {} S.unsub = null; }
     if (!S.sel) return;
-    var ref = d.ref('giaFmDay/' + S.sel + '/' + dayKey()); var h = ref.on('value', function (sn) { S.data = sn.val() || null; render(); });
+    var ref = d.ref('giaFmDay/' + S.sel + '/' + dayKey()); var h = ref.on('value', function (sn) { S.data = sn.val() || null; if (window.giaFmLimpa) S.data = window.giaFmLimpa(S.data); render(); });
     S.unsub = function () { ref.off('value', h); };
   }
   var sevName = { crit: 'Crítico', warn: 'Atenção', info: 'Observação' };

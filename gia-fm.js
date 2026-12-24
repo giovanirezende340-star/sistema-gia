@@ -172,7 +172,7 @@
     #gia-fm-tv .tv-conta{display:flex;flex-wrap:wrap;align-items:center;gap:.4vh 1.6vw;margin:0 0 1vh;padding:.7vh 1.4vw;border-radius:14px;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.14)}
     #gia-fm-tv .ct-l{display:flex;align-items:center;gap:.8vw;white-space:nowrap}#gia-fm-tv .ct-e small{font-size:max(11px,1.5vh);color:#9fb3d1;margin-right:.4vw}#gia-fm-tv .ct-e b{font-size:max(14px,2.4vh);font-variant-numeric:tabular-nums}
     #gia-fm-tv .ct-l i{font-style:normal;font-weight:800;font-size:max(12px,1.9vh);color:#fbbf24}#gia-fm-tv .ct-l i.ok{color:#34d399}
-    #gia-fm-tv .ct-v{font-size:max(12px,2vh);font-weight:700;flex:1;min-width:260px}#gia-fm-tv .ct-v small{color:#fcd34d;font-weight:400}
+    #gia-fm-tv .ct-v{font-size:max(12px,2vh);font-weight:700;flex:1;min-width:260px}#gia-fm-tv .ct-v small{color:#fcd34d;font-weight:400}#gia-fm-tv .ct-v small.ok{color:#6ee7b7}
     #gia-fm-tv .tv-body{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vw}
     #gia-fm-tv .tv-col{display:flex;flex-direction:column;min-height:0;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.1);border-top:.6vh solid var(--c);border-radius:18px;padding:1.4vh 1vw;backdrop-filter:blur(8px)}
     #gia-fm-tv .tv-s-warn{border-color:#f59e0b;border-top-color:#f59e0b}#gia-fm-tv .tv-s-bad{border-color:#ef4444;border-top-color:#ef4444}
@@ -695,7 +695,9 @@
   const fmDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
   /* Aviso de extensão parada: lê o diagnóstico que a extensão publica a cada ~1 min (giaFmStations/<estação>/diag) */
   function fmExtProblem(o) {
+    const C = global.GIA_FM_CONTA, ig = C && o ? C.avisoIgnorada(o.data) : ''; if (ig) return ig;
     const g = o && o.diag; if (!g) return '';
+    if (C && C.antiga(g.ver) && g.tabsSpx === 0) return '';              // diagnóstico da extensão antiga não fala pela que está lendo
     const age = g.at ? Date.now() - Date.parse(g.at) : Infinity;
     if (age > 4 * 60000) return `Extensão sem sinal há ${Math.round(age / 60000)} min — confira se o PC do FM está ligado, com o Chrome aberto`;
     const a = g.guarda; if (a && a.estado && a.estado !== 'ok' && a.estado !== 'iniciando') return `Leitura parada: ${a.motivo || a.estado}${a.acao ? ' → ' + a.acao : ''}`;
@@ -753,7 +755,7 @@
     const day = o.date || todayStr();
     try {
       const d = await fb(); const ref = d.ref(`giaFmDay/${o.sel}/${day}`);
-      const h = ref.on('value', (sn) => { o.data = sn.val() || null; try { fmFill(o.data); } catch (_) {} fmOpsRender(); try { ritmoRender(); } catch (_) {}
+      const h = ref.on('value', (sn) => { o.data = fmLimpa(sn.val() || null); fmOpsRender(); try { ritmoRender(); } catch (_) {}
         /* cartões de conferência (fora do bloco SPX) acompanham a descarga do SPX; só redesenha quando esses números mudam */
         try { const hv = o.data && o.data.handovers, sig = hv ? [hv.drivers, hv.open, hv.recv, hv.qty, hv.hold, (hv.items || []).filter((x) => x.st === 3).length].join('|') : ''; if (sig !== o.kSig) { o.kSig = sig; const root = $('fm-ops'); if (root && typeof fmRender === 'function') fmRender(true); } } catch (_) {} });
       const mref = d.ref(`giaFm/cfg_${o.sel}/meta`);
@@ -971,7 +973,14 @@
   /* Recebimento/TOs em 0 mas outra etapa do mesmo dia prova que houve pacote: é falha de leitura -> "—", não 0. */
   const fmRecFail = (d) => !(Number(((d && d.receiving) || {}).total) > 0) && Number(((d && d.handovers) || {}).recv) > 0;
   const fmToFail = (d) => !(Number(((d && d.packing) || {}).total) > 0) && (Number(((((d && d.sorting) || {}).stage2) || {}).tos) > 0 || Object.values((((d && d.totals) || {}).byDest) || {}).some((v) => Number(v && v.qty != null ? v.qty : v) > 0));
-  const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}</div>`; };
+  /* Quem gravou a leitura: versão e final do código do PC. A 1.9.47 em diante não grava o dia quando as 7 consultas falham juntas; se isso apareceu, veio de extensão antiga. */
+  const FM_SETE = ['viagens', 'docas', 'fila', 'docas-operação', 'descarga', 'separação', 'coleta'];
+  function fmQuemLeu(d, errs) {
+    const ver = String((d.health && d.health.ver) || ''), pc = String(d.sourceDeviceId || '').slice(-4), nomes = errs.map((x) => String(x).split(':')[0]);
+    const n = ver.split('.').map(Number), velha = ver ? (n[0] - 1 || n[1] - 9 || (n[2] || 0) - 47) < 0 : false;
+    return ` <small>Gravado pela extensão ${ver ? 'versão ' + esc(ver) : 'de versão não informada'}${pc ? ' · PC final ' + esc(pc) : ''}.${velha || FM_SETE.every((x) => nomes.includes(x)) ? ' Parece uma extensão antiga aberta em outro Chrome ou PC: atualize ou feche.' : ''}</small>`;
+  }
+  const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}${fmQuemLeu(d, e)}</div>`; };
   const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
   const fmHoursItems = (arr) => { const a = (arr || []).map((v) => Number(v) || 0); const first = a.findIndex((v) => v > 0); if (first < 0) return []; const to = Math.max(fmHourNow(), a.length ? a.reduce((m, v, i) => (v > 0 ? i : m), 0) : 0); const out = []; for (let h = first; h <= to; h++) out.push({ l: h + 'h', v: a[h] || 0 }); return out; };
   function fmPending(d) {
@@ -1217,6 +1226,9 @@
     return p.length <= 1 ? cap(p[0] || '—') : cap(p[0]) + ' ' + cap(p[p.length - 1]);
   }
   /* Completa o dia recebido: etapa que veio zerada por falha de leitura volta com o último bloco bom (com os auxiliares), sempre marcado em d._fb. */
+  /* Tudo o que vem do banco passa por aqui: ignora gravação sem leitura de extensão antiga e completa etapa zerada com a última boa */
+  const fmLimpa = (d) => { try { if (global.GIA_FM_CONTA) global.GIA_FM_CONTA.guarda(d); } catch (_) {} try { fmFill(d); } catch (_) {} return d; };
+  global.giaFmLimpa = fmLimpa;
   const fmGoodMem = {};
   function fmFill(d) {
     if (!d || !d.day) return d;
