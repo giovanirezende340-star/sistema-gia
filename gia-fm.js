@@ -168,6 +168,11 @@
     #gia-fm-tv .tv-alerts.on{background:rgba(239,68,68,.18);border-color:#ef4444;animation:tvp 1.6s ease-in-out infinite}
     #gia-fm-tv .tv-alerts.on div{display:flex;flex-wrap:wrap;gap:.6vh 2vw}#gia-fm-tv .tv-alerts.on span{font-size:3.2vh}
     @keyframes tvp{50%{background:rgba(239,68,68,.34)}}
+    #gia-fm-tv .tv-conta:empty{display:none}
+    #gia-fm-tv .tv-conta{display:flex;flex-wrap:wrap;align-items:center;gap:.4vh 1.6vw;margin:0 0 1vh;padding:.7vh 1.4vw;border-radius:14px;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.14)}
+    #gia-fm-tv .ct-l{display:flex;align-items:center;gap:.8vw;white-space:nowrap}#gia-fm-tv .ct-e small{font-size:max(11px,1.5vh);color:#9fb3d1;margin-right:.4vw}#gia-fm-tv .ct-e b{font-size:max(14px,2.4vh);font-variant-numeric:tabular-nums}
+    #gia-fm-tv .ct-l i{font-style:normal;font-weight:800;font-size:max(12px,1.9vh);color:#fbbf24}#gia-fm-tv .ct-l i.ok{color:#34d399}
+    #gia-fm-tv .ct-v{font-size:max(12px,2vh);font-weight:700;flex:1;min-width:260px}#gia-fm-tv .ct-v small{color:#fcd34d;font-weight:400}
     #gia-fm-tv .tv-body{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vw}
     #gia-fm-tv .tv-col{display:flex;flex-direction:column;min-height:0;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.1);border-top:.6vh solid var(--c);border-radius:18px;padding:1.4vh 1vw;backdrop-filter:blur(8px)}
     #gia-fm-tv .tv-s-warn{border-color:#f59e0b;border-top-color:#f59e0b}#gia-fm-tv .tv-s-bad{border-color:#ef4444;border-top-color:#ef4444}
@@ -694,9 +699,12 @@
   /* Piso (estimativa que tem de bater com os números da tela): falta descarregar = previsto − recebido; aguardando separação = descarregado − separado (1ª etapa). Nunca soma as 2 etapas da separação. */
   function fmFloor(d) {
     const hv = (d && d.handovers) || {}, so = (d && d.sorting) || {}, rec = Number(hv.recv) || 0, prev = Number(hv.qty) || 0, s1 = Number(so.stage1 ? so.stage1.orders : so.orders) || 0;
-    const pkg = (d && d.packing) || {}, loaded = Object.values((d && d.loads) || {}).reduce((x, l) => x + (l.qty || 0), 0);
-    return { previsto: prev, recebido: rec, falta: Math.max(0, prev - rec), separado: s1, aguardando: Math.max(0, rec - s1), embalado: Number(pkg.total) || 0, carregado: loaded, naoCarregado: Math.max(0, (Number(pkg.total) || 0) - loaded) };
+    /* As cargas vêm das mesmas TOs do "embalado": subtrair uma da outra dá sempre zero. O que ainda não saiu vem da situação da carga no SPX. */
+    const pkg = (d && d.packing) || {}, lds = d && d.loads ? Object.values(d.loads) : null, fora = lds ? lds.reduce((x, l) => x + (l.status !== 'SAIU' ? Number(l.qty) || 0 : 0), 0) : null;
+    return { previsto: prev, recebido: rec, falta: Math.max(0, prev - rec), separado: s1, aguardando: Math.max(0, rec - s1), embalado: Number(pkg.total) || 0, carregado: fora == null ? null : Math.max(0, (Number(pkg.total) || 0) - fora), naoCarregado: fora };
   }
+  /* Conta das 3 etapas (gia-fm-conta.js): recebido × separado × em TO */
+  const fmConta = (d, isToday) => global.GIA_FM_CONTA.calc(d, { live: isToday, hora: fmHourNow(), min: new Date().getMinutes() });
   const soPk = (so) => (so ? Number(so.stage1 ? so.stage1.orders : so.orders) || 0 : 0);
   function opStatusHtml(d, isToday) {
     if (!d) return '<span class="fm-chip wait">Sem dados</span>';
@@ -884,7 +892,7 @@
     }
     return h;
   }
-  const FM_TABS = [['geral', 'Visão geral'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
+  const FM_TABS = [['geral', 'Visão geral'], ['conta', 'Conta das 3 etapas'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
   const fbKey = (s) => String(s || '').replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 80);
   const fmHourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
   let fmUid = 0;
@@ -973,7 +981,7 @@
       const at = Date.parse(d.closed.at) || 0;
       if (fz.falta > 0) push('piso_desc', 'piso', `${num(fz.falta)} pacotes sem descarregar (previstos ${num(fz.previsto)} − recebidos ${num(fz.recebido)})`, at, fz.falta);
       if (fz.aguardando > 0) push('piso_sep', 'piso', `${num(fz.aguardando)} pacotes descarregados sem separar (descarregados ${num(fz.recebido)} − separados ${num(fz.separado)})`, at, fz.aguardando);
-      if (fz.naoCarregado > 0) push('piso_car', 'piso', `${num(fz.naoCarregado)} pacotes embalados sem carregar (embalados ${num(fz.embalado)} − carregados ${num(fz.carregado)})`, at, fz.naoCarregado);
+      if (fz.naoCarregado > 0) push('piso_car', 'piso', `${num(fz.naoCarregado)} pacotes em cargas sem saída no SPX (em TO ${num(fz.embalado)} − em cargas que saíram ${num(fz.carregado)})`, at, fz.naoCarregado);
     }
     return out;
   }
@@ -1018,7 +1026,7 @@
       const mt = o.meta || {}, nowHour = fmHourNow(), q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0));
       const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
       const loadedQty = loads.reduce((s, l) => s + (l.qty || 0), 0), saiu = loads.filter((l) => l.status === 'SAIU');
-      const notLoaded = Math.max(0, (pkg.total || 0) - loadedQty);
+      const notLoaded = loads.length ? loads.reduce((s, l) => s + (l.status !== 'SAIU' ? l.qty || 0 : 0), 0) : null;   // em cargas que ainda não saíram
       if (tab === 'geral') {
         const tt = d.totals || {};
         const gR = fmLastGood(d, rec.total, 'rc'), gP = fmLastGood(d, pkg.total, 'pack');
@@ -1031,12 +1039,14 @@
           ${fmCard('Total descarregado', hv ? num(hv.recv) : '—', 'recebido na descarga dos motoristas')}
           ${(() => { const f = fmFloor(d); return hv ? fmCard('Falta descarregar', num(f.falta), `${num(f.previsto)} previstos − ${num(f.recebido)} recebidos`, f.falta > 0 ? 'warn' : 'ok') + fmCard('Descarregado aguardando separação', num(f.aguardando), `${num(f.recebido)} descarregados − ${num(f.separado)} separados (1ª etapa)`, f.aguardando > 0 ? 'warn' : 'ok') : ''; })()}
           ${d.closed && d.closed.fechamento ? (() => { const ps = fmPending(d).filter((x) => x.kind === 'piso'), okq = ps.filter((x) => x.v === 'ok').reduce((n, x) => n + (x.cq != null ? x.cq : (x.qty || 0)), 0), wait = ps.filter((x) => !x.v).length; return fmCard('Ficou para trás (confirmado)', num(okq), wait ? `${wait} item(ns) aguardando sua confirmação na aba Pendências` : (ps.length ? 'conferido no físico' : 'nada ficou'), wait ? 'warn' : (okq > 0 ? 'warn' : 'ok')); })() : ''}
-          ${fmToFail(d) ? fmCard('Embalado ainda não carregado', '—', 'aguardando nova leitura do SPX') : fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
+          ${fmToFail(d) ? fmCard('Em TO, carga ainda não saiu', '—', 'aguardando nova leitura do SPX') : fmCard('Em TO, carga ainda não saiu', notLoaded == null ? '—' : num(notLoaded), notLoaded == null ? 'sem cargas ainda' : `de ${num(loadedQty)} pacotes em cargas`, notLoaded > 0 ? 'warn' : 'ok')}
           ${fmToFail(d) ? fmCard('Cargas', '—', 'aguardando nova leitura do SPX') : fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
           ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
         ${fmColetaBlock(d)}
         <div class="fm-gridc">${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}${fmChart('Separação por hora', fmLine(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos', mt.sep))}${fmChart('Carregamento por hora', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}</div>
         <div class="fm-gridc2" style="margin-top:12px">${fmChart('Meta da hora atual', fmGauges([{ l: 'Recebimento', c: '#38bdf8', cur: (rec.teamByHour || [])[nowHour] || 0, goal: Number(mt.rec) || 0 }, { l: 'Separação', c: '#a78bfa', cur: ((so && so.teamByHour) || [])[nowHour] || 0, goal: Number(mt.sep) || 0 }, { l: 'Carregamento', c: '#34d399', cur: (pkg.teamByHour || [])[nowHour] || 0, goal: Number(mt.car) || 0 }]))}${fmChart('Cargas por situação', fmDonut([{ l: 'Saíram', v: saiu.length, c: '#34d399' }, { l: 'Aguardando saída', v: loads.filter((l) => fmLoadStatus(l, d, now)[1] === 'Carregado, aguardando saída').length, c: '#fbbf24' }, { l: 'Carregando', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Carregando').length, c: '#38bdf8' }, { l: 'Finalizadas', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Finalizado').length, c: '#94a3b8' }], 'cargas no dia'))}</div>`;
+      } else if (tab === 'conta') {
+        body = fmPartialBar(d, isToday) + (global.GIA_FM_CONTA ? global.GIA_FM_CONTA.painel(fmConta(d, isToday)) : '<p>Carregando a conta das 3 etapas…</p>');
       } else if (tab === 'descarga') {
         const its = (hv && hv.items) || [], fin = its.filter((x) => x.st === 3 && x.end && x.at), opn = its.filter((x) => x.st !== 3);
         const avg = fin.length ? fin.reduce((s, x) => s + (x.end - x.at), 0) / fin.length : 0;
@@ -1084,7 +1094,7 @@
           ${fmCard('Aguardando saída', num(wait), 'sem TO novo há 30 min', wait ? 'warn' : '')}
           ${fmCard('Tempo médio de carregamento', avgLoad == null ? '—' : mm(avgLoad), 'do 1.º ao último TO (cargas que saíram)')}
           ${fmCard('Pacotes carregados', num(loadedQty), `${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs`)}
-          ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}</div>
+          ${fmCard('Em TO, carga ainda não saiu', notLoaded == null ? '—' : num(notLoaded), notLoaded == null ? 'sem cargas ainda' : `de ${num(loadedQty)} pacotes em cargas`, notLoaded > 0 ? 'warn' : 'ok')}</div>
         <div class="fm-gridc2">${fmChart('Carregamento por hora (pacotes)', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}${fmChart('Tempo de carregamento por destino (min)', fmBars(withMin.slice(0, 14).map((l) => ({ l: String(l.dest || l.lh || '').slice(0, 10), v: Math.round(l.loadingMin) })), '#34d399', 'min'))}</div>
         ${dest.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Carregado por destino (TOs)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${dest.map(([k, v]) => `<span class="fm-chip on">${esc(k)}: ${num(v)}</span>`).join('')}</div></div>` : ''}
         <div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Cargas por destino / doca</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>
@@ -1291,6 +1301,7 @@
     const minInHour = new Date().getMinutes() + new Date().getSeconds() / 60;
     const live = today && !d.closed;
     const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
+    try { const ct = root.querySelector('.tv-conta'); if (ct && global.GIA_FM_CONTA) ct.innerHTML = global.GIA_FM_CONTA.tira(fmConta(d, today)); } catch (_) {}
     if (d.closed) { root.querySelector('.tv-alerts').className = 'tv-alerts'; root.querySelector('.tv-alerts').innerHTML = ''; root.querySelector('.tv-body').innerHTML = tvThanks(d, rec, so, pk); root.querySelector('.tv-body').className = 'tv-body tv-end'; root.querySelector('.tv-sub').innerHTML = `Turno finalizado ${esc(hhmm(d.closed.at))}`; root.querySelector('.tv-title').textContent = `${(d.station && d.station.name) || 'FM'} · ${d.day || ''}`; return; }
     root.querySelector('.tv-body').className = 'tv-body';
     const mt = o.meta || {};
@@ -1344,7 +1355,7 @@
     if (TV.open) return; injectCss();
     const o = st.ops; if (o.date) { o.date = ''; o.data = null; opsBindDay(); }
     const root = document.createElement('div'); root.id = 'gia-fm-tv';
-    root.innerHTML = `<div class="tv-top"><div><div class="tv-title">FM</div><div class="tv-sub"></div></div><div class="tv-clock"></div><button class="tv-x" title="Fechar (Esc)">✕</button></div><div class="tv-alerts"></div><div class="tv-body"></div>`;
+    root.innerHTML = `<div class="tv-top"><div><div class="tv-title">FM</div><div class="tv-sub"></div></div><div class="tv-clock"></div><button class="tv-x" title="Fechar (Esc)">✕</button></div><div class="tv-alerts"></div><div class="tv-conta"></div><div class="tv-body"></div>`;
     document.body.appendChild(root); TV.open = true; TV.scroll = {};
     root.querySelector('.tv-x').onclick = tvClose;
     document.addEventListener('keydown', function esc1(e) { if (!TV.open) { document.removeEventListener('keydown', esc1); return; } if (e.key === 'Escape') { tvClose(); document.removeEventListener('keydown', esc1); } });
