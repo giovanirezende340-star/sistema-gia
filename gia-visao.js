@@ -69,9 +69,11 @@
   /* ---------- 4. Backlog: bipe vermelho × backlog da dashboard do romaneio ---------- */
   function bkl(cs) {
     var b = global.GIA_ONDAS.bipStats(), ks = Object.keys(cs), meta = soma(ks, function (k) { return cs[k].backlog; }) || null, ops = b ? rank(b.ops || {}) : [], k = b && b.spx, hs = b ? Object.keys(b.horas || {}).sort() : [];
+    /* o que está no piso fica de um dia para o outro, com a hora da leitura; só o bipado do dia zera */
+    var B = global.GIA_ONDAS.bkPiso ? global.GIA_ONDAS.bkPiso() : null, piso = B ? [['No piso, em rotas pendentes', nf(B.n)], ['Lido em', esc(B.quando)]] : null;
     return { id: 'bkl', t: 'Backlog', un: 'pacotes bipados', feito: b ? b.n : null, meta: meta, at: b ? b.ult : 0, lim: 130, view: 'view-inventario', sub: 'backlog', quem: ops.length ? 'Mais bipou: ' + esc(opNome(ops[0][0])) : !b && global.GIA_ONDAS.state.bkLista ? 'o login ligado ao SPX não tem acesso ao registro de bipes' : 'nenhum bipe lido hoje',
-      nota: k && k.naVolta && k.conferidos < k.naVolta ? 'extensão conferiu ' + pc(k.conferidos / k.naVolta * 100) + ' dos BRs, o número ainda sobe' : '', ap: ks.some(function (x) { return cs[x].backlog != null && !cs[x].bkArq; }),
-      det: function () { return nums(ks.map(function (x) { return [x + ' · bipado / planejado', nf(cs[x].bk) + ' / ' + nf(cs[x].backlog)]; }).concat(k && k.ultimaVoltaMin ? [['Última volta da extensão', dur(k.ultimaVoltaMin * 60)]] : [])) +
+      nota: k && k.naVolta && k.conferidos < k.naVolta ? 'extensão conferiu ' + pc(k.conferidos / k.naVolta * 100) + ' dos BRs, o número ainda sobe' : '', ap: ks.some(function (x) { return cs[x].backlog != null && !cs[x].bkArq; }), extra: piso,
+      det: function () { return nums(ks.map(function (x) { return [x + ' · bipado / planejado', nf(cs[x].bk) + ' / ' + nf(cs[x].backlog)]; }).concat(k && k.ultimaVoltaMin ? [['Última volta da extensão', dur(k.ultimaVoltaMin * 60)]] : []).concat(piso || [])) +
         h2('Quem bipou') + tab(['OPS e nome', 'Backlog'], ops.map(function (x) { return [esc(opNome(x[0])), '<b>' + nf(x[1]) + '</b>']; }), 'Nenhum bipe lido hoje.') + h2('Por hora do bipe') + tab(['Hora', 'Pacotes'], hs.map(function (x) { return [esc(x) + 'h', nf(b.horas[x])]; }), 'Sem horários.'); } };
   }
   /* ---------- 5. Mobile Hub: conferência das rotas de Miranda, Aquidauana, Bodoquena e Anastácio ---------- */
