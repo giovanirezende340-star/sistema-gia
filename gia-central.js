@@ -173,7 +173,7 @@
   const podeEnviar = () => romPode(true);
   const podeReceber = () => romPode(false);
   const activeView = () => [...document.querySelectorAll('.view-section.active')].pop()?.id || '';          // a de dentro: uma tela pode estar encaixada em um módulo
-  /* Relógio deste PC errado (ex.: 1 h atrasado): a extensão 1.9.59 grava o recebimento com a hora certa (clk: 1), então a tela usa a
+  /* Relógio deste PC errado (ex.: 1 h atrasado): a extensão 1.9.60 grava o recebimento com a hora certa (clk: 1), então a tela usa a
    * hora do Firebase para comparar. Leitura de extensão antiga continua como era, porque foi gravada com a hora do próprio PC. */
   let desvio = 0;
   const desvioRec = () => (Object.values(central.hourly || {}).some((x) => x && x.clk) || central.hourlyLocal?.clk ? desvio : 0);
