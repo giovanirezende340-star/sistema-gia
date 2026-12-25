@@ -44,7 +44,6 @@
     '#gia-mob-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:999;background:var(--bg-sidebar,#0b1220);border-top:1px solid var(--border,#1e2a44);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}' +
     '#gia-mob-nav button{flex:1;background:none;border:0;color:var(--text-muted,#94a3b8);font:inherit;font-size:11px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}' +
     '#gia-mob-nav button.on{color:var(--primary,#38bdf8);font-weight:700}' +
-    '#gia-mob-nav button i{font-style:normal;font-size:18px;line-height:1}' +
     '#gia-acc-stack{position:fixed;top:12px;right:12px;z-index:2000;display:flex;flex-direction:column;gap:8px;max-width:min(92vw,380px)}' +
     '.gia-acc-toast{cursor:pointer;padding:12px 14px;border-radius:12px;background:#1e293b;border:1px solid #38bdf8;box-shadow:0 10px 30px rgba(0,0,0,.45);color:#e2e8f0;font-size:14px;line-height:1.35;animation:giaAccIn .25s ease}' +
     '.gia-acc-toast b{color:#7dd3fc}' +
@@ -52,20 +51,21 @@
     '@keyframes giaAccIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}' +
     '#gia-acc-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;font-weight:800;margin-left:6px}';
 
+  /* i = desenho do ícone de traço, no padrão do menu (gia-icons.js). Sem emoji em menu: decisão do Giovani, 25/12/2026. */
   var NAV = [
-    { t: 'Visão Geral', i: '📊', view: 'view-dashboard', txt: 'Visão Geral do Dia' },
-    { t: 'Recebimento', i: '📥', view: 'view-recebimento', txt: 'Recebimento (Meta & Ritmo)' },
-    { t: 'Descarga', i: '🚚', view: 'view-descarga', txt: 'Descarregamento' },
-    { t: 'Rotas', i: '🧭', view: 'view-rotas', txt: 'Rotas & Gaiolas (P-XX)' }
+    { t: 'Visão Geral', i: 'M4 20V10M10 20V4M16 20v-7M22 20H2', view: 'view-dashboard', txt: 'Visão Geral do Dia' },
+    { t: 'Recebimento', i: 'M12 3v11M8 10l4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4', view: 'view-recebimento', txt: 'Recebimento (Meta & Ritmo)' },
+    { t: 'Descarga', i: 'M2 6h11v10H2zM13 9h4l3 3v4h-7M4.7 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M14.7 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0', view: 'view-descarga', txt: 'Descarregamento' },
+    { t: 'Rotas', i: 'M6 19a2 2 0 1 0 0-4a2 2 0 0 0 0 4M18 9a2 2 0 1 0 0-4a2 2 0 0 0 0 4M8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7', view: 'view-rotas', txt: 'Rotas & Gaiolas (P-XX)' }
   ];
   /* quem não tem uma das quatro telas acima ganha, no lugar, o atalho de uma tela que ele abre */
   var RESERVA = [
-    { t: 'Inventário', i: '📦', view: 'view-inventario', txt: 'Inventário' },
-    { t: 'Auditoria', i: '🛡️', view: 'view-auditoria', txt: 'Gestão de Auditoria' },
-    { t: 'Erros', i: '🏷️', view: 'view-erros', txt: 'Erros de Sorting e Etiqueta' },
-    { t: 'Ritmo FM', i: '🚚', view: 'view-fm-ritmo', txt: 'Ritmo (Recebimento & Carregamento)' },
-    { t: 'Romaneio', i: '📁', view: 'view-romaneio', txt: 'Importar / Exportar Dia' },
-    { t: 'Estudos', i: '🧠', view: 'view-estudos', txt: 'Estudos & Assistente' }
+    { t: 'Inventário', i: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8', view: 'view-inventario', txt: 'Inventário' },
+    { t: 'Auditoria', i: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4', view: 'view-auditoria', txt: 'Gestão de Auditoria' },
+    { t: 'Erros', i: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9zM7.5 7.5h.01', view: 'view-erros', txt: 'Erros de Sorting e Etiqueta' },
+    { t: 'Ritmo FM', i: 'M2 6h11v10H2zM13 9h4l3 3v4h-7M4.7 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M14.7 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0', view: 'view-fm-ritmo', txt: 'Ritmo (Recebimento & Carregamento)' },
+    { t: 'Romaneio', i: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z', view: 'view-romaneio', txt: 'Importar / Exportar Dia' },
+    { t: 'Estudos', i: 'M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z', view: 'view-estudos', txt: 'Estudos & Assistente' }
   ];
   function atalhos() {
     var F = global.GIA_FM, pode = function (x) { return !F || !F.podeVer || F.podeVer(x.view); }, a = NAV.filter(pode);
@@ -88,7 +88,7 @@
     if (velho && velho.getAttribute('data-k') !== chave) velho.remove();      // outra pessoa entrou neste aparelho, ou a tela dela acabou de carregar
     if (!$('gia-mob-nav') && !s.classList.contains('mesa-only')) {
       var n = doc.createElement('nav'); n.id = 'gia-mob-nav'; n.setAttribute('data-k', chave);
-      n.innerHTML = lista.map(function (x, i) { return '<button type="button" data-i="' + i + '"><i>' + x.i + '</i>' + esc(x.t) + '</button>'; }).join('');
+      n.innerHTML = lista.map(function (x, i) { return '<button type="button" data-i="' + i + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + x.i + '"/></svg>' + esc(x.t) + '</button>'; }).join('');
       n.addEventListener('click', function (e) { var bt = e.target.closest('button'); if (!bt) return; var it = navItem(lista[+bt.getAttribute('data-i')].txt); if (it) it.click(); setOpen(false); });
       doc.body.appendChild(n);
     }
