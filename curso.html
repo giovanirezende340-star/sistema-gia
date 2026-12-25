@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Curso · G.ia</title>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <style>
+    :root { --primary: #38bdf8; --bg-dark: #060a14; --border: #1e2d4a; --text: #f8fafc; --text-main: #f8fafc; --text-muted: #94a3b8; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { background: radial-gradient(circle at 50% 30%, #0c162d 0%, #04070f 100%) fixed; color: var(--text); min-height: 100vh; }
+    [hidden] { display: none !important; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border-radius: 9px; border: none; cursor: pointer; font-weight: 700; font-size: 14px; text-decoration: none; }
+    .btn:disabled { opacity: .5; cursor: default; }
+    .btn-primary { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #fff; }
+    .btn-secondary { background: #16223b; color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+    .form-control { width: 100%; padding: 11px 12px; border-radius: 9px; background: rgba(6, 11, 24, .78); border: 1px solid rgba(148, 163, 184, .28); color: var(--text); font-size: 16px; outline: none; }
+    .form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(56, 189, 248, .35); }
+    #entrada { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .cartao { width: 430px; max-width: 100%; background: rgba(10, 17, 34, .86); border: 1px solid rgba(186, 230, 253, .24); border-radius: 20px; padding: 28px; }
+    .cartao h1 { font-size: 24px; text-align: center; } .cartao .sub { color: #cbd5e1; font-size: 14px; line-height: 1.45; text-align: center; margin: 6px 0 18px; }
+    .cartao label { display: block; font-size: 13px; color: #cbd5e1; font-weight: 600; margin: 12px 0 6px; }
+    .cartao .ver { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+    .cartao small { color: var(--text-muted); font-size: 12px; } .cartao .btn { width: 100%; margin-top: 14px; padding: 12px; }
+    .aviso { margin-top: 12px; font-size: 14px; line-height: 1.45; color: #fde68a; } .aviso.ruim { color: #fda4af; } .aviso:empty { display: none; }
+    .links { display: flex; justify-content: center; margin-top: 14px; } .links button { background: none; border: 0; color: var(--primary); text-decoration: underline; cursor: pointer; font-size: 13px; padding: 6px; }
+    .dentro { max-width: 900px; margin: 0 auto; padding: 14px; }
+    .topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; } .topo p { font-size: 13px; color: var(--text-muted); }
+    .panel-box { background: rgba(10, 17, 34, .86); border: 1px solid rgba(186, 230, 253, .2); border-radius: 16px; padding: 18px; }
+    .panel-title { display: flex; justify-content: space-between; font-size: 18px; font-weight: 700; }
+    h3 { margin-bottom: 8px; } h4 { margin: 8px 0; } #kb-root p { line-height: 1.5; } table { width: 100%; border-collapse: collapse; } th, td { padding: 8px; text-align: left; border-bottom: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+<div id="entrada">
+  <form class="cartao" id="f-entrar">
+    <h1>Curso G.ia</h1><p class="sub">Aprendizado para auxiliares.<br>Entre com o seu OPS e a sua senha.</p>
+    <label for="e-ops">Seu OPS</label><input id="e-ops" class="form-control" placeholder="Ex: ops179126" autocomplete="off" autocapitalize="none" spellcheck="false" />
+    <label for="e-senha">Senha</label><input id="e-senha" type="password" class="form-control" autocomplete="off" />
+    <button class="btn btn-primary">Entrar no curso</button>
+    <button type="button" class="btn btn-secondary" data-ir="f-pedir">Primeira vez? Quero aprender</button>
+    <div class="links"><button type="button" data-ir="f-esqueci">Esqueci a senha</button></div>
+    <div class="aviso" role="alert"></div>
+  </form>
+  <form class="cartao" id="f-pedir" hidden>
+    <h1>Quero aprender</h1><p class="sub">Faça o cadastro e comece agora. Ele abre só o curso.</p>
+    <label for="p-ops">Matrícula / OPS</label><input id="p-ops" class="form-control" placeholder="ops12345" autocomplete="off" autocapitalize="none" spellcheck="false" />
+    <label for="p-nome">Nome completo</label><input id="p-nome" class="form-control" maxlength="80" autocomplete="off" />
+    <label for="p-senha">Crie uma senha (6 ou mais caracteres)</label><input id="p-senha" type="password" class="form-control" autocomplete="new-password" />
+    <label class="ver"><input type="checkbox" id="p-ver" /> Mostrar a senha</label>
+    <button class="btn btn-primary">Cadastrar e começar</button>
+    <button type="button" class="btn btn-secondary" data-ir="f-entrar">Já tenho cadastro</button>
+    <div class="aviso" role="alert"></div>
+  </form>
+  <form class="cartao" id="f-esqueci" hidden>
+    <h1>Esqueci a senha</h1><p class="sub">O administrador confere e gera uma senha nova.</p>
+    <label for="q-nome">Nome completo</label><input id="q-nome" class="form-control" maxlength="80" autocomplete="off" />
+    <label for="q-ops">Matrícula / OPS</label><input id="q-ops" class="form-control" placeholder="ops12345" autocomplete="off" autocapitalize="none" spellcheck="false" />
+    <button class="btn btn-primary">Pedir senha nova</button>
+    <div class="aviso" role="alert"></div><div class="links"><button type="button" data-ir="f-entrar">Voltar</button></div>
+  </form>
+  <form class="cartao" id="f-nova" hidden>
+    <h1>Crie a sua senha</h1><p class="sub">Você entrou com a senha provisória. Escolha uma só sua.</p>
+    <label for="n-1">Nova senha (6 ou mais caracteres)</label><input id="n-1" type="password" class="form-control" autocomplete="new-password" />
+    <label for="n-2">Repita a senha</label><input id="n-2" type="password" class="form-control" autocomplete="new-password" />
+    <button class="btn btn-primary">Salvar e abrir o curso</button>
+    <div class="aviso" role="alert"></div>
+  </form>
+  <div class="cartao" id="f-ok" hidden><h1 id="ok-t"></h1><p class="sub" id="ok-p"></p><button type="button" class="btn btn-secondary" data-ir="f-entrar">Voltar</button></div>
+</div>
+<main id="dentro" class="dentro" hidden>
+  <div class="topo"><div><b id="t-nome"></b><p id="t-ops"></p></div><button class="btn btn-secondary btn-sm" id="b-sair">Sair do curso</button></div>
+  <div id="kb-root"></div>
+</main>
+<script>
+/* Página só do curso dos auxiliares: não carrega nada da operação. Leve para PC de 2 GB. Lições e quiz vêm de gia-estudos.js.
+ * Cadastro na hora, sem aprovação (decisão do Giovani, 25/12/2026): a pessoa põe OPS e senha e entra. Por isso a conta é separada:
+ *   login <ops>@curso.gia.local e cadastro em giaCurso/alunos/<ops> {uid, v, id, name, at, trocar}, NUNCA em giaProfiles/giaUid/giaLogin.
+ *   Essa conta não entra no G.ia nem muda o cadastro de quem tem cargo. A senha fica só no login do Firebase.
+ * Auxiliar aprovado do jeito antigo (OPERADOR_CURSO em giaProfiles) continua entrando com a mesma senha.
+ * O login fica num app separado do Firebase ("curso") e só nesta aba. Com o app padrão, entrar ou sair aqui trocaria o login
+ * da página da mesa, que está aberta no mesmo navegador. NÃO usar firebase.auth() ou firebase.database() sem o app. */
+(function () {
+  'use strict';
+  const CONFIG = {
+    apiKey: 'AIzaSyB6uHhwY1hpQTlUizLo0JgGU8txtXClr24',
+    authDomain: 'gia-d8b19.firebaseapp.com',
+    databaseURL: 'https://gia-d8b19-default-rtdb.firebaseio.com',
+    projectId: 'gia-d8b19',
+    storageBucket: 'gia-d8b19.firebasestorage.app',
+    messagingSenderId: '531983000643',
+    appId: '1:531983000643:web:0a7b50cf0ba3a58861a0f6'
+  };
+  const $ = (id) => document.getElementById(id), val = (id) => $(id).value.trim(), agora = () => new Date().toISOString();
+  const SEM_NET = 'Sem internet agora. Confira a conexão e tente de novo.';
+  let app = null, provisoria = '', perfil = null;
+
+  /* sem internet o Firebase espera calado: aqui vira erro depois de 15 s. A gravação continua na fila e sai quando a conexão voltar */
+  const prazo = (p, texto) => new Promise((ok, erro) => { const t = setTimeout(() => erro(Object.assign(new Error(texto), { code: 'sem-internet' })), 15000); p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); erro(e); }); });
+  const ref = (caminho) => app.database().ref(caminho);
+  const ler = async (caminho) => (await prazo(ref(caminho).once('value'), SEM_NET)).val();
+  const gravar = (caminho, v) => prazo(ref(caminho).set(v), 'sem internet agora. Deixe esta página aberta: o envio sai sozinho quando a conexão voltar.');
+  window.GIA_FM = { fbGet: ler, fbSet: gravar };      // é por aqui que gia-estudos.js fala com o banco
+
+  function ligar() {
+    if (app) return;
+    if (!window.firebase) throw Object.assign(new Error(SEM_NET), { code: 'sem-internet' });
+    app = firebase.initializeApp(CONFIG, 'curso');
+  }
+  /* o banco só responde a quem tem sessão: antes do login entra como anônimo, só nesta aba */
+  async function sessao() {
+    ligar(); const au = app.auth(); await au.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+    if (!au.currentUser) await prazo(au.signInAnonymously(), SEM_NET);
+    return au;
+  }
+  function motivo(e) {
+    const c = String((e && (e.code || e.message)) || 'erro');
+    if (/network|sem-internet/.test(c)) return SEM_NET;
+    if (/permission.?denied/i.test(c)) return 'O banco recusou. Avise o administrador. (' + c + ')';
+    if (/too-many/.test(c)) return 'Muitas tentativas seguidas. Espere alguns minutos.';
+    return 'Não deu certo agora. Tente de novo. (' + c + ')';
+  }
+  const chave = (v) => { const k = v.toLowerCase().replace(/[^a-z0-9]/g, ''); return /^\d+$/.test(k) ? 'ops' + k : k; };      // aceita o número sem o "ops"
+  const opsOk = (v) => /^ops\d{4,8}$/.test(chave(v));
+
+  function mostrar(id) {
+    ['f-entrar', 'f-pedir', 'f-esqueci', 'f-nova', 'f-ok'].forEach((f) => { $(f).hidden = f !== id; });
+    document.querySelectorAll('.aviso').forEach((a) => { a.textContent = ''; });
+    const c = $(id).querySelector('input'); if (c) c.focus();
+  }
+  function pronto(titulo, texto) { mostrar('f-ok'); $('ok-t').textContent = titulo; $('ok-p').textContent = texto; }
+  /* cada formulário: valida, trava o botão, faz e mostra o erro no próprio cartão */
+  function formulario(id, validar, fazer) {
+    $(id).onsubmit = async (ev) => {
+      ev.preventDefault(); const a = $(id).querySelector('.aviso'), b = $(id).querySelector('.btn-primary'), falta = validar();
+      a.className = 'aviso' + (falta ? ' ruim' : ''); a.textContent = falta || 'Aguarde…'; if (falta) return;
+      b.disabled = true;
+      try { const erro = await fazer(); a.className = 'aviso ruim'; a.textContent = erro || ''; } catch (e) { a.className = 'aviso ruim'; a.textContent = motivo(e); }
+      b.disabled = false;
+    };
+  }
+
+  const SENHA_ERRADA = /credential|wrong-password|user-not-found|invalid-email|invalid-login/;
+  /* ---------- entrar ---------- */
+  const ALUNO = /@curso\.gia\.local$/;
+  async function abrirPerfil(us) {      // devolve o motivo quando não abre
+    const sair = async (t) => { await app.auth().signOut(); return t; };
+    if (ALUNO.test(us.email || '')) {
+      const k = us.email.split('@')[0].split('.')[0], a = await ler('giaCurso/alunos/' + k);
+      if (!a) return sair('Falta terminar o seu cadastro. Toque em "Quero aprender" e use o mesmo OPS e a mesma senha.');
+      if (a.uid !== us.uid) return sair('Essa senha foi trocada. Entre com a senha nova.');
+      perfil = { ...a, key: k, aluno: true, hubName: 'LM Hub_MS_Campo Grande', opsAccess: 'LM,FM' };
+      if (a.trocar) { mostrar('f-nova'); return ''; }
+      return abrirCurso();
+    }
+    const k = await ler('giaUid/' + us.uid), rec = k ? await ler('giaProfiles/' + k) : null;
+    if (!rec || rec.active === false) return sair('Seu acesso não está liberado. Fale com o administrador.');
+    if (String(rec.role || '').toUpperCase() !== 'OPERADOR_CURSO') return sair('Esta página é só para auxiliares. Com o seu cargo, o curso fica dentro do G.ia, em Estudos.');
+    perfil = rec;
+    if (rec.mustChangePassword === true && !(await ler('giaFm/senhaTrocada/' + us.uid).catch(() => null))) { mostrar('f-nova'); return ''; }
+    return abrirCurso();
+  }
+  async function abrirCurso() {
+    if (!window.GIA_KB) await new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'gia-estudos.js?v=11'; s.onload = ok; s.onerror = () => { s.remove(); erro(Object.assign(new Error(SEM_NET), { code: 'sem-internet' })); }; document.head.appendChild(s); });
+    window.currentUser = { id: perfil.id, name: perfil.name, role: 'OPERADOR_CURSO', hubName: perfil.hubName, opsAccess: perfil.opsAccess || '', allowedViews: ['view-estudos'] };
+    $('t-nome').textContent = perfil.name || perfil.id; $('t-ops').textContent = perfil.id;
+    $('entrada').hidden = true; $('dentro').hidden = false; window.GIA_KB.render(); return '';
+  }
+  formulario('f-entrar', () => (!val('e-ops') || !val('e-senha') ? 'Digite o OPS e a senha.' : ''), async () => {
+    const au = await sessao(), k = chave(val('e-ops')), contas = []; provisoria = val('e-senha');
+    const [aluno, gia, semOps] = await Promise.all([ler('giaCurso/alunos/' + k), ler('giaLogin/' + k), /^ops\d+$/.test(k) ? ler('giaLogin/' + k.slice(3)) : null]);
+    const conta = (c, l, dom) => { if (l) contas.push(c + (l.v > 1 ? '.' + l.v : '') + dom); };
+    conta(k, aluno, '@curso.gia.local'); conta(k, gia, '@gia.local'); conta(k.slice(3), semOps, '@gia.local');      // semOps: cadastro antigo feito só com o número
+    if (!contas.length) return 'Esse OPS ainda não tem cadastro. Toque em "Quero aprender".';
+    let entrou = false;
+    for (const c of contas) {
+      try { await prazo(au.signInWithEmailAndPassword(c, provisoria), SEM_NET); entrou = true; break; }
+      catch (e) { if (!SENHA_ERRADA.test(e.code || '')) throw e; }
+    }
+    if (!entrou) return 'OPS ou senha não confere.';
+    const erro = await abrirPerfil(au.currentUser); $('e-senha').value = ''; return erro;
+  });
+  formulario('f-nova', () => ($('n-1').value.length < 6 ? 'A senha precisa ter 6 ou mais caracteres.' : $('n-1').value !== $('n-2').value ? 'As duas senhas estão diferentes.' : ''), async () => {
+    const us = app.auth().currentUser;
+    try {
+      if (provisoria) { try { await us.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(us.email, provisoria)); } catch (_) {} }
+      await prazo(us.updatePassword($('n-1').value), SEM_NET);
+    } catch (e) {
+      if (/requires-recent-login/.test(e.code || '')) { await app.auth().signOut(); mostrar('f-entrar'); return 'Entre de novo com a senha provisória.'; }
+      if (/weak-password|password-does-not-meet/.test(e.code || '')) return 'Senha fraca: use 8 ou mais caracteres, com letras e números.';
+      throw e;
+    }
+    provisoria = ''; $('n-1').value = $('n-2').value = '';
+    if (perfil.aluno) { await gravar('giaCurso/alunos/' + perfil.key + '/trocar', null); return abrirCurso(); }
+    /* a pessoa pode não ter permissão para mudar o próprio cadastro: aí marca onde o G.ia já procura */
+    try { await prazo(ref('giaProfiles/' + (perfil.key || chave(perfil.id))).update({ mustChangePassword: false, passChangedAt: agora() }), SEM_NET); }
+    catch (_) { try { await gravar('giaFm/senhaTrocada/' + us.uid, { at: agora(), id: String(perfil.id) }); } catch (_) {} }
+    return abrirCurso();
+  });
+
+  /* ---------- cadastro na hora ---------- */
+  $('p-ver').onchange = () => { $('p-senha').type = $('p-ver').checked ? 'text' : 'password'; };
+  $('p-ops').onchange = async () => {      // o SPX já informou o nome desse OPS? então a pessoa não precisa digitar
+    if (!opsOk(val('p-ops')) || val('p-nome')) return;
+    try { await sessao(); const n = await ler('giaFm/opsNomes/' + chave(val('p-ops'))); if (n && !val('p-nome')) $('p-nome').value = String(n); } catch (_) {}
+  };
+  formulario('f-pedir', () => (!opsOk(val('p-ops')) ? 'Digite o seu OPS, por exemplo ops179126.' : val('p-nome').length < 5 ? 'Digite o seu nome completo.' : val('p-senha').length < 6 ? 'A senha precisa ter 6 ou mais caracteres.' : ''), async () => {
+    const au = await sessao(), k = chave(val('p-ops')), senha = val('p-senha');
+    const [gia, semOps, aluno] = await Promise.all([ler('giaLogin/' + k), ler('giaLogin/' + k.slice(3)), ler('giaCurso/alunos/' + k)]);
+    if (gia || semOps) return 'Esse OPS já tem cadastro no G.ia. Toque em "Já tenho cadastro" e use a sua senha.';
+    const JA = 'Esse OPS já tem cadastro no curso. Toque em "Já tenho cadastro". Se não foi você, avise o líder.';
+    if (aluno) return JA;
+    try { await prazo(au.createUserWithEmailAndPassword(k + '@curso.gia.local', senha), SEM_NET); }
+    catch (e) {
+      if (/weak-password|password-does-not-meet/.test(e.code || '')) return 'Senha fraca: use 8 ou mais caracteres, com letras e números.';
+      if (!/email-already-in-use/.test(e.code || '')) throw e;
+      /* a internet caiu no meio do cadastro anterior: com a mesma senha, termina de gravar */
+      try { await prazo(au.signInWithEmailAndPassword(k + '@curso.gia.local', senha), SEM_NET); } catch (x) { if (SENHA_ERRADA.test(x.code || '')) return JA; throw x; }
+    }
+    await gravar('giaCurso/alunos/' + k, { uid: au.currentUser.uid, v: 1, id: k, name: val('p-nome'), at: agora() });
+    $('f-pedir').reset(); $('p-senha').type = 'password'; return abrirPerfil(au.currentUser);
+  });
+  /* senha esquecida: cai na lista que o administrador já usa */
+  let idSenha = 'rst_' + Date.now() + '_' + Math.random().toString(16).slice(2, 8);      // o mesmo em toda tentativa: tentar de novo não duplica
+  formulario('f-esqueci', () => (val('q-nome').length < 5 ? 'Digite o seu nome completo.' : !opsOk(val('q-ops')) ? 'Digite o seu OPS, por exemplo ops179126.' : ''), async () => {
+    await sessao(); const k = chave(val('q-ops')), aluno = await ler('giaCurso/alunos/' + k);
+    await gravar('giaAccess/resets/' + idSenha, { id: idSenha, ops: k, nome: val('q-nome'), whatsapp: '', status: 'PENDENTE', createdAt: agora(), ...(aluno ? { curso: true } : {}) });
+    idSenha += 'b'; $('f-esqueci').reset(); pronto('Pedido enviado', 'O administrador vai conferir e passar a senha nova para você.'); return '';
+  });
+
+  document.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => mostrar(b.dataset.ir); });
+  $('b-sair').onclick = async () => { try { await app.auth().signOut(); } catch (_) {} location.reload(); };
+  if (location.hash === '#cadastro') mostrar('f-pedir');
+  /* F5 no meio do curso: continua com a mesma pessoa. Outra aba ou navegador fechado: pede o login de novo */
+  try {
+    ligar(); const off = app.auth().onAuthStateChanged((u) => { setTimeout(() => off(), 0); if (u && !u.isAnonymous) abrirPerfil(u).then((t) => { if (t) throw new Error(t); }).catch((e) => { mostrar('f-entrar'); const a = $('f-entrar').querySelector('.aviso'); a.className = 'aviso ruim'; a.textContent = e.code ? motivo(e) : e.message; }); });
+  } catch (e) { const a = $('f-entrar').querySelector('.aviso'); a.className = 'aviso ruim'; a.textContent = SEM_NET; }
+})();
+</script>
+</body>
+</html>
