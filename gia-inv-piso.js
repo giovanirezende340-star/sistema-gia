@@ -1,6 +1,6 @@
 /* G.ia — Analista de Inventário (LM): o que está errado no piso, por que e o que fazer agora.
  * Módulo separado: só depende do Firebase e do gia-lmviz.js. O gia-inventario.js apenas chama GIA_INV_PISO.html(sub).
- * Lê o que a extensão 1.9.52 põe em:
+ * Lê o que a extensão 1.9.54 põe em:
  *   giaFm/lmPiso/<dia>/<pc>       totais das contagens do Parcel Sweeper, das entregas do dia e dos removidos de ontem
  *   giaFm/lmPisoLista/ultima      resumo da última contagem com pelo menos 20% bipado
  *   giaFm/lmPisoFifo/ultima       atrasados: sem rota, com rota, e roteirizados que não saíram no dia
@@ -73,7 +73,7 @@
     if (S.erro) return aviso(esc(S.erro));
     if (!S.lido) return '<div style="padding:12px;color:var(--text-muted)">Carregando a leitura do piso…</div>';
     if (S.falha) return aviso('A leitura do SPX falhou ' + quando(S.falha.erroAt) + ': ' + esc(S.falha.msg || 'erro') + '. Os números mostram "—" ou a última leitura boa.');
-    return S.piso || S.lista ? '' : aviso('Ainda sem leitura do piso. Ela vem do PC do LM, com o SPX aberto e a extensão 1.9.52. Até lá os números mostram "—".');
+    return S.piso || S.lista ? '' : aviso('Ainda sem leitura do piso. Ela vem do PC do LM, com o SPX aberto e a extensão 1.9.54. Até lá os números mostram "—".');
   }
   function origem() {
     var l = S.lista; if (!l) return '';
@@ -144,7 +144,7 @@
       if (v.ok) { x.v = v; x.st = 'ok'; } else { x.st = 'falha'; x.erro = 'O SPX não respondeu: ' + (v.msg || 'erro') + '.'; }
       tela(); solta();
     }, function () { x.st = 'falha'; x.erro = 'Seu perfil não tem permissão para ver o trajeto.'; tela(); });
-    var t = setTimeout(function () { x.st = 'falha'; x.erro = 'O PC do LM não respondeu. Ele precisa estar ligado, com o SPX aberto e a extensão 1.9.52.'; tela(); solta(); }, ESPERA);
+    var t = setTimeout(function () { x.st = 'falha'; x.erro = 'O PC do LM não respondeu. Ele precisa estar ligado, com o SPX aberto e a extensão 1.9.54.'; tela(); solta(); }, ESPERA);
     S.solta = function () { clearTimeout(t); try { ref.off('value', h); } catch (_) {} };
   }
   function solta() { var f = S.solta; S.solta = null; if (f) f(); }
