@@ -137,7 +137,7 @@
     if (MOD.porModulo(u)) return MOD.telas(u);
     const a = u && u.allowedViews;
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
-    return Array.isArray(a) ? a : ['view-fm'];
+    return MOD.liberado(u) ? MOD.abre(u) : Array.isArray(a) ? a : ['view-fm'];
   }
   const viewAllowed = (v) => { if (strictViews() || MOD.porModulo(user())) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
 
@@ -1689,12 +1689,12 @@
   function acessoForm(m, funcao, atual, antes) {
     const box = m.querySelector('#fm-acesso'), ops = m.querySelector('#fm-ops'), alcance = m.querySelector('#fm-scope'), a = atual || {};
     const S = { funcao: funcao || '', modulos: new Set(MOD.modulosDe(a)), telas: new Set(a.telas || []) };
-    const valor = () => MOD.montar(S.funcao, ops.value, { modulos: [...S.modulos], telas: [...S.telas] });
+    const papel = antes ? antes.role : '', valor = () => MOD.montar(S.funcao, ops.value, { modulos: [...S.modulos], telas: [...S.telas] }, papel);
     const nomes = (l) => l.map(esc).join(', ');
     function desenha() {
-      const f = MOD.FUNCOES[S.funcao], fixos = f && f.fixos ? f.fixos(ops.value) : [], aberto = (box.querySelector('details') || {}).open;
+      const f0 = MOD.FUNCOES[S.funcao], f = f0 && f0.soAntigo ? { ...f0, role: papel } : f0, fixos = f && f.fixos ? f.fixos(ops.value) : [], aberto = (box.querySelector('details') || {}).open;
       const marcado = (k) => fixos.includes(k) || S.modulos.has(k);
-      const mods = !f || f.especial ? '' : `<label>Módulos</label>${Object.entries(MOD.MODULOS).map(([k, n]) => `<label class="fm-modl ${marcado(k) ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${marcado(k) ? 'checked' : ''} ${fixos.includes(k) ? 'disabled' : ''}><b>${esc(n)}</b><small>${fixos.includes(k) ? 'já vem com a função' : S.modulos.has(k) ? 'extra liberado por você' : 'extra'}</small></label>`).join('')}`;
+      const mods = !f || f.especial ? '' : `<label>Módulos</label>${Object.entries(MOD.MODULOS).map(([k, n]) => `<label class="fm-modl ${marcado(k) ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${marcado(k) ? 'checked' : ''} ${fixos.includes(k) ? 'disabled' : ''}><b>${esc(n)}</b><small>${fixos.includes(k) ? 'já vem com a função' : f.soAntigo ? (S.modulos.has(k) ? 'liberado' : 'tirado') : S.modulos.has(k) ? 'extra liberado por você' : 'extra'}</small></label>`).join('')}`;
       const livres = !f || (f.especial && S.funcao !== 'CURSO') ? [] : MOD.TELAS.filter((t) => t[2] !== 'COMUM' && !marcado(t[2]) && MOD.perfilAbre(t[0], f.role) && $(t[0]));
       const soltas = livres.length ? `<details ${aberto ? 'open' : ''}><summary>Liberar só uma aba de outro módulo${S.telas.size ? ` (${S.telas.size} marcada${S.telas.size > 1 ? 's' : ''})` : ''}</summary><div class="fm-scroll" style="max-height:220px">${livres.map((t) => `<label class="fm-abal"><input type="checkbox" data-aba="${t[0]}" ${S.telas.has(t[0]) ? 'checked' : ''}> ${esc(t[1])}</label>`).join('')}</div></details>` : '';
       const v = valor(); let fim = '';
@@ -1703,15 +1703,16 @@
         const d = antes ? MOD.diferenca(antes, novo) : null;
         fim = d ? `<div class="fm-muda"><b>O que muda para esta pessoa</b><span class="g">Ganha: ${nomes(d.ganha) || 'nada'}</span><span class="p">Perde: ${nomes(d.perde) || 'nada'}</span></div>` : `<div class="fm-muda"><b>Vai ver ${abas.length} abas</b><span>${nomes(abas)}</span></div>`;
       }
-      box.innerHTML = `<label>Função</label><select id="fm-funcao" class="form-control"><option value="">— escolha a função —</option>${Object.entries(MOD.FUNCOES).map(([k, x]) => `<option value="${k}" ${k === S.funcao ? 'selected' : ''}>${esc(x.nome)}${x.nota ? ` (${esc(x.nota)})` : ''}</option>`).join('')}</select>${mods}${soltas}${fim}`;
+      box.innerHTML = `<label>Função</label><select id="fm-funcao" class="form-control"><option value="">— escolha a função —</option>${Object.entries(MOD.FUNCOES).filter(([k, x]) => !x.soAntigo || k === funcao).map(([k, x]) => `<option value="${k}" ${k === S.funcao ? 'selected' : ''}>${esc(x.nome)}${x.nota ? ` (${esc(x.nota)})` : ''}</option>`).join('')}</select>${mods}${soltas}${fim}`;
       box.querySelector('#fm-funcao').onchange = (e) => {      // outra função: os extras da anterior não passam para ela
         S.funcao = e.target.value; S.modulos.clear(); S.telas.clear(); const n = MOD.FUNCOES[S.funcao] || {};
+        if (n.soAntigo) { (a.modulos || []).forEach((k) => S.modulos.add(k)); (a.telas || []).forEach((k) => S.telas.add(k)); ops.value = ops0; alcance.value = alcance0; desenha(); return; }      // voltou para o que a pessoa já tinha
         if (n.ops) ops.value = n.ops; alcance.value = n.role === 'GESTOR' || n.role === 'ADMIN' ? 'ALL' : 'HUB'; desenha();
       };
       box.querySelectorAll('[data-mod]').forEach((c) => { c.onchange = () => { S.modulos[c.checked ? 'add' : 'delete'](c.dataset.mod); desenha(); }; });
       box.querySelectorAll('[data-aba]').forEach((c) => { c.onchange = () => { S.telas[c.checked ? 'add' : 'delete'](c.dataset.aba); desenha(); }; });
     }
-    ops.addEventListener('change', desenha); desenha();
+    const ops0 = ops.value, alcance0 = alcance.value; ops.addEventListener('change', desenha); desenha();
     return valor;
   }
   const opsKindOf = (name) => (/^\s*FM/i.test(name || '') ? 'FM' : (/^\s*LM/i.test(name || '') ? 'LM' : 'LM,FM'));
@@ -1762,7 +1763,7 @@
   }
   function permDialog(rec) {
     if (!rec) return;
-    const antigo = !MOD.porModulo(rec);      // cadastro de antes dos módulos: só muda de jeito se o Giovani mandar
+    const solto = MOD.liberado(rec), antigo = !solto && !MOD.porModulo(rec), jaTem = solto ? MOD.atual(rec) : rec.acesso;      // cadastro de antes dos módulos: só muda de jeito se o Giovani mandar
     modal(`<h3>Permissões de ${esc(rec.name)}</h3>
       <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
       <label>WhatsApp do cadastro (com DDD)</label><input id="fm-pm-fone" class="form-control" inputmode="tel" value="${esc(rec.phone || '')}"><small style="color:var(--text-muted)">A senha provisória só é enviada para este número.</small>
@@ -1773,13 +1774,13 @@
       <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div><div id="fm-pm-msg" class="fm-msg"></div>`,
     (m, close) => {
       const modo = m.querySelector('#fm-pm-modo');
-      const acesso = acessoForm(m, antigo ? MOD.porCargo(rec.cargo) : rec.acesso.funcao, rec.acesso, rec);
+      const acesso = acessoForm(m, antigo ? MOD.porCargo(rec.cargo) : jaTem.funcao, jaTem, rec), inicio = JSON.stringify(acesso());
       if (modo) modo.onchange = () => { m.querySelector('#fm-acesso').style.display = modo.value ? '' : 'none'; };
       m.querySelector('#fm-pm-cancel').onclick = close;
       m.querySelector('#fm-pm-ok').onclick = async () => {
         const digitado = m.querySelector('#fm-pm-fone').value.trim(), mudouFone = digitado !== String(rec.phone || '').trim();
         if (mudouFone && !foneOk(digitado)) { const msg = m.querySelector('#fm-pm-msg'); msg.className = 'fm-msg bad'; msg.textContent = 'WhatsApp inválido. Use DDD e número, por exemplo 67999999999.'; return; }
-        const novo = modo && !modo.value ? {} : acesso();
+        const pedido = acesso(), novo = (modo && !modo.value) || (!antigo && JSON.stringify(pedido) === inicio) ? {} : pedido;      // não mexeu no acesso: não regrava
         if (novo.erro) { const msg = m.querySelector('#fm-pm-msg'); msg.className = 'fm-msg bad'; msg.textContent = novo.erro; return; }
         const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
         try {
