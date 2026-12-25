@@ -98,6 +98,8 @@
     .cx { background: rgba(10, 17, 34, 0.86); border: 1px solid rgba(186, 230, 253, 0.2); border-radius: 16px; padding: 18px; }
     .topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
     .topo h1 { font-size: 22px; } .topo p { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+    .acoes { display: flex; gap: 8px; flex-wrap: wrap; } a.btn { text-decoration: none; white-space: nowrap; }
+    .convite { display: flex; gap: 12px; justify-content: space-between; align-items: center; font-size: 14px; line-height: 1.4; color: #cbd5e1; text-align: left; } .convite b { color: #fff; } .login-card .convite { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(186, 230, 253, .2); font-size: 13px; }
     .rotas { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
     h2 { font-size: 14px; font-weight: 600; color: #cbd5e1; margin-bottom: 8px; }
     .rota { font-size: 46px; font-weight: 800; line-height: 1.1; } .prox .rota { color: var(--primary); }
@@ -126,17 +128,21 @@
     <div id="mesa-quem" role="status"></div>
     <button class="btn btn-primary" style="width:100%">Entrar na Mesa</button>
     <div class="login-error" id="erro" role="alert"></div>
+    <div class="convite"><p><b>Quer aprender?</b> Faça o curso do G.ia. Só precisa do seu OPS e de uma senha.</p><a class="btn btn-secondary btn-sm" href="curso.html#cadastro" target="_blank" rel="noopener">Quero aprender</a></div>
   </form>
 </div>
 <main id="painel"><div class="dentro">
-  <div class="cx topo"><div><h1 id="t-mesa"></h1><p id="t-lida"></p></div><div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm" id="b-som">Testar som</button><button class="btn btn-secondary btn-sm" id="b-sair">Trocar mesa / OPS</button></div></div>
+  <div class="cx topo"><div><h1 id="t-mesa"></h1><p id="t-lida"></p></div><div class="acoes"><button class="btn btn-secondary btn-sm" id="b-som">Testar som</button><button class="btn btn-secondary btn-sm" id="b-sair">Trocar mesa / OPS</button></div></div>
   <div class="cx" id="aviso" role="status"></div>
   <div id="buscar" style="display:contents" aria-live="assertive"></div>
   <div id="separar" style="display:contents" aria-live="polite"></div>
   <div class="rotas"><section class="cx"><h2>Rota de agora</h2><div id="agora"></div></section><section class="cx prox"><h2>Próxima rota</h2><div id="prox"></div></section></div>
+  <section class="cx" id="duvida"></section>
+  <section class="cx convite"><p><b>Quer aprender?</b> Faça o curso do G.ia. <span id="curso-nota">Só precisa do seu OPS e de uma senha.</span></p><a class="btn btn-secondary btn-sm" href="curso.html#cadastro" target="_blank" rel="noopener">Quero aprender</a></section>
   <section class="cx"><h2 id="t-feitas"></h2><div class="rolar" id="feitas"></div></section>
 </div></main>
 <script src="gia-fundo.js?v=1"></script>
+<script src="gia-duvidas.js?v=1"></script>
 <script>
 /* Página só da mesa: entra com mesa + OPS e não carrega o resto do G.ia. Leve para PC de 2 GB.
  * Cada mesa lê SÓ o espaço do próprio OPS, gravado pela extensão:
@@ -144,7 +150,8 @@
  *                                    buscar:{<chave do incorreto>:{br, achadoEm, nome, mesa, rota}}}
  * Enquanto a extensão não grava esse espaço, usa a leitura geral de hoje (vtRotas, liveActive, liveAll, incorretos) e filtra pelo OPS.
  *   giaFm/mesaOps/<dia>/<nº do OPS> {mesa, ops, at, id}  quem está em qual mesa; o id é desta entrada: mudou, é porque o OPS entrou em outro lugar.
- * Só grava mesaOps e o botão "Peguei". Nenhum dado de cliente aqui. */
+ * O curso (curso.html) abre em outra aba com login próprio: não mexe na sessão nem na leitura desta página.
+ * Só grava mesaOps, o botão "Peguei" e a pergunta da barra de dúvidas. Nenhum dado de cliente aqui. */
 (function () {
   'use strict';
   const GIA_FIREBASE_CONFIG = {
@@ -275,17 +282,21 @@
   }
 
   /* ---------- painel ---------- */
+  /* barra de dúvidas (gia-duvidas.js). Se o arquivo não carregar, a mesa segue normal */
+  var duvidas = window.GIA_DUVIDAS ? GIA_DUVIDAS.mesa({ banco: function () { return banco; }, som: som, quem: function () { if (!S.ses) return null; var d = dig(S.ses.ops); return { ops: S.ses.ops, d: d, nome: nomeDe(d), mesa: S.ses.mesa }; } }) : function () { $('duvida').style.display = 'none'; };
   function som(um) { try { var A = window.AudioContext || window.webkitAudioContext; S.ctx = S.ctx || new A(); var c = S.ctx; if (c.resume) c.resume(); (um === 1 ? [660] : [880, 1174.66]).forEach(function (f, i) { var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.17); }); } catch (_) {} }
   function piscar(n) { if (!n) { clearInterval(pisca); pisca = null; document.title = 'Mesa · G.ia'; return; } if (!pisca) { var f = 0; pisca = setInterval(function () { document.title = (f = !f) ? '🚨 BUSCAR PACOTE' : 'Mesa · G.ia'; }, 800); } }
   function relogio() { document.querySelectorAll('[data-ini]').forEach(function (e) { var i = Number(e.dataset.ini); if (i) e.textContent = dur(Date.now() - i); }); }
   function por(id, h) { var e = $(id); if (e.__h !== h) { e.innerHTML = h; e.__h = h; } }
   function tela() {
+    duvidas();
     if (!S.ses) { quem(); return; }
     var d = dig(S.ses.ops), nome = nomeDe(d), meus = rotasDe(d), agora = meus.filter(function (x) { return x.st === 2; }), feitas = meus.filter(function (x) { return x.st === 4; }).sort(function (a, b) { return b.f - a.f; }), e = estacao(d), fonte = e || S.vt;
     if (!e) lerFeitas(feitas.length); $('t-mesa').textContent = S.ses.mesa + ' · ' + (nome || S.ses.ops);
     var lida = fonte ? Date.parse(fonte.at) || 0 : 0, idade = lida ? Date.now() - lida : 0, velha = idade > 180000, out = outroNaMesa(S.ses.mesa, d);
     $('t-lida').textContent = (nome ? S.ses.ops + ' · ' : '') + (lida ? 'SPX lido às ' + new Date(lida).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : 'aguardando leitura do SPX');
     var av = !S.online ? 'Sem internet. Os dados abaixo podem estar atrasados.' : S.erro || (velha ? 'A leitura do SPX parou há ' + dur(idade) + '. Avise o líder.' : out ? S.ses.mesa + ' também está com ' + (nomeDe(dig(out.ops)) || out.ops) + '. Confira o número da mesa.' : ''); $('aviso').textContent = av; $('aviso').style.display = av ? 'block' : 'none';
+    $('curso-nota').textContent = agora.length ? 'Termine a rota antes de abrir.' : 'Só precisa do seu OPS e de uma senha.';
     por('agora', agora.length ? agora.map(function (x) { var p = x.tot ? Math.min(100, (x.n || 0) / x.tot * 100) : 0;
       return '<div class="rota">' + esc(x.g) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(x.n) + '</b> de <b>' + nf(x.tot) + '</b> pacotes</span><span>faltam <b>' + (x.tot ? nf(Math.max(0, x.tot - (x.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(x.x) + '</b></span><span>tempo <b data-ini="' + x.i + '">—</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>'); relogio();
     por('prox', e && e.prox && !velha ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">' + (e && e.prox ? 'Leitura parada: a próxima rota pode ter mudado.' : e ? 'O SPX não mostra próxima rota para você agora.' : 'A próxima rota ainda não está sendo lida do SPX para esta mesa.') + '</p>');
