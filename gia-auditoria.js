@@ -1,14 +1,14 @@
 /* G.ia (LM) — módulo "Gestão de Auditoria" (só leitura; não grava nada no banco).
  * Um botão no menu. O que é novo fica aqui; o que já existia continua no arquivo de origem e abre como sub-aba (lista ENCAIXES).
  *
- * De onde vem (extensão 1.9.57): giaFm/lmAud/<dia>
+ * De onde vem (extensão 1.9.58): giaFm/lmAud/<dia>
  *   est   hora da leitura, falhas, horas das mesas e dos veículos
  *   r/AT  g gaiola, vt, s 1 a conferir · 2 conferindo · 4 conferida, i/f/b pacotes inicial, final e bipados, m faltantes, x incorretos,
  *         t0/t1 começo e fim, o/n OPS e nome, vf a conferência fechou sem esta rota, v veículo, a situação da AT, sai hora da saída,
  *         c cidade, ms mesa, k0/k1 mesa ocupou e liberou, ub último bipe, nc não coube, ou outros removidos
  *   m/id  mesa: n nome, a ativa, o ocupada, d desde quando, at          fila: carros esperando
  *   giaFm/lmAudBR/<dia>/<AT> (só ao abrir a rota): f faltantes, c não coube, x outros
- * Sem a 1.9.57, rotas, tempos e operadores saem da leitura antiga da conferência (db.auditLive); o resto mostra "—".
+ * Sem a 1.9.58, rotas, tempos e operadores saem da leitura antiga da conferência (db.auditLive); o resto mostra "—".
  * Regra: sem leitura é "—" com a hora da última, nunca zero, e sem afirmar a causa. */
 (function (global) {
   'use strict';
@@ -80,7 +80,7 @@
 
   /* ---------- modelo ---------- */
   function romaneio() { var m = {}; try { global.GIA_ROTAS.rotas().forEach(function (r) { var c = {}; if (r.cidAud == null) { r.p.forEach(function (p) { var k = String(p.city || p.cidade || '').trim(); c[k] = (c[k] || 0) + 1; }); r.cidAud = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0] || ''; } m[norm(r.at)] = r; }); } catch (_) {} return m; }
-  /* leitura antiga, para enquanto a extensão 1.9.57 não está no PC do LM */
+  /* leitura antiga, para enquanto a extensão 1.9.58 não está no PC do LM */
   function antiga() {
     var live = null, o = {}; try { live = db.auditLive; } catch (_) {} if (!live || !live.lastSeenAt || !(live.details || []).length || diaDe(Date.parse(live.lastSeenAt) || 0) !== hoje()) return null;
     var pd = function (x) { try { return Math.floor((auditParseDate(x) || 0) / 1000) || null; } catch (_) { return seg(x) || null; } };
@@ -133,7 +133,7 @@
   var lig = function (t, fn, v) { return '<button type="button" class="aud-lig" onclick="GIA_AUD.' + fn + '(\'' + esc(String(v).replace(/['\\]/g, '')) + '\')">' + t + '</button>'; };
   var ultima = function (s) { return s ? 'última leitura ' + hm(s) : 'ainda sem leitura'; };
   var barra = function (n, t) { return '<div class="aud-b"><i style="width:' + (t ? Math.min(100, n / t * 100) : 0) + '%"></i></div>'; };
-  var falta157 = function () { return '<div class="aud-nota">Esta parte depende da extensão 1.9.57 no PC do LM. ' + (S.negado ? 'O banco não liberou esta leitura para o seu acesso.' : 'Ainda não chegou leitura dela neste dia.') + '</div>'; };
+  var falta157 = function () { return '<div class="aud-nota">Esta parte depende da extensão 1.9.58 no PC do LM. ' + (S.negado ? 'O banco não liberou esta leitura para o seu acesso.' : 'Ainda não chegou leitura dela neste dia.') + '</div>'; };
   function situ(r) { return r.vf ? ['Ficou sem conferir', 'bad'] : r.s === 2 ? ['Conferindo', 'sync'] : r.s === 4 ? (r.a >= 3 ? ['Saiu', 'on'] : ['Conferida', 'on']) : ['A conferir', 'wait']; }
   var chip = function (r) { var s = situ(r); return '<span class="fm-chip ' + (s[1] === 'bad' ? 'err' : s[1]) + '">' + s[0] + '</span>'; };
 
@@ -142,14 +142,14 @@
     var ag = agora(), av = avisos(M), ps = poucas(M), v = function (x) { return M.vivo ? nf(x) : '—'; }, ocup = M.mesas.filter(function (m) { return m.a && m.o; }).length, ativ = M.mesas.filter(function (m) { return m.a; }).length, conf = {}, log = 0;
     M.and.forEach(function (r) { if (r.o || r.n) conf[r.o || r.n] = 1; }); try { Object.values(global.GIA_INC.state.mesaOps || {}).forEach(function (e) { if (e && e.at && Date.now() - Number(e.at) < 45 * 60000) log++; }); } catch (_) {}
     var tot = M.l.length - M.semConf.length, h = '<div class="fm-kpis">' +
-      kpi('Mesas ocupadas no SPX', M.mesasOk ? (ativ ? ocup + ' de ' + ativ : '0') : '—', (M.mesasOk ? (ativ ? '' : 'mesas desativadas no SPX agora · ') : (M.novo ? ultima(M.mesasEm) : 'depende da extensão 1.9.57') + ' · ') + v(Object.keys(conf).length) + ' conferentes agora' + (M.hoje && log ? ' · ' + log + ' com login no G.ia' : '')) +
+      kpi('Mesas ocupadas no SPX', M.mesasOk ? (ativ ? ocup + ' de ' + ativ : '0') : '—', (M.mesasOk ? (ativ ? '' : 'mesas desativadas no SPX agora · ') : (M.novo ? ultima(M.mesasEm) : 'depende da extensão 1.9.58') + ' · ') + v(Object.keys(conf).length) + ' conferentes agora' + (M.hoje && log ? ' · ' + log + ' com login no G.ia' : '')) +
       kpi('Rotas a conferir', nf(M.pend.length), 'de ' + nf(tot) + ' do dia' + (M.semConf.length ? ' · ' + nf(M.semConf.length) + (M.semConf.length === 1 ? ' ficou' : ' ficaram') + ' sem conferir' : ''), M.pend.length ? 'warn' : 'ok') +
       kpi('Conferindo agora', v(M.and.length), M.vivo ? 'rotas abertas nas mesas' : ultima(M.at)) +
       kpi('Rotas conferidas', nf(M.fim.length), tot ? Math.round(M.fim.length / tot * 100) + '% do dia' : '', 'ok') +
       kpi('Tempo médio por rota', dur(media(M.tempos)), M.tempos.length ? 'metade levou até ' + dur(meio(M.tempos)) : 'nenhuma rota fechada ainda') +
       kpi('Previsão de término', M.prev ? hm(M.prev) : '—', !M.vivo ? ultima(M.at) : !M.falta ? 'nada pendente na conferência aberta' : M.prev ? 'faltam ' + M.falta + ' · ' + Math.round(M.ritmo * 3600) + ' rotas por hora' : 'precisa de 5 rotas fechadas na última hora') +
       kpi('Pacotes faltantes', nf(soma(M.fim, function (r) { return r.m; })), 'em ' + nf(M.fim.filter(function (r) { return r.m; }).length) + ' rotas', 'warn') +
-      kpi('Não coube no veículo', M.novo ? nf(soma(M.fim, function (r) { return r.nc; })) : '—', M.novo ? 'pacotes tirados · ' + nf(M.fim.filter(function (r) { return r.nc == null; }).length) + ' rotas ainda não lidas' : 'depende da extensão 1.9.57') +
+      kpi('Não coube no veículo', M.novo ? nf(soma(M.fim, function (r) { return r.nc; })) : '—', M.novo ? 'pacotes tirados · ' + nf(M.fim.filter(function (r) { return r.nc == null; }).length) + ' rotas ainda não lidas' : 'depende da extensão 1.9.58') +
       kpi('Incorretos', nf(soma(M.l, function (r) { return r.x; })), 'bipados na rota errada') +
       kpi('Rotas com ' + POUCOS + ' ou menos', nf(ps.length), ps.length ? 'pacotes na AT' : 'nenhuma até agora', ps.length ? 'warn' : '') + '</div>';
     var lista = function (q) { var l = av.filter(function (a) { return a.q === q; }); return l.slice(0, 12).map(function (a) { return '<div class="aud-av ' + q + '"><b>' + esc(a.t) + '</b><span>' + esc(a.d) + '</span>' + (a.at ? lig('Ver rota', 'rota', a.at) : '') + '</div>'; }).join('') + (l.length > 12 ? '<div class="aud-nota">e mais ' + (l.length - 12) + '</div>' : ''); };
@@ -204,7 +204,7 @@
   }
   function faltas(M) {
     var f = M.fim.filter(function (r) { return r.m || r.nc || r.ou; }).sort(function (a, b) { return (b.m || 0) + (b.nc || 0) + (b.ou || 0) - (a.m || 0) - (a.nc || 0) - (a.ou || 0); }), ler = M.fim.filter(function (r) { return r.nc == null; }).length;
-    return '<div class="fm-kpis">' + kpi('Faltantes', nf(soma(M.fim, function (r) { return r.m; })), 'em ' + M.fim.filter(function (r) { return r.m; }).length + ' rotas', 'warn') + kpi('Não coube no veículo', M.novo ? nf(soma(M.fim, function (r) { return r.nc; })) : '—', M.novo ? 'em ' + M.fim.filter(function (r) { return r.nc; }).length + ' rotas' : 'depende da extensão 1.9.57') + kpi('Outros removidos', M.novo ? nf(soma(M.fim, function (r) { return r.ou; })) : '—', 'avaria e outros motivos') + kpi('Rotas ainda não lidas', M.novo ? nf(ler) : '—', 'o "não coube" é lido depois que a rota sai') + '</div>' +
+    return '<div class="fm-kpis">' + kpi('Faltantes', nf(soma(M.fim, function (r) { return r.m; })), 'em ' + M.fim.filter(function (r) { return r.m; }).length + ' rotas', 'warn') + kpi('Não coube no veículo', M.novo ? nf(soma(M.fim, function (r) { return r.nc; })) : '—', M.novo ? 'em ' + M.fim.filter(function (r) { return r.nc; }).length + ' rotas' : 'depende da extensão 1.9.58') + kpi('Outros removidos', M.novo ? nf(soma(M.fim, function (r) { return r.ou; })) : '—', 'avaria e outros motivos') + kpi('Rotas ainda não lidas', M.novo ? nf(ler) : '—', 'o "não coube" é lido depois que a rota sai') + '</div>' +
       caixa('Rotas com faltante ou pacote tirado', tabRotas(M, f, S.lim) + (f.length > S.lim ? '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_AUD.mais()">Mostrar mais</button>' : ''), '"Não coube" é o motivo escrito no SPX quando tiram o pacote da rota. Toque na rota para ver os BRs.');
   }
   function veiculos(M) {
@@ -227,7 +227,7 @@
   function mobile(M) {
     var l = M.l.filter(function (r) { return r.mob; }).sort(function (a, b) { return (a.t0 || 9e9) - (b.t0 || 9e9); }), f = l.filter(function (r) { return r.s === 4; }), sai = l.filter(function (r) { return r.a >= 3 && r.sai; }), ini = l.reduce(function (t, r) { return r.t0 && (!t || r.t0 < t) ? r.t0 : t; }, 0), falta = l.filter(function (r) { return !r.vf; }), pronto = falta.length && sai.length === falta.length, fim = sai.reduce(function (t, r) { return Math.max(t, r.sai); }, 0), t = l.map(function (r) { return r.dt; }).filter(function (x) { return x != null; });
     if (!l.length) return caixa('Mobile Hub', '<div class="aud-nota">' + (M.tem ? 'Nenhuma rota de Miranda, Aquidauana, Bodoquena ou Anastácio apareceu na conferência' + (M.novo ? '' : ', ou o romaneio de hoje ainda não foi carregado') + '.' : 'Sem leitura da conferência neste dia.') + '</div>');
-    return '<div class="fm-kpis">' + kpi('Rotas prontas', f.length + ' de ' + falta.length, l.length > falta.length ? (l.length - falta.length) + ' sem conferir' : 'conferidas', f.length === falta.length ? 'ok' : 'warn') + kpi('Já saíram', M.novo ? sai.length + ' de ' + falta.length : '—', M.novo ? (fim ? 'última às ' + hm(fim) : 'nenhuma ainda') : 'depende da extensão 1.9.57') + kpi('Tempo de expedição', !ini ? '—' : pronto ? dur(fim - ini) : M.vivo ? dur(agora() - ini) : '—', ini ? (pronto ? hm(ini) + ' a ' + hm(fim) : 'começou às ' + hm(ini) + (M.vivo ? ', em andamento' : ' · ' + ultima(M.at))) : 'ainda não começou') + kpi('Tempo médio por rota', dur(media(t)), 'da conferência') + kpi('Faltantes', nf(soma(f, function (r) { return r.m; })), 'nas rotas do Mobile', 'warn') + '</div>' + caixa('Rotas do Mobile Hub', tabRotas(M, l, 200), 'Tempo de expedição: do começo da primeira conferência até a última rota sair.');
+    return '<div class="fm-kpis">' + kpi('Rotas prontas', f.length + ' de ' + falta.length, l.length > falta.length ? (l.length - falta.length) + ' sem conferir' : 'conferidas', f.length === falta.length ? 'ok' : 'warn') + kpi('Já saíram', M.novo ? sai.length + ' de ' + falta.length : '—', M.novo ? (fim ? 'última às ' + hm(fim) : 'nenhuma ainda') : 'depende da extensão 1.9.58') + kpi('Tempo de expedição', !ini ? '—' : pronto ? dur(fim - ini) : M.vivo ? dur(agora() - ini) : '—', ini ? (pronto ? hm(ini) + ' a ' + hm(fim) : 'começou às ' + hm(ini) + (M.vivo ? ', em andamento' : ' · ' + ultima(M.at))) : 'ainda não começou') + kpi('Tempo médio por rota', dur(media(t)), 'da conferência') + kpi('Faltantes', nf(soma(f, function (r) { return r.m; })), 'nas rotas do Mobile', 'warn') + '</div>' + caixa('Rotas do Mobile Hub', tabRotas(M, l, 200), 'Tempo de expedição: do começo da primeira conferência até a última rota sair.');
   }
   function xpt(M) {
     if (!M.hoje) return caixa('XPT', '<div class="aud-nota">O XPT aqui é só o de hoje. Os outros dias ficam na aba XPT expedido.</div>');
@@ -260,7 +260,7 @@
   }
   function faixa(M) {
     if (M.hoje && M.at && !M.vivo) return '<div class="aud-faixa">Sem leitura nova desde ' + hm(M.at) + '. Os totais abaixo são dessa hora; o que é "agora" fica "—" até voltar.</div>';
-    if (M.at && !M.novo) return '<div class="aud-faixa">Leitura parcial: só a conferência aberta agora. Veículo, mesas, saída e "não coube" chegam com a extensão 1.9.57.</div>';
+    if (M.at && !M.novo) return '<div class="aud-faixa">Leitura parcial: só a conferência aberta agora. Veículo, mesas, saída e "não coube" chegam com a extensão 1.9.58.</div>';
     var f = M.novo && S.est.falhas && M.hoje ? [].concat(S.est.falhas).map(function (x) { return x === 'mesas' ? 'mesas (' + ultima(M.mesasEm) + ')' : x === 'veiculos' ? 'veículos (' + ultima(M.atsEm) + ')' : ''; }).filter(Boolean) : [];
     return f.length ? '<div class="aud-faixa">O SPX não respondeu na última tentativa: ' + esc(f.join(' e ')) + '. O resto está em dia.</div>' : '';
   }
