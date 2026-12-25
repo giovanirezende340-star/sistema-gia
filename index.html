@@ -12,6 +12,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script>if (new URLSearchParams(location.search).get('modo') === 'mesa') location.replace('mesa.html');</script>
+  <!-- carregado aqui, antes do gia-central.js; a cópia ?v=2 que ele pede depois não faz nada (GIA_INC já existe) -->
+  <script src="gia-incorretos.js?v=3"></script>
   <style>
     :root {
       --primary: #38bdf8;
