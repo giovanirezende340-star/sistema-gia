@@ -73,7 +73,7 @@
     return a.length === NAV.length ? NAV : a.concat(RESERVA.filter(function (x) { return pode(x) && $(x.view); })).slice(0, 4);
   }
   function shell() { return $('app-shell'); }
-  function navItem(txt) { var all = doc.querySelectorAll('#mainSidebar .nav-item'); for (var i = 0; i < all.length; i++) if (all[i].textContent.trim() === txt) return all[i]; return null; }
+  function navItem(x) { var txt = x.txt, all = doc.querySelectorAll('#mainSidebar .nav-item'); for (var i = 0; i < all.length; i++) if (all[i].textContent.trim() === txt) return all[i]; return global.GIA_MODULOS ? global.GIA_MODULOS.botao(x.view) : null; }      // quem tem só uma sub-aba vê o nome dela no botão
   function setOpen(v) { var s = shell(); if (s) s.classList.toggle('gia-mob-open', !!v); }
   function ensureMobile() {
     var s = shell(); if (!s) return;
@@ -90,14 +90,14 @@
     if (!$('gia-mob-nav') && !s.classList.contains('mesa-only')) {
       var n = doc.createElement('nav'); n.id = 'gia-mob-nav'; n.setAttribute('data-k', chave);
       n.innerHTML = lista.map(function (x, i) { return '<button type="button" data-i="' + i + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + x.i + '"/></svg>' + esc(x.t) + '</button>'; }).join('');
-      n.addEventListener('click', function (e) { var bt = e.target.closest('button'); if (!bt) return; var it = navItem(lista[+bt.getAttribute('data-i')].txt); if (it) it.click(); setOpen(false); });
+      n.addEventListener('click', function (e) { var bt = e.target.closest('button'); if (!bt) return; var it = navItem(lista[+bt.getAttribute('data-i')]); if (it) it.click(); setOpen(false); });
       doc.body.appendChild(n);
     }
     var nav = $('gia-mob-nav');
     if (nav) {
       nav.style.visibility = s.classList.contains('mesa-only') || getComputedStyle(s).display === 'none' ? 'hidden' : '';
-      var act = doc.querySelector('#mainSidebar .nav-item.active'), at = act ? act.textContent.trim() : '';
-      nav.querySelectorAll('button').forEach(function (bt) { bt.classList.toggle('on', lista[+bt.getAttribute('data-i')].txt === at); });
+      var act = doc.querySelector('#mainSidebar .nav-item.active');
+      nav.querySelectorAll('button').forEach(function (bt) { bt.classList.toggle('on', !!act && navItem(lista[+bt.getAttribute('data-i')]) === act); });
     }
   }
   /* fecha a gaveta ao escolher uma tela */
