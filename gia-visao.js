@@ -30,12 +30,13 @@
     var amanha = soma(ks, function (k) { return cs[k].amanha; }), fora = hv && ks.length ? Math.max(0, hv.total - (f || 0) - amanha) : 0, h = hora();
     var ops = hv ? hv.operators : [], agora = ops.filter(function (o) { return o.h[h] > 0; }).sort(function (a, b) { return b.h[h] - a.h[h]; }), c = global.GIA_CENTRAL.central, at = 0;
     Object.keys(c.hourly || {}).map(function (k) { return c.hourly[k]; }).concat([c.hourlyLocal]).forEach(function (x) { if (x) at = Math.max(at, Date.parse(x.capturedAt) || 0); });
+    var lista = !!(hv && hv.lista), semNome = 'o SPX não informa quem bipou nesta leitura'; if (lista) at = Date.parse(hv.at) || 0;
     return { id: 'rec', t: 'Recebimento', un: 'pacotes de LH', feito: f, meta: meta, at: hv ? at : 0, lim: 10, view: 'view-recebimento',
-      quem: agora.length ? agora.length + ' bipando agora · ' + esc(agora[0].ops + ' ' + agora[0].name) : 'ninguém bipando nesta hora', nota: f == null && ks.length ? 'a onda carregada ainda não começou a bipar' : '',
+      quem: lista ? semNome : agora.length ? agora.length + ' bipando agora · ' + esc(agora[0].ops + ' ' + agora[0].name) : 'ninguém bipando nesta hora', nota: f == null && ks.length ? 'a onda carregada ainda não começou a bipar' : '',
       det: function () {
         return nums([['Bipado no dia inteiro', nf(hv && hv.total)]].concat(ks.map(function (k) { return [k + ' · recebido / LH planejada', nf(cs[k].rt) + ' / ' + nf(cs[k].lh)]; }), amanha ? [['Já do AM de amanhã', nf(amanha)]] : [], fora ? [['Fora das ondas carregadas', nf(fora)]] : [])) +
           (fora ? '<p class="gv-v">"Fora das ondas carregadas" é o que foi bipado em horário de uma onda sem romaneio no G.ia. Carregue o romaneio que falta.</p>' : '') +
-          h2('Quem bipou hoje') + tab(['#', 'OPS', 'Nome', 'Total', 'Esta hora', 'Hora anterior', 'Agora'], ops.map(function (o, i) { return [i + 1, esc(o.ops), esc(o.name), '<b>' + nf(o.total) + '</b>', nf(o.h[h]), nf(o.h[(h + 23) % 24]), o.h[h] > 0 ? '<span style="color:var(--green-ok)">bipando</span>' : 'parado']; }), 'Nenhuma bipagem lida hoje.');
+          h2('Quem bipou hoje') + tab(['#', 'OPS', 'Nome', 'Total', 'Esta hora', 'Hora anterior', 'Agora'], ops.map(function (o, i) { return [i + 1, esc(o.ops), esc(o.name), '<b>' + nf(o.total) + '</b>', nf(o.h[h]), nf(o.h[(h + 23) % 24]), o.h[h] > 0 ? '<span style="color:var(--green-ok)">bipando</span>' : 'parado']; }), lista ? 'Leitura pela lista de pedidos do SPX: ' + semNome + '.' : 'Nenhuma bipagem lida hoje.');
       } };
   }
   /* ---------- 2. Descarga: TOs das carretas de hoje (as de amanhã ficam fora da conta) ---------- */
@@ -68,7 +69,7 @@
   /* ---------- 4. Backlog: bipe vermelho × backlog da dashboard do romaneio ---------- */
   function bkl(cs) {
     var b = global.GIA_ONDAS.bipStats(), ks = Object.keys(cs), meta = soma(ks, function (k) { return cs[k].backlog; }) || null, ops = b ? rank(b.ops || {}) : [], k = b && b.spx, hs = b ? Object.keys(b.horas || {}).sort() : [];
-    return { id: 'bkl', t: 'Backlog', un: 'pacotes bipados', feito: b ? b.n : null, meta: meta, at: b ? b.ult : 0, lim: 130, view: 'view-inventario', sub: 'backlog', quem: ops.length ? 'Mais bipou: ' + esc(opNome(ops[0][0])) : 'nenhum bipe lido hoje',
+    return { id: 'bkl', t: 'Backlog', un: 'pacotes bipados', feito: b ? b.n : null, meta: meta, at: b ? b.ult : 0, lim: 130, view: 'view-inventario', sub: 'backlog', quem: ops.length ? 'Mais bipou: ' + esc(opNome(ops[0][0])) : !b && global.GIA_ONDAS.state.bkLista ? 'o login ligado ao SPX não tem acesso ao registro de bipes' : 'nenhum bipe lido hoje',
       nota: k && k.naVolta && k.conferidos < k.naVolta ? 'extensão conferiu ' + pc(k.conferidos / k.naVolta * 100) + ' dos BRs, o número ainda sobe' : '', ap: ks.some(function (x) { return cs[x].backlog != null && !cs[x].bkArq; }),
       det: function () { return nums(ks.map(function (x) { return [x + ' · bipado / planejado', nf(cs[x].bk) + ' / ' + nf(cs[x].backlog)]; }).concat(k && k.ultimaVoltaMin ? [['Última volta da extensão', dur(k.ultimaVoltaMin * 60)]] : [])) +
         h2('Quem bipou') + tab(['OPS e nome', 'Backlog'], ops.map(function (x) { return [esc(opNome(x[0])), '<b>' + nf(x[1]) + '</b>']; }), 'Nenhum bipe lido hoje.') + h2('Por hora do bipe') + tab(['Hora', 'Pacotes'], hs.map(function (x) { return [esc(x) + 'h', nf(b.horas[x])]; }), 'Sem horários.'); } };

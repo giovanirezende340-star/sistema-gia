@@ -13,7 +13,7 @@
   document.documentElement.dataset.giaCentralReceive = '1';
 
   const SHIFTS = ['AM1', 'AM2', 'PM'];
-  const central = { hourly: {}, hourlyLocal: null, liveActive: {}, liveAll: {}, metas: {}, historyDays: [], histModel: null };
+  const central = { lista: {}, hourly: {}, hourlyLocal: null, liveActive: {}, liveAll: {}, metas: {}, historyDays: [], histModel: null };
   const bound = { key: '', refs: [] };
   const applying = {};
   const publishing = {};
@@ -640,7 +640,25 @@
   }
 
   /* ================= PRODUÇÃO POR HORA + ONDAS ================= */
+  /* Recebidos pela lista de pedidos do SPX (giaFm/lmReceb/<dia>/<pc>, extensão 1.9.64): para o login que não tem a Gestão de Recebimento.
+   * Total e hora do bipe de chegada no LM; o SPX não informa quem bipou nessa lista, então não há operador. */
+  function listaModel(values, day) {
+    const v = Object.values(values || {}).filter((x) => x && x.day === day && Number.isFinite(x.total)).sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))[0];
+    if (!v) return null;
+    const team = Array(24).fill(0);
+    Object.entries(v.h || {}).forEach(([k, n]) => { team[Number(k)] = Number(n) || 0; });
+    const rts = team.map((n, k) => (n ? { id: `LISTA-${k}`, t: n, h: { [k]: n }, x: [] } : null)).filter(Boolean);
+    return { day, total: v.total, pre: Math.max(0, v.total - team.reduce((a, b) => a + b, 0)), estimated: 0, rtCount: 0, team, operators: [], startedAt: '', rts, lista: true, depois: !!v.depois, at: v.at, closedAt: v.at };
+  }
+  const listaTxt = (m) => T('Bipe de chegada no LM, pela lista de pedidos do SPX') + (m && m.depois ? ' · ' + T('lido depois do dia: não conta o que já tinha chegado no XPT') : '');
+  /* vale a leitura das tarefas RT (tem o nome de quem bipou); a da lista entra quando não há RT ou ele parou há mais de 30 min */
   function hourlyModel() {
+    const rt = rtModel(), l = listaModel(central.lista, giaDayKey());
+    if (!l) return rt;
+    const rtAt = [...Object.values(central.hourly), central.hourlyLocal].filter((x) => x && x.day === l.day).reduce((a, x) => Math.max(a, Date.parse(x.capturedAt) || 0), 0);
+    return rt && (Date.parse(l.at) || 0) - rtAt < 30 * 60000 ? rt : l;
+  }
+  function rtModel() {
     const day = giaDayKey();
     const sources = Object.values(central.hourly).filter((s) => s && s.day === day);
     if (central.hourlyLocal?.day === day) sources.push(central.hourlyLocal);
@@ -800,6 +818,7 @@
   function recvHint(w, m) {
     const rv = m.recv[w.id];
     if (!rv) return T('Nenhuma bipagem lida ainda (tarefas RT do SPX, automático a cada 2 min)');
+    if (m.hm && m.hm.lista && rv.source !== 'br') return listaTxt(m.hm);
     if (rv.source === 'rt') return T('Bipagem real de hoje (tarefas RT do SPX)');
     if (rv.source === 'solo') return T('Única onda carregada: todo o recebimento do dia');
     if (rv.source === 'brrt') return m.attr.none.total > 0 ? T('__GIA0__ sem onda identificada', num(m.attr.none.total)) : T('Tarefas RT classificadas pelos BRs do romaneio');
@@ -911,7 +930,7 @@
     return `<section class="day-panel ${hasLive || cs ? '' : 'gia-total-order-first'}" style="margin-bottom:20px;"><div class="gia-live-title"><h2 style="color:var(--text-main);font-size:18px;">${esc(T('Resultado do dia — todas as ondas'))}</h2><span class="badge ${pending ? 'badge-progress' : 'badge-not-val'}">${esc(pending ? T('PARCIAL') : T('FINAL'))}</span></div>
       <div class="gia-kpis">
         ${cs ? kpi('Backlog do dia', somaCard(cs, 'backlog', 'bkArq'), loaded.map((w) => w.id).join(' + '), 'day-yellow') + kpi('Roteirizados do dia', somaCard(cs, 'roteirizado', 'rotArq'), loaded.map((w) => w.id).join(' + ')) : kpi(T('Produção prevista'), num(d.expected), `${loaded.map((w) => w.id).join(' + ') || '—'}`)}
-        ${kpi('Recebido — produção do dia (tarefas RT)', observed === null ? '—' : num(observed), m.hm ? T('__GIA0__ tarefas RT', num(m.hm.rtCount)) : (d.summaryTasks ? T('__GIA0__ tarefas RT', num(d.summaryTasks)) : ''), 'day-blue')}
+        ${kpi(m.hm && m.hm.lista ? 'Recebido no dia (lista de pedidos)' : 'Recebido — produção do dia (tarefas RT)', observed === null ? '—' : num(observed), m.hm && m.hm.lista ? listaTxt(m.hm) : m.hm ? T('__GIA0__ tarefas RT', num(m.hm.rtCount)) : (d.summaryTasks ? T('__GIA0__ tarefas RT', num(d.summaryTasks)) : ''), 'day-blue')}
         ${kpi(T('Pacotes em rotas validadas'), unknown ? (release ? `≥ ${num(release)}` : T('Não apurado')) : num(release), '', 'day-green')}
         ${kpi(T('Rotas finalizadas / previstas'), `${num(d.routesValidated)} <em>/</em> ${num(d.routesExpected)}`, '')}
         ${kpi(T('Volumosos identificados'), num(d.volumosos), '', 'day-yellow')}
@@ -995,7 +1014,7 @@
     return Array.from({ length: to - from + 1 }, (_, i) => from + i);
   }
   function matrixHtml(model, hours) {
-    if (!model.operators.length) return `<div style="color:var(--text-muted);">${esc(T('Sem leituras ainda.'))}</div>`;
+    if (!model.operators.length) return `<div style="color:var(--text-muted);">${esc(model.lista ? T('Sem o nome de quem bipou: esta leitura do SPX não informa.') : T('Sem leituras ainda.'))}</div>`;
     const head = hours.map((h) => `<th style="text-align:right;">${hh(h)}</th>`).join('');
     const rows = model.operators.map((o, i) => `<tr><td>${i + 1}</td><td><strong>${esc(o.name)}</strong><br><small style="color:var(--text-muted);">${esc(o.ops)}</small></td>${hours.map((h) => `<td style="text-align:right;${o.h[h] >= 1000 ? 'color:var(--green-ok);font-weight:700;' : o.h[h] ? '' : 'color:var(--text-muted);'}">${o.h[h] ? num(o.h[h]) : '–'}</td>`).join('')}${model.pre ? `<td style="text-align:right;color:var(--text-muted);">${o.pre ? num(o.pre) : '–'}</td>` : ''}<td style="text-align:right;"><strong>${num(o.total)}</strong></td></tr>`).join('');
     const foot = `<tr><td></td><td><strong>${esc(T('Time'))}</strong></td>${hours.map((h) => `<td style="text-align:right;"><strong>${model.team[h] ? num(model.team[h]) : '–'}</strong></td>`).join('')}${model.pre ? `<td style="text-align:right;"><strong>${num(model.pre)}</strong></td>` : ''}<td style="text-align:right;"><strong>${num(model.total)}</strong></td></tr>`;
@@ -1009,7 +1028,7 @@
     const rows = hours.map((h) => {
       acc += model.team[h];
       const active = model.operators.filter((o) => o.h[h] > 0).length;
-      return `<tr><td><strong>${hh(h)} → ${hh((h + 1) % 24)}</strong></td>${cols.map((c) => `<td style="text-align:right;">${c.h[h] ? num(c.h[h]) : '–'}</td>`).join('')}<td style="text-align:right;"><strong>${num(model.team[h])}</strong></td><td style="text-align:right;">${active}</td><td style="text-align:right;color:var(--text-muted);">${num(acc + model.pre)}</td><td style="width:30%;"><div style="height:10px;border-radius:6px;background:var(--bg-input);overflow:hidden;"><div style="height:100%;width:${(model.team[h] / max * 100).toFixed(1)}%;background:linear-gradient(90deg,var(--primary),var(--green-ok));"></div></div></td></tr>`;
+      return `<tr><td><strong>${hh(h)} → ${hh((h + 1) % 24)}</strong></td>${cols.map((c) => `<td style="text-align:right;">${c.h[h] ? num(c.h[h]) : '–'}</td>`).join('')}<td style="text-align:right;"><strong>${num(model.team[h])}</strong></td><td style="text-align:right;">${model.lista ? '—' : active}</td><td style="text-align:right;color:var(--text-muted);">${num(acc + model.pre)}</td><td style="width:30%;"><div style="height:10px;border-radius:6px;background:var(--bg-input);overflow:hidden;"><div style="height:100%;width:${(model.team[h] / max * 100).toFixed(1)}%;background:linear-gradient(90deg,var(--primary),var(--green-ok));"></div></div></td></tr>`;
     }).join('');
     return `<div class="day-table-scroll"><table><thead><tr><th>${esc(T('Hora'))}</th>${cols.map((c) => `<th style="text-align:right;">${esc(c.label)}</th>`).join('')}<th style="text-align:right;">${esc(cols.length ? T('Total') : T('Produzido'))}</th><th style="text-align:right;">${esc(T('Operadores'))}</th><th style="text-align:right;">${esc(T('Acumulado'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
@@ -1067,13 +1086,13 @@
     set('gia-op-title', T('Ranking e produção por hora — operador'));
     set('gia-export-today', T('Exportar Excel'));
     const model = m.hm;
-    if (!model || !model.operators.length) return;
+    if (!model || !(model.operators.length || model.lista)) return;
     const goal = Math.max(1, Number(db.config.dailyGoal || 29000));
     const { hour, minute } = cgNow();
     const rate = (o) => (minute >= 10 ? Math.round((o.h[hour] || 0) * 60 / minute) : o.h[(hour + 23) % 24] || 0);
     const done = model.total, left = Math.max(0, goal - done), pct = Math.min(100, done / goal * 100);
     const fmtPct = (v) => v.toFixed(2).replace('.', ',');
-    const totalRate = model.operators.reduce((s, o) => s + rate(o), 0);
+    const totalRate = model.lista ? rate({ h: model.team }) : model.operators.reduce((s, o) => s + rate(o), 0);
     // elementos originais da tela (o texto em português é traduzido pelo runtime de idiomas, como antes)
     set('recFraction', `${num(done)} / ${num(goal)}`);
     const bar = document.getElementById('recProgressBar'); if (bar) bar.style.width = `${pct.toFixed(2)}%`;
@@ -1082,7 +1101,8 @@
     set('kpiTotalRate', `${num(totalRate)} /h`);
     set('kpiEta', left === 0 ? 'Meta concluída!' : totalRate ? `Previsão: ~${(left / totalRate).toFixed(1)}h no ritmo atual` : 'Aguardando ritmo...');
     const body = document.getElementById('recOperatorsBody');
-    if (body) body.innerHTML = model.operators.map((o, i) => {
+    if (body && model.lista) body.innerHTML = `<tr><td colspan="5">${esc(T('Sem o nome de quem bipou: esta leitura do SPX não informa.'))}</td></tr>`;
+    else if (body) body.innerHTML = model.operators.map((o, i) => {
       const r = rate(o);
       let badge = '<span class="badge badge-bad">Abaixo (&lt; 1.000/h)</span>';
       if (r >= 1000 && r <= 1500) badge = '<span class="badge badge-not-val">Na Meta (1.000–1.500/h)</span>';
@@ -1095,7 +1115,7 @@
     document.getElementById('gia-op-hour').innerHTML = matrixHtml(model, hours);
     const started = model.startedAt ? new Date(model.startedAt).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '';
     const base = started ? T('__GIA0__ tarefas RT · monitor ligado desde __GIA1__ · cada RT conta uma vez', num(model.rtCount), started) : T('__GIA0__ tarefas RT · cada RT conta uma vez', num(model.rtCount));
-    set('gia-hourly-note', model.estimated > 0 ? `${base} · ${T('__GIA0__ estimados pelo tempo de vida do RT', num(model.estimated))}` : base);
+    set('gia-hourly-note', model.lista ? listaTxt(model) : model.estimated > 0 ? `${base} · ${T('__GIA0__ estimados pelo tempo de vida do RT', num(model.estimated))}` : base);
   }
 
   /* ================= HISTÓRICO POR DATA ================= */
@@ -1158,7 +1178,10 @@
       try {
         const snap = await ref(`history/${date}`).once('value');
         if (snap.exists()) { model = archiveToModel(snap.val()); info.textContent = T('Dia fechado em __GIA0__.', new Date(model.closedAt).toLocaleString(locale(), { timeZone: 'America/Campo_Grande' })); }
-        else info.textContent = T('Não há registo guardado para esta data.');
+        else {
+          model = listaModel((await firebase.database().ref(`giaFm/lmReceb/${date}`).once('value')).val(), date);
+          info.textContent = model ? listaTxt(model) + '.' : T('Não há registo guardado para esta data.');
+        }
       } catch (error) { info.textContent = T('Erro ao carregar: __GIA0__', error.message); }
     }
     central.histModel = model;
@@ -1170,8 +1193,8 @@
     const hours = hourRange(model, date === today);
     const peak = hours.reduce((b, h) => (model.team[h] > (b ? model.team[b.h] : -1) ? { h } : b), null);
     const card = (label, val, hint) => `<div class="kpi-card"><div class="label">${esc(label)}</div><div class="val">${val}</div><div class="hint">${esc(hint)}</div></div>`;
-    kpis.innerHTML = card(T('Total recebido'), num(model.total), T('__GIA0__ tarefas RT', num(model.rtCount))) + card(T('Pico de produção'), peak ? num(model.team[peak.h]) : '—', peak ? `${hh(peak.h)} → ${hh((peak.h + 1) % 24)}` : '') +
-      card(T('Operadores'), num(model.operators.length), model.operators[0] ? T('1º __GIA0__ (__GIA1__)', model.operators[0].name, num(model.operators[0].total)) : '') + card(T('Média por hora'), hours.length ? num(Math.round((model.total - model.pre) / hours.length)) : '—', T('__GIA0__ h com produção', num(hours.length)));
+    kpis.innerHTML = card(T('Total recebido'), num(model.total), model.lista ? listaTxt(model) : T('__GIA0__ tarefas RT', num(model.rtCount))) + card(T('Pico de produção'), peak ? num(model.team[peak.h]) : '—', peak ? `${hh(peak.h)} → ${hh((peak.h + 1) % 24)}` : '') +
+      card(T('Operadores'), model.lista ? '—' : num(model.operators.length), model.operators[0] ? T('1º __GIA0__ (__GIA1__)', model.operators[0].name, num(model.operators[0].total)) : '') + card(T('Média por hora'), hours.length ? num(Math.round((model.total - model.pre) / hours.length)) : '—', T('__GIA0__ h com produção', num(hours.length)));
     document.getElementById('gia-hist-team').innerHTML = teamHtml(model, hours, null);
     document.getElementById('gia-hist-ops').innerHTML = matrixHtml(model, hours);
   }
@@ -1213,6 +1236,7 @@
       if (conectado && !antes) SHIFTS.forEach((x) => { if (central.metas[x] !== undefined) onMetaValue(x, central.metas[x]); });
     };
     rc.on('value', lc, () => {}); bound.refs.push([rc, lc]);
+    { const r = firebase.database().ref(`giaFm/lmReceb/${day}`), l = (s) => { central.lista = s.val() || {}; scheduleRender(); }; central.lista = {}; r.on('value', l, () => {}); bound.refs.push([r, l]); }
     listen(`hourly/${day}`, (s) => { central.hourly = s.val() || {}; scheduleRender(); });
     listen(`liveActive/${day}`, (s) => { central.liveActive = s.val() || {}; applyLive(); });
     listen(`liveAll/${day}`, (s) => { central.liveAll = s.val() || {}; applyLive(); });
@@ -1235,7 +1259,7 @@
       const model = originalModel.apply(this, arguments);
       try {
         const hm = hourlyModel();
-        if (hm && model && model.daily) { model.daily.receivedObserved = hm.total; model.daily.receivedSource = 'summaryRows'; model.daily.summaryTasks = hm.rtCount; }
+        if (hm && model && model.daily) { model.daily.receivedObserved = hm.total; model.daily.receivedSource = 'summaryRows'; model.daily.summaryTasks = hm.rtCount; model.daily.lista = !!hm.lista; }
       } catch (_) {}
       return model;
     };
@@ -1321,14 +1345,15 @@
 
 /* Carrega o módulo FM (separado): se o arquivo não existir, o G.ia segue normal. */
 (function(){ try { if (window.__giaGuardInstalled) return; window.__giaGuardInstalled = true;
-  var patchAuth = function(){ try { var au = firebase.auth(); if (au.__giaGuard) return; var orig = au.signInAnonymously.bind(au); var ready = new Promise(function(res){ var off = au.onAuthStateChanged(function(){ try { off(); } catch(_){} res(); }); setTimeout(res, 6000); }); au.signInAnonymously = function(){ return ready.then(function(){ if (au.currentUser) return { user: au.currentUser }; return orig(); }); }; au.__giaGuard = true; } catch(e){} };
+  /* espera o Firebase dizer quem está logado, sem prazo: com prazo, PC lento trocava a conta da pessoa por uma anônima */
+  var patchAuth = function(){ try { var au = firebase.auth(); if (au.__giaGuard) return; var orig = au.signInAnonymously.bind(au); var ready = new Promise(function(res){ var off = au.onAuthStateChanged(function(){ try { off(); } catch(_){} res(); }); }); au.signInAnonymously = function(){ return ready.then(function(){ if (au.currentUser) return { user: au.currentUser }; return orig(); }); }; au.__giaGuard = true; } catch(e){} };
   var hook = function(){ if (!window.firebase || firebase.__giaInit) return !!(window.firebase && firebase.__giaInit);
     firebase.__giaInit = true; var oi = firebase.initializeApp.bind(firebase);
     firebase.initializeApp = function(){ var a = oi.apply(firebase, arguments); patchAuth(); return a; };
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var ct=document.createElement('script'); ct.src='gia-fm-conta.js?v=2'; ct.async=false; ct.onerror=function(){}; document.head.appendChild(ct); var s=document.createElement('script'); s.src='gia-fm.js?v=47'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=11'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=5'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=4'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=7'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=5'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=4'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=9'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=48'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=4'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=4'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var ip=document.createElement('script'); ip.src='gia-inv-piso.js?v=5'; ip.async=false; ip.onerror=function(){}; document.head.appendChild(ip); var it=document.createElement('script'); it.src='gia-inv-turno.js?v=4'; it.async=false; it.onerror=function(){}; document.head.appendChild(it); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=14'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=2'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=9'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); var gm=document.createElement('script'); gm.src='gia-menu-modulo.js?v=1'; gm.async=false; gm.onerror=function(){}; document.head.appendChild(gm); } catch(e){} })();
+(function(){ try { var ct=document.createElement('script'); ct.src='gia-fm-conta.js?v=2'; ct.async=false; ct.onerror=function(){}; document.head.appendChild(ct); var s=document.createElement('script'); s.src='gia-fm.js?v=48'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=11'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=5'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=4'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=8'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=5'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=4'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=9'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=49'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=4'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=4'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var ip=document.createElement('script'); ip.src='gia-inv-piso.js?v=5'; ip.async=false; ip.onerror=function(){}; document.head.appendChild(ip); var it=document.createElement('script'); it.src='gia-inv-turno.js?v=4'; it.async=false; it.onerror=function(){}; document.head.appendChild(it); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=15'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=2'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=9'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); var gm=document.createElement('script'); gm.src='gia-menu-modulo.js?v=1'; gm.async=false; gm.onerror=function(){}; document.head.appendChild(gm); } catch(e){} })();
 (function(){ try { var s=document.createElement('script'); s.src='gia-conferencia.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
 (function(){ try { var s=document.createElement('script'); s.src='gia-prod-abas.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
 /* barra de dúvidas do SOP nos módulos e perguntas das mesas */

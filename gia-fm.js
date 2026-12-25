@@ -44,13 +44,25 @@
 
   /* ---------------- Firebase (mesmo projeto do G.ia; login anônimo) ---------------- */
   let fbReady = null;
+  /* a tela diz uma pessoa e o banco vê outra conta (ou nenhuma): volta ao login e explica, em vez de seguir sem permissão */
+  let vigiando = false;
+  function vigiaConta(au) {
+    if (vigiando || typeof au.onAuthStateChanged !== 'function') return; vigiando = true;
+    au.onAuthStateChanged((us) => {
+      const u = user(); if (!u || !u.cloud || (us && !us.isAnonymous)) return;
+      try { global.sair(); } catch (_) { return; }
+      const m = $('login-error'); if (m) { m.textContent = 'Seu login caiu neste navegador. Entre de novo.'; m.style.display = 'block'; }
+    });
+  }
   function fb() {
     if (fbReady) return fbReady;
     fbReady = (async () => {
       if (!global.firebase) throw new Error('Firebase indisponível');
       if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
-      /* espera o Firebase restaurar o login guardado antes de decidir entrar como anônimo */
-      const au0 = firebase.auth(); if (typeof au0.onAuthStateChanged === 'function') await new Promise((res) => { let done = false; const off = au0.onAuthStateChanged(() => { if (done) return; done = true; try { off(); } catch (_) {} res(); }); setTimeout(() => { if (!done) { done = true; res(); } }, 6000); });
+      /* espera o Firebase restaurar o login guardado, sem prazo, antes de decidir entrar como anônimo.
+       * Com prazo de 6 s, PC lento (medido: 20 s) trocava a conta da pessoa por uma anônima. */
+      const au0 = firebase.auth(); if (typeof au0.onAuthStateChanged === 'function') await new Promise((res) => { let off = null, foi = false; off = au0.onAuthStateChanged(() => { if (foi) return; foi = true; setTimeout(() => { try { off(); } catch (_) {} }, 0); res(); }); });
+      vigiaConta(au0);
       if (!firebase.auth().currentUser) await firebase.auth().signInAnonymously();
       return firebase.database();
     })().catch((e) => { fbReady = null; throw e; });
