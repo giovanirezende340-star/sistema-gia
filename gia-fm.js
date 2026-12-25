@@ -139,7 +139,7 @@
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return MOD.liberado(u) ? MOD.abre(u) : Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (alvo) => { const [v, aba] = String(alvo).split('/'); if (aba && !MOD.podeAba(v, aba)) return false; if (strictViews() || MOD.porModulo(user())) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
+  const viewAllowed = (alvo) => { const [v, aba] = String(alvo).split('/'); if (aba && !MOD.podeAba(v, aba)) return false; if (MOD.semFM(user()) && MOD.doModuloFM(v)) return false; if (strictViews() || MOD.porModulo(user())) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -494,7 +494,7 @@
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = strictViews() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos') ? '' : 'none');
+      b.style.display = strictViews() ? (v && allowedViews().includes(v) ? '' : 'none') : (!v || viewAllowed(v) ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -502,7 +502,7 @@
     });
     const usersBtn = $('menu-users-btn'); // controle de acessos só para ADMIN (regra existente do sistema)
     if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
-    MOD.esconder(a === 'ALL' ? 'ALL' : MOD.abre(user()));
+    MOD.esconder(a === 'ALL' && !MOD.semFM(user()) ? 'ALL' : MOD.abre(user()));
     if (isExterno()) doc.querySelectorAll('.sidebar button, .sidebar .nav-item').forEach((b) => { const t = b.getAttribute('onclick') || '', v = b.dataset.fmView || ((/openView\('([^']+)'/.exec(t) || [])[1]); if (v && !EXT_VIEWS.includes(v)) b.style.display = 'none'; });
     if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('button, .badge, .chip, span, div').forEach((e) => { if (e.children.length > 1) return; const t = (e.textContent || '').trim(); if (/^(Modo Operador|Sincronizar$|Raio:)/.test(t) || /^Unidade Ativa/i.test(t)) e.style.display = 'none'; });
     if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
@@ -547,7 +547,7 @@
         bindHubState();
         if (/[?&]curso=/.test(global.location.search) && !isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); if (global.GIA_KB && global.GIA_KB._S) global.GIA_KB._S.tab = 'quiz'; return r; }
         if (isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); return r; }
-        if (MOD.porModulo(user())) { MOD.abrirInicio(user()); return r; }
+        if (MOD.porModulo(user()) || MOD.semFM(user())) { MOD.abrirInicio(user()); return r; }
         const btn = doc.querySelector('[data-fm-view="view-fm"]');
         global.openView('view-fm', 'FM / First Mile', btn);
       } catch (e) { console.warn('[GIA-FM] iniciarApp', e); }
@@ -1963,7 +1963,7 @@
     injectCss(); addLoginLink(); brandLogin(); hookLogin(); hookOpenView(); hookIniciarApp(); restartAutoSync();
     if (st.timer) clearInterval(st.timer); st.timer = setInterval(tickTimers, 1000);
     // sessão já aberta (F5 com sessão salva): garante menu/escopo
-    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); if (MOD.porModulo(user()) && !strictViews()) { MOD.abrirInicio(user()); return; } try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
+    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); if ((MOD.porModulo(user()) || MOD.semFM(user())) && !strictViews()) { MOD.abrirInicio(user()); return; } try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
   }
   global.GIA_FM = { podeVer: viewAllowed, ehDono, fbGet, fbSet, fb, fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
   global.fmIngestLiveData = fmIngestLiveData; global.fmSyncApi = fmSyncApi;
