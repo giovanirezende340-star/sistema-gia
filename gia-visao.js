@@ -83,7 +83,7 @@
     });
     var tot = soma(l, function (x) { return x.r.p.length; }), prontas = l.filter(function (x) { return x.fim; }), tm = l.filter(function (x) { return x.i && x.f > x.i; }), ini = l.reduce(function (t, x) { return x.i && (!t || x.i < t) ? x.i : t; }, 0), acabou = l.length && prontas.length === l.length, fim = acabou ? l.reduce(function (t, x) { return Math.max(t, x.f); }, 0) : 0;
     var and = l.filter(function (x) { return x.and; }), med = tm.length ? soma(tm, function (x) { return x.f - x.i; }) / tm.length / 1000 : 0, sem = l.filter(function (x) { return x.n == null; }).length, temLeitura = sem < l.length, semTudo = l.length && !l.some(function (x) { return x.a; }), loc = function (t) { return t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; };
-    return { id: 'mob', t: 'Mobile Hub', un: 'pacotes conferidos', feito: temLeitura ? soma(l, function (x) { return x.n; }) : null, meta: tot || null, at: !semTudo && live ? Date.parse(live.lastSeenAt || 0) || 0 : 0, lim: 10, view: 'view-rotas',
+    return { id: 'mob', t: 'Mobile Hub', un: 'pacotes conferidos', feito: temLeitura ? soma(l, function (x) { return x.n; }) : null, meta: tot || null, at: !semTudo && live ? Date.parse(live.lastSeenAt || 0) || 0 : 0, lim: 10, view: global.GIA_AUD && global.GIA_FM && global.GIA_FM.podeVer('view-auditoria/mobile') ? 'view-auditoria' : 'view-rotas', aud: 'mobile',
       quem: and.length ? 'Conferindo: ' + esc(and.map(function (x) { return x.r.cage + ' ' + (x.a.auditOperator || 'sem OPS'); }).slice(0, 2).join(' · ')) : semTudo ? l.length + ' rotas no romaneio' : l.length ? prontas.length + ' de ' + l.length + ' rotas prontas' : 'nenhuma rota do Mobile Hub no romaneio de hoje', nota: semTudo ? 'a leitura do SPX não trouxe estas rotas; não quer dizer que não foram conferidas' : sem ? sem + ' rota(s) sem leitura da quantidade conferida' : '',
       extra: [['Recebido', '—'], ['Rotas', (semTudo ? '—' : prontas.length) + '/' + l.length], ['Começo', loc(ini)], ['Fim', fim ? loc(fim) : ini ? 'em andamento' : '—'], ['Média por rota', dur(med)], ['Tempo total', ini ? dur(((fim || agora) - ini) / 1000) : '—']],
       det: function () { return nums([['Pacotes do Mobile Hub', nf(tot)], ['Recebidos', '—'], ['Conferidos', temLeitura ? nf(soma(l, function (x) { return x.n; })) : '—'], ['Rotas prontas', (semTudo ? '—' : prontas.length) + ' de ' + l.length], ['Rotas sem leitura', l.filter(function (x) { return !x.a; }).length], ['Tempo médio por rota', dur(med)]]) + '<p class="gv-v">Recebidos fica "—" porque o SPX manda o total bipado sem o destino de cada pacote. Depende da extensão.</p>' +
@@ -96,7 +96,9 @@
     return Object.keys(T).map(function (k) { try { return T[k][1](); } catch (e) { console.warn('[GIA-VISAO] ' + k, e); return { id: k, t: T[k][0], un: '', feito: null, meta: null, quem: '', nota: 'erro ao ler: ' + (e && e.message || e), det: function () { return '<p class="gv-v">Erro ao ler este card.</p>'; } }; } });
   }
   /* o Mobile Hub mora na Gestão de Auditoria (decisão do Giovani, 25/12/2026). O cartão só fica para quem não abre aquele módulo, senão a pessoa perderia o dado. */
-  function mostra(c) { return c.id !== 'mob' || !(global.GIA_AUD && global.GIA_FM && global.GIA_FM.podeVer && global.GIA_FM.podeVer('view-auditoria')); }
+  function mostra(c) { return c.id !== 'mob' || !(global.GIA_AUD && global.GIA_FM && global.GIA_FM.podeVer && global.GIA_FM.podeVer('view-auditoria/mobile')); }
+  /* o botão "Ver tudo na aba" só aparece para quem abre a aba de destino */
+  function alcanca(c) { var F = global.GIA_FM, s = c.view === 'view-auditoria' ? c.aud : c.view === 'view-inventario' ? c.sub : ''; return !!c.view && !(F && F.podeVer && !F.podeVer(c.view + (s ? '/' + s : ''))); }
   function conta(c) { var p = c.feito != null && c.meta ? c.feito / c.meta * 100 : null; return { p: p, falta: p == null ? null : Math.max(0, c.meta - c.feito), mais: p != null && c.feito > c.meta ? c.feito - c.meta : 0 }; }
   function idade(c) { if (!c.at) return '<span class="gv-i velho">sem leitura</span>'; var m = Math.max(0, Math.round((Date.now() - c.at) / 60000)); return '<span class="gv-i' + (m > c.lim ? ' velho' : '') + '">' + (m < 1 ? 'agora' : m < 60 ? 'há ' + m + ' min' : 'há ' + dur(m * 60)) + '</span>'; }
   function numeros(c) { var k = conta(c), ap = c.ap ? '≈ ' : '';
@@ -112,11 +114,11 @@
   function tela(c) {
     var o = $('gv-tela'); if (!o || !c) return; o.querySelector('.gv-h b').textContent = c.t; o.querySelector('.gv-h span').innerHTML = idade(c);
     var b = o.querySelector('.gv-corpo'), h = '<div class="gv-r">' + numeros(c) + '</div>' + c.det(); if (b.__h !== h) { var y = b.scrollTop; b.innerHTML = b.__h = h; b.scrollTop = y; }
-    S.ir = c;
+    S.ir = c; o.querySelector('.gv-h button').style.display = alcanca(c) ? '' : 'none';
   }
   function fechar() { S.ab = ''; var o = $('gv-tela'); if (o) o.remove(); doc.body.style.overflow = ''; }
   function abrir(id) { fechar(); S.ab = id; doc.body.insertAdjacentHTML('beforeend', '<div id="gv-tela" role="dialog" aria-modal="true" data-gia-no-translate><div class="gv-h"><b></b><span></span><button type="button" class="btn btn-secondary btn-sm" onclick="GIA_VISAO.tudo()">Ver tudo na aba</button><button type="button" class="btn btn-primary btn-sm" onclick="GIA_VISAO.fechar()">Fechar</button></div><div class="gv-corpo"></div></div>'); doc.body.style.overflow = 'hidden'; render(); }
-  function tudo() { var c = S.ir; fechar(); if (!c || !c.view) return; if (c.sub && global.GIA_INV) global.GIA_INV.sub(c.sub); var n = doc.querySelector('.nav-item[onclick*="' + c.view + '"]') || (c.view === 'view-inventario' && doc.querySelector('[data-inv-nav]')); if (n) n.click(); else openView(c.view, c.t, null); }
+  function tudo() { var c = S.ir; fechar(); if (!c || !c.view) return; if (c.sub && global.GIA_INV) global.GIA_INV.sub(c.sub); if (c.aud && c.view === 'view-auditoria') return global.GIA_AUD.sub(c.aud); var n = doc.querySelector('.nav-item[onclick*="' + c.view + '"]') || (c.view === 'view-inventario' && doc.querySelector('[data-inv-nav]')); if (n) n.click(); else openView(c.view, c.t, null); }
   doc.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.ab) fechar(); });
 
   /* cada coisa na sua categoria: o que era da Visão Geral muda de lugar, não é apagado */

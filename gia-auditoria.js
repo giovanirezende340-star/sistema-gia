@@ -227,7 +227,9 @@
   function mobile(M) {
     var l = M.l.filter(function (r) { return r.mob; }).sort(function (a, b) { return (a.t0 || 9e9) - (b.t0 || 9e9); }), f = l.filter(function (r) { return r.s === 4; }), sai = l.filter(function (r) { return r.a >= 3 && r.sai; }), ini = l.reduce(function (t, r) { return r.t0 && (!t || r.t0 < t) ? r.t0 : t; }, 0), falta = l.filter(function (r) { return !r.vf; }), pronto = falta.length && sai.length === falta.length, fim = sai.reduce(function (t, r) { return Math.max(t, r.sai); }, 0), t = l.map(function (r) { return r.dt; }).filter(function (x) { return x != null; });
     if (!l.length) return caixa('Mobile Hub', '<div class="aud-nota">' + (M.tem ? 'Nenhuma rota de Miranda, Aquidauana, Bodoquena ou Anastácio apareceu na conferência' + (M.novo ? '' : ', ou o romaneio de hoje ainda não foi carregado') + '.' : 'Sem leitura da conferência neste dia.') + '</div>');
-    return '<div class="fm-kpis">' + kpi('Rotas prontas', f.length + ' de ' + falta.length, l.length > falta.length ? (l.length - falta.length) + ' sem conferir' : 'conferidas', f.length === falta.length ? 'ok' : 'warn') + kpi('Já saíram', M.novo ? sai.length + ' de ' + falta.length : '—', M.novo ? (fim ? 'última às ' + hm(fim) : 'nenhuma ainda') : 'depende da extensão 1.9.58') + kpi('Tempo de expedição', !ini ? '—' : pronto ? dur(fim - ini) : M.vivo ? dur(agora() - ini) : '—', ini ? (pronto ? hm(ini) + ' a ' + hm(fim) : 'começou às ' + hm(ini) + (M.vivo ? ', em andamento' : ' · ' + ultima(M.at))) : 'ainda não começou') + kpi('Tempo médio por rota', dur(media(t)), 'da conferência') + kpi('Faltantes', nf(soma(f, function (r) { return r.m; })), 'nas rotas do Mobile', 'warn') + '</div>' + caixa('Rotas do Mobile Hub', tabRotas(M, l, 200), 'Tempo de expedição: do começo da primeira conferência até a última rota sair.');
+    /* bipado ÷ previsto; rota que já começou e veio sem a quantidade fica de fora e é avisada */
+    var semQtd = falta.filter(function (r) { return r.b == null && r.s !== 1; }).length, prev = soma(falta, function (r) { return r.i; }), bip = falta.length && semQtd === falta.length ? null : soma(falta, function (r) { return Math.min(Number(r.b) || 0, Number(r.i) || 0); });
+    return '<div class="fm-kpis">' + kpi('Pacotes conferidos', nf(bip) + ' de ' + (prev ? nf(prev) : '—'), semQtd ? semQtd + ' rota(s) sem a quantidade bipada' : prev && bip != null ? Math.floor(bip / prev * 100) + '% do Mobile' : 'do Mobile') + kpi('Rotas prontas', f.length + ' de ' + falta.length, l.length > falta.length ? (l.length - falta.length) + ' sem conferir' : 'conferidas', f.length === falta.length ? 'ok' : 'warn') + kpi('Já saíram', M.novo ? sai.length + ' de ' + falta.length : '—', M.novo ? (fim ? 'última às ' + hm(fim) : 'nenhuma ainda') : 'depende da extensão 1.9.58') + kpi('Tempo de expedição', !ini ? '—' : pronto ? dur(fim - ini) : M.vivo ? dur(agora() - ini) : '—', ini ? (pronto ? hm(ini) + ' a ' + hm(fim) : 'começou às ' + hm(ini) + (M.vivo ? ', em andamento' : ' · ' + ultima(M.at))) : 'ainda não começou') + kpi('Tempo médio por rota', dur(media(t)), 'da conferência') + kpi('Faltantes', nf(soma(f, function (r) { return r.m; })), 'nas rotas do Mobile', 'warn') + '</div>' + caixa('Rotas do Mobile Hub', tabRotas(M, l, 200), 'Tempo de expedição: do começo da primeira conferência até a última rota sair.');
   }
   function xpt(M) {
     if (!M.hoje) return caixa('XPT', '<div class="aud-nota">O XPT aqui é só o de hoje. Os outros dias ficam na aba XPT expedido.</div>');
@@ -243,8 +245,12 @@
 
   /* ---------- encaixe das telas de antes ---------- */
   function encaixe(id) { return ENCAIXES.filter(function (e) { return e[0] === id || e[2] === id && id !== CASA; })[0]; }
-  function disponivel(e) { return !!(e[2] === CASA ? $('aud-antigo') : $(e[2])) && libera(e[2]); }
-  function grupos() { var o = GRUPOS.map(function (g) { return [g[0], g[1].slice()]; }); ENCAIXES.filter(disponivel).forEach(function (e) { var g = o.filter(function (x) { return x[0] === e[3]; })[0]; if (!g) o.push(g = [e[3], []]); g[1].push([e[0], e[1]]); }); return o; }
+  function disponivel(e) { return e[2] === CASA ? !!$('aud-antigo') && pode(e[0]) : !!$(e[2]) && libera(e[2]); }
+  /* só a sub-aba liberada em Permissões (gia-modulos.js). As telas encaixadas de outro arquivo têm a liberação própria delas (libera) */
+  function pode(id) { return libera(CASA + '/' + id); }
+  function padrao() { var g = grupos()[0]; return g ? g[1][0][0] : ''; }
+  if (global.GIA_MODULOS && GIA_MODULOS.abas) GIA_MODULOS.abas(CASA, [].concat.apply([], GRUPOS.map(function (g) { return g[1]; })).concat(ENCAIXES.filter(function (e) { return e[2] === CASA; }).map(function (e) { return [e[0], e[1]]; })));
+  function grupos() { var o = GRUPOS.map(function (g) { return [g[0], g[1].filter(function (x) { return pode(x[0]); })]; }).filter(function (g) { return g[1].length; }); ENCAIXES.filter(disponivel).forEach(function (e) { var g = o.filter(function (x) { return x[0] === e[3]; })[0]; if (!g) o.push(g = [e[3], []]); g[1].push([e[0], e[1]]); }); return o; }
   function devolve() { var h = doc.querySelector('.content-scroll'); ENCAIXES.forEach(function (e) { var v = e[2] === CASA ? null : $(e[2]); if (h && v && v.closest('#aud-root')) { v.classList.remove('active'); h.appendChild(v); } }); }
   function passa(view) { S.passa = true; try { global.openView(view); } finally { S.passa = false; } }                     // passa pelo openView para a tela ligar as leituras dela
   function monta(e) {
@@ -266,18 +272,19 @@
   }
   function render() {
     var root = $('aud-root'); if (!root || !aberta() || !canSee() || !global.GIA_VIZ) return;
-    var e = encaixe(S.sub); if (e && !disponivel(e)) { S.sub = 'vivo'; e = null; }
+    var e = encaixe(S.sub); if (e ? !disponivel(e) : !pode(S.sub)) { S.sub = padrao(); e = encaixe(S.sub); } if (!S.sub) return;
     var ant = $('aud-antigo'); if (ant) ant.style.display = e && e[2] === CASA ? '' : 'none';
     if (e && S.html === e[0] && $('aud-encaixe')) return;                                                      // a tela encaixada se redesenha sozinha
     var M = e ? null : modelo(), tabs = []; grupos().forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], x[0] === 'vivo' && M ? avisos(M).length || '' : '']); }); });
     var nome = ''; grupos().forEach(function (g) { g[1].forEach(function (x) { if (x[0] === S.sub) nome = x[1]; }); });
     var corpo = e ? '<div id="aud-encaixe"></div>' : (M.tem || S.sub === 'xpt' ? '' : '<div class="fm-glass" style="margin-top:12px">' + (S.negado ? 'O banco não liberou esta leitura para o seu acesso.' : 'Ainda não há leitura da conferência ' + (M.hoje ? 'de hoje. Ela aparece aqui quando o PC do LM enviar.' : 'neste dia.')) + '</div>') + (M.tem || S.sub === 'xpt' ? TELA[S.sub](M) : '');
-    var h = '<div class="fm-main"><div class="fm-glass aud-topo"><div><div style="font-size:20px;font-weight:800">Gestão de Auditoria</div><div class="aud-nota" style="margin:0"><b>' + esc(nome) + '</b>' + (EXPLICA[S.sub] ? ' · ' + esc(EXPLICA[S.sub]) : '') + '</div></div>' + (e ? '' : '<div class="aud-hora"><span>' + cabeca(M) + '</span><input type="date" class="form-control" aria-label="Dia" max="' + hoje() + '" value="' + M.dia + '" onchange="GIA_AUD.dia(this.value)"></div>') + '</div>' + (e ? '' : faixa(M)) + '<div class="fm-layout" style="margin-top:12px">' + GIA_VIZ.side(tabs, S.sub, 'GIA_AUD.sub') + '<div style="min-width:0">' + corpo + '</div></div></div>';
+    var h = '<div class="fm-main"><div class="fm-glass aud-topo"><div><div style="font-size:20px;font-weight:800">Gestão de Auditoria</div><div class="aud-nota" style="margin:0"><b>' + esc(nome) + '</b>' + (EXPLICA[S.sub] ? ' · ' + esc(EXPLICA[S.sub]) : '') + '</div></div>' + (e ? '' : '<div class="aud-hora"><span>' + cabeca(M) + '</span><input type="date" class="form-control" aria-label="Dia" max="' + hoje() + '" value="' + M.dia + '" onchange="GIA_AUD.dia(this.value)"></div>') + '</div>' + (e ? '' : faixa(M)) + (tabs.length > 2 ? '<div class="fm-layout" style="margin-top:12px">' + GIA_VIZ.side(tabs, S.sub, 'GIA_AUD.sub') : '<div style="margin-top:12px">') + '<div style="min-width:0">' + corpo + '</div></div></div>';
     if (h === S.html) return;
     var foco = doc.activeElement && doc.activeElement.id === 'aud-q' ? doc.activeElement.selectionStart : -1, rol = (root.querySelector('.fm-side') || {}).scrollLeft || 0, tabx = [].map.call(root.querySelectorAll('.aud-tab'), function (t) { return t.scrollLeft; }), mesma = S.subDes === S.sub;
     devolve(); if (ant && ant.closest('#aud-encaixe')) $(CASA).appendChild(ant);                                   // as telas de antes saem antes de redesenhar, senão seriam apagadas
     root.innerHTML = h; S.html = e ? e[0] : h; S.subDes = S.sub;
     if (e) { if (e[2] === CASA) $('aud-encaixe').appendChild(ant); setTimeout(function () { try { if (S.sub === e[0] && aberta()) monta(e); } catch (er) { console.warn('[GIA-AUD]', er); } }, 0); }
+    if (!e && global.GIA_MODULOS && GIA_MODULOS.semAtalho) GIA_MODULOS.semAtalho(root, CASA, function (f) { return /GIA_AUD\.(rota|veic|verPoucos)\(/.test(f) ? 'rotas' : (/GIA_AUD\.sub\('([^']+)'/.exec(f) || [])[1] || ''; });
     if (foco >= 0 && $('aud-q')) { $('aud-q').focus(); $('aud-q').setSelectionRange(foco, foco); }
     if (mesma) [].forEach.call(root.querySelectorAll('.aud-tab'), function (t, i) { if (tabx[i]) t.scrollLeft = tabx[i]; });
     var fx = root.querySelector('.fm-side'), on = fx && fx.querySelector('.fm-tabbtn.on'); if (fx) { fx.scrollLeft = rol; if (on) { var a = on.getBoundingClientRect(), b = fx.getBoundingClientRect(); if (a.left < b.left || a.right > b.right) fx.scrollLeft += a.left - b.left - 12; } }
@@ -287,12 +294,12 @@
   /* ---------- aviso na tela: AT com 39 pacotes ou menos. Um cartão só, em qualquer aba do G.ia, uma vez por rota neste aparelho ---------- */
   function vistos() { try { var v = JSON.parse(localStorage.getItem('giaAudPoucos') || '{}'); return v.d === hoje() && v.k ? v : { d: hoje(), k: {} }; } catch (_) { return { d: hoje(), k: {} }; } }
   function toque() {
-    var box = $('aud-aviso'); if (!canSee() || (S.dia && S.dia !== hoje())) { if (box) box.remove(); return; }
+    var box = $('aud-aviso'); if (!canSee() || !(pode('vivo') || pode('rotas')) || (S.dia && S.dia !== hoje())) { if (box) box.remove(); return; }
     var M = modelo(); if (!M.vivo) return; var v = vistos(), ag = agora();
     var l = poucas(M).filter(function (r) { return !v.k[r.at] && !(r.a >= 3) && !(r.s === 4 && ag - (r.t1 || 0) > 3 * 3600); });
     if (!l.length) { if (box) box.remove(); return; }
     if (!box) { box = doc.createElement('div'); box.id = 'aud-aviso'; box.setAttribute('role', 'status'); box.setAttribute('data-gia-no-translate', ''); doc.body.appendChild(box); }
-    var h = '<b>' + (l.length === 1 ? 'Rota com poucos pacotes' : l.length + ' rotas com poucos pacotes') + '</b>' + l.sort(function (a, b) { return a.tot - b.tot; }).slice(0, 4).map(function (r) { return '<div><strong>' + esc(r.g) + '</strong> · ' + nf(r.tot) + (r.tot === 1 ? ' pacote' : ' pacotes') + (r.onda ? ' · ' + r.onda : '') + (r.v ? ' · ' + esc(veic(r)) : '') + '</div>'; }).join('') + (l.length > 4 ? '<div>e mais ' + (l.length - 4) + '</div>' : '') + '<p><button type="button" class="btn btn-primary btn-sm" onclick="GIA_AUD.verPoucos()">Ver rotas</button><button type="button" class="btn btn-secondary btn-sm" onclick="GIA_AUD.okPoucos()">Entendi</button></p>';
+    var h = '<b>' + (l.length === 1 ? 'Rota com poucos pacotes' : l.length + ' rotas com poucos pacotes') + '</b>' + l.sort(function (a, b) { return a.tot - b.tot; }).slice(0, 4).map(function (r) { return '<div><strong>' + esc(r.g) + '</strong> · ' + nf(r.tot) + (r.tot === 1 ? ' pacote' : ' pacotes') + (r.onda ? ' · ' + r.onda : '') + (r.v ? ' · ' + esc(veic(r)) : '') + '</div>'; }).join('') + (l.length > 4 ? '<div>e mais ' + (l.length - 4) + '</div>' : '') + '<p>' + (pode('rotas') ? '<button type="button" class="btn btn-primary btn-sm" onclick="GIA_AUD.verPoucos()">Ver rotas</button>' : '') + '<button type="button" class="btn btn-secondary btn-sm" onclick="GIA_AUD.okPoucos()">Entendi</button></p>';
     if (box.__h !== h) box.innerHTML = box.__h = h; S.poucos = l.map(function (r) { return r.at; });
   }
   function okPoucos() { var v = vistos(); (S.poucos || []).forEach(function (a) { v.k[a] = 1; }); try { localStorage.setItem('giaAudPoucos', JSON.stringify(v)); } catch (_) {} var b = $('aud-aviso'); if (b) b.remove(); }
@@ -306,7 +313,7 @@
   function inject() {
     var v = $(CASA); if (!v) return;
     if (!$('aud-root')) { var a = doc.createElement('div'); a.id = 'aud-antigo'; while (v.firstChild) a.appendChild(v.firstChild); v.appendChild(a); v.insertAdjacentHTML('afterbegin', '<div id="aud-root" data-gia-no-translate></div>'); a.style.display = canSee() ? 'none' : ''; }
-    if (!$('aud-css')) { var s = doc.createElement('style'); s.id = 'aud-css'; s.textContent = CSS + ENCAIXES.filter(function (e) { return e[2] !== CASA; }).map(function (e) { return 'body.gia-aud-modulo .nav-item[onclick*="\'' + e[2] + '\'"]'; }).join(',') + '{display:none!important}'; doc.head.appendChild(s); }
+    if (!$('aud-css')) { var s = doc.createElement('style'); s.id = 'aud-css'; s.textContent = CSS + ENCAIXES.filter(function (e) { return e[2] !== CASA; }).map(function (e) { return 'body.gia-aud-modulo .nav-item[onclick*="\'' + e[2] + '\'"]'; }).join(',') + '{display:none!important}.aud-lig.gia-sem-atalho{color:inherit}.aud-av .aud-lig.gia-sem-atalho{display:none}'; doc.head.appendChild(s); }
     doc.body.classList.toggle('gia-aud-modulo', canSee());
     if (typeof global.openView === 'function' && !global.openView.__aud) {
       var p0 = global.openView, w = function (view) {
@@ -317,7 +324,7 @@
       w.__aud = true; Object.keys(p0).forEach(function (k) { try { w[k] = p0[k]; } catch (_) {} }); global.openView = w;
     }
   }
-  function vai(sub) { var era = encaixe(S.sub); S.sub = sub; if (!aberta()) return global.openView(CASA, 'Gestão de Auditoria', doc.querySelector('.nav-item[onclick*="\'' + CASA + '\'"]')); if (era) { devolve(); passa(CASA); } S.html = ''; render(); }
+  function vai(sub) { var alvo = encaixe(sub); if (alvo ? !disponivel(alvo) : !pode(sub)) return; var era = encaixe(S.sub); S.sub = sub; if (!aberta()) return global.openView(CASA, 'Gestão de Auditoria', doc.querySelector('.nav-item[onclick*="\'' + CASA + '\'"]')); if (era) { devolve(); passa(CASA); } S.html = ''; render(); }
   /* linha de uma rota no formato que as outras telas já usam (gia-rotas.js, card do Mobile): assim as duas mostram o mesmo número */
   function conf(at) {
     var r = S.bound === hoje() && S.est && (S.r || {})[norm(at)]; if (!r) return null; var iso = function (s) { return s ? new Date(s * 1000).toISOString() : ''; };
