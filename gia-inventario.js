@@ -25,7 +25,7 @@
   /* ---------- sub-abas ---------- */
   /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
   var GRUPOS = [
-    ['Analista', [['resumo', 'O dia em ordem'], ['fila', 'Fila do backlog'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
+    ['Analista', [['resumo', 'O dia em ordem'], ['pendentes', 'Pendentes no piso'], ['fila', 'Fila do backlog'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
     ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
     ['Falta captar', [['semfonte', 'Ainda sem leitura']]] /* não vai para o menu enquanto não houver leitura (ver visivel) */
@@ -64,8 +64,9 @@
     fila: 'Atrasados na ordem de chegada: quem está sem rota, quem já tem e quem não saiu no dia.',
     parados: 'Quem está no hub há mais de um dia e qual é a próxima ação.',
     tratativas: 'Avaria, entregue mas no piso, perdido achado e pacote no lugar errado.',
-    voltas: 'Insucesso de hoje e o motivo de cada volta.',
-    removidos: 'O que saiu das rotas de ontem e por quê.',
+    pendentes: 'Tudo o que ficou no hub e desde que dia. Só sai daqui quando sai do hub ou é resolvido.',
+    voltas: 'Quem voltou da rota, hoje e nos outros dias, e o motivo de cada volta.',
+    removidos: 'O que foi tirado das rotas e ainda está no hub, e por quê.',
     contagens: 'Quanto do piso foi bipado em cada contagem e quem bipou.',
     reversa: 'O que volta para o SoC, para o vendedor ou vai para liquidação, e os confiscados pela Receita Federal.',
     emrota: 'O que saiu hoje, o que foi entregue e o que voltou.',
@@ -143,7 +144,7 @@
       gra + '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Backlog por AT</div><input class="form-control" id="inv-bt-q" placeholder="Procurar BR, AT, gaiola ou rota" value="' + esc(S.brq || '') + '" oninput="GIA_INV.brq(this.value)" style="max-width:300px;margin:6px 0"><div style="overflow:auto;max-height:560px"><table class="data-table"><thead><tr><th>Gaiola</th><th>Onda</th><th>Rota</th><th>AT</th><th>Backlog</th><th>Pacotes</th><th>%</th></tr></thead><tbody>' + (linhas || '<tr><td colspan="7">Nada encontrado.</td></tr>') + '</tbody></table></div><div style="font-size:12px;color:var(--text-muted);margin-top:6px">Clique na linha para ver os BRs. Vem do romaneio carregado: diz em qual AT o backlog está, não se ele já foi bipado hoje.</div></div>';
   }
   function poolSub(id) {
-    var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : (ym === nowYm() ? hoje : ym + '-01');
+    var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), comLeitura = dias.filter(function (d) { return d <= hoje && S.pool[d]; }).pop(), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : comLeitura || (ym === nowYm() ? hoje : ym + '-01');      /* sem leitura hoje: fica a última, com o dia dela */
     var temAlgum = Object.keys(S.pool).some(function (k) { return S.pool[k]; }), p = S.pool[dia];
     if (!S.poolAt) return '<div style="padding:12px;color:var(--text-muted)">Carregando a pool do SPX…</div>';
     if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Sem leitura da lista de roteirizar do SPX neste mês.</div>' + poolDiag() + '</div></div>';
@@ -158,7 +159,7 @@
     else if (id === 'backlog' || id === 'atrasados') det = tabela('Por idade da coleta', p && p.idade) + tabela('Por status', p && p.status);
     var porLH = p && p.lh ? Object.keys(p.lh).map(function (k) { return [k, p.lh[k]]; }).sort(function (a, b) { return (b[1].t || 0) - (a[1].t || 0); }).slice(0, 20) : [];
     var tLH = porLH.length && (id === 'off' || id === 'outrohub' || id === 'backlog') ? '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Pacotes de hoje na pool por carreta (LH)</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>LH</th><th>Na pool</th><th>Recebidos</th><th>Office (OFF)</th><th>Outra estação</th></tr></thead><tbody>' + porLH.map(function (x) { var o = x[1]; return '<tr><td><b>' + esc(x[0]) + '</b></td><td>' + nf(o.t) + '</td><td>' + nf(o.rec) + '</td><td>' + nf(o.off) + '</td><td>' + nf(o.outra) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '';
-    return '<div style="margin-bottom:8px;font-size:12px">Dia: <input type="date" value="' + esc(dia) + '" class="form-control" style="width:auto;display:inline-block" onchange="GIA_INV.dia(this.value)"> ' + (p ? '<span style="color:var(--text-muted)">· leitura da pool às ' + hm(Date.parse(p.at)) + '</span>' : '<span style="color:#fcd34d">· sem leitura neste dia</span>') + '</div>' +
+    return '<div style="margin-bottom:8px;font-size:12px">Dia: <input type="date" value="' + esc(dia) + '" class="form-control" style="width:auto;display:inline-block" onchange="GIA_INV.dia(this.value)"> ' + (p ? '<span style="color:var(--text-muted)">· leitura da pool às ' + hm(Date.parse(p.at)) + (dia < hoje && dia === comLeitura && ym === nowYm() ? ', a última que chegou' : '') + '</span>' : '<span style="color:#fcd34d">· sem leitura neste dia</span>') + '</div>' +
       (p && p.falta && p.falta.length ? '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:rgba(245,158,11,.12);color:#fcd34d;font-size:12px">Filtros que a extensão ainda não aprendeu: <b>' + esc(p.falta.join(', ')) + '</b>. No SPX do PC do LM, abra a pool, escolha um valor desse filtro e clique Pesquisar uma vez.</div>' : '') +
       '<div class="ip-g">' + kpi(c.t, v == null ? '—' : nf(v), p ? 'pedidos na pool agora · ' + (tot ? (v / tot * 100).toFixed(1).replace('.', ',') + '% da pool' : '') : 'sem dados neste dia', COR.atraso, c.br && v ? "GIA_INV_PISO.abrePool('" + dia + "','" + c.br + "','" + c.t.replace(/'/g, '') + "')" : '') + kpi('Pool total', tot == null ? '—' : nf(tot), 'esperando roteirização (todos os dias)', '#64748b') + (p && p.recHoje != null ? kpi('Recebidos hoje na pool', nf(p.recHoje), 'LMHub_Received com chegada hoje', COR.bipe) : '') + '</div>' +
       '<div class="fm-gridc2">' + V().chart(c.t + ' por dia (última leitura do dia)', vals.some(function (x) { return x != null; }) ? barsDia(dias, vals, COR.atraso, 'pedidos') : '<p style="color:var(--text-muted);font-size:12px">Sem dados no mês.</p>') + det + '</div>' + tLH +
