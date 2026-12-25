@@ -11,12 +11,12 @@
   function fmBars(items, color, unit) {
     if (!items || !items.length) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
     const id = 'fb' + (++fmUid), col = color && color[0] === '#' ? color : '#38bdf8';
-    const n = items.length, bw = 38, gap = 16, W = Math.max(340, n * (bw + gap) + 50), H = 230, T = 22, B = 34, L = 34;
+    const n = items.length, bw = 38, gap = 16, W = Math.max(340, n * (bw + gap) + 50), H = 230, T = 22, B = 34, L = 34, meio = (W - L - 6 - n * (bw + gap) + gap) / 2;
     const mx = Math.max(1, ...items.map((i) => Number(i.v) || 0)), nice = Math.pow(10, Math.floor(Math.log10(mx))), top = Math.ceil(mx / nice) * nice;
     const Y = (v) => T + (H - T - B) * (1 - v / top);
     let s = `<svg viewBox="0 0 ${W} ${H}" class="fm-svg" role="img"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${fmShade(col, 1.25)}"/><stop offset="1" stop-color="${col}"/></linearGradient></defs>`;
     for (let k = 0; k <= 4; k++) { const v = top * k / 4, y = Y(v); s += `<line x1="${L}" x2="${W - 6}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.1)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end" fill="#9fb3d1" font-size="10">${num(Math.round(v))}</text>`; }
-    items.forEach((it, i) => { const v = Number(it.v) || 0, x = L + 10 + i * (bw + gap), y = Y(v), h = Math.max(2, H - B - y); const lab = String(it.l || '').slice(0, 11);
+    items.forEach((it, i) => { const v = Number(it.v) || 0, x = L + meio + i * (bw + gap), y = Y(v), h = Math.max(2, H - B - y); const lab = String(it.l || '').slice(0, 11);
       s += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="8" fill="${it.c || `url(#${id})`}"><title>${esc(it.l)}: ${num(v)}${unit ? ' ' + unit : ''}</title></rect><text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${num(v)}</text><text x="${x + bw / 2}" y="${H - 14}" text-anchor="middle" fill="#9fb3d1" font-size="10">${esc(lab)}</text>`; });
     return s + '</svg>';
   }
@@ -42,11 +42,11 @@
   function fmDonut(parts, centerLabel) {
     const tot = parts.reduce((s, p) => s + (Number(p.v) || 0), 0);
     if (!tot) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
-    const cx = 150, cy = 118, r = 82, w = 28; let a = -Math.PI / 2, s = `<svg viewBox="0 0 300 ${Math.max(250, 215 + parts.length * 22)}" class="fm-svg" role="img"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${w}"/>`;
-    parts.filter((p) => p.v > 0).forEach((p) => { const sweep = p.v / tot * 2 * Math.PI, gap = parts.filter((x) => x.v > 0).length > 1 ? 0.07 : 0, a2 = a + sweep - gap, x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a), x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
+    const cx = 150, cy = 118, r = 82, w = 28; let a = -Math.PI / 2, s = `<svg viewBox="0 0 300 ${Math.max(250, 230 + parts.length * 22)}" class="fm-svg" role="img"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${w}"/>`;
+    parts.filter((p) => p.v > 0).forEach((p) => { const sweep = p.v / tot * 2 * Math.PI, gap = Math.min(sweep / 2, parts.filter((x) => x.v > 0).length > 1 ? 0.07 : 0.001), a2 = a + sweep - gap, x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a), x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
       s += `<path d="M${x1},${y1} A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${x2},${y2}" fill="none" stroke="${p.c}" stroke-width="${w}" stroke-linecap="round"><title>${esc(p.l)}: ${num(p.v)}</title></path>`; a += sweep; });
     s += `<text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#fff" font-size="34" font-weight="800">${num(tot)}</text><text x="${cx}" y="${cy + 26}" text-anchor="middle" fill="#9fb3d1" font-size="11">${esc(centerLabel || '')}</text>`;
-    parts.forEach((p, i) => { const y = 222 + i * 22; s += `<rect x="60" y="${y - 10}" width="12" height="12" rx="3" fill="${p.c}"/><text x="80" y="${y}" fill="#dbeafe" font-size="12">${esc(p.l)} · ${num(p.v)}</text>`; });
+    parts.forEach((p, i) => { const y = 240 + i * 22; s += `<rect x="60" y="${y - 10}" width="12" height="12" rx="3" fill="${p.c}"/><text x="80" y="${y}" fill="#dbeafe" font-size="12">${esc(p.l)} · ${num(p.v)}</text>`; });
     return s + '</svg>';
   }
   function fmGauges(list) {
@@ -85,6 +85,49 @@
     const close = () => { v.remove(); doc.removeEventListener('keydown', onKey); }; const onKey = (e) => { if (e.key === 'Escape') close(); };
     doc.addEventListener('keydown', onKey); v.addEventListener('click', (e) => { if (e.target === v || e.target.closest('[data-close]')) close(); });
   }
+
+  /* ---------- peça comum dos módulos: cartão que abre o detalhe ao toque (igual ao da Visão Geral) e gráficos sem número inventado ----------
+   * Uso, em qualquer módulo:
+   *   GIA_VIZ.registra('inv', function (id) { return { t: 'Parados', hora: 'última leitura 08:40', v: '12', sub: 'pacotes', corpo: html, ir: function () { GIA_INV.sub('parados'); } }; });
+   *   GIA_VIZ.cartao('inv:parados', 'Parados', '12', 'pacotes', 'warn')   -> cartão do FM; o toque abre a tela com o que a função acima devolver
+   *   GIA_VIZ.atualiza('inv')                                             -> chamar no fim do render do módulo: o detalhe aberto acompanha a leitura
+   *   GIA_VIZ.graficos([GIA_VIZ.barras('Rotas por hora', itens, '#38bdf8'), GIA_VIZ.rosca('Veículos', partes, 'rotas')])
+   * `ir` é opcional (sem ele não aparece "Ver tudo na aba"). Item com v null fica fora do gráfico; sem nenhum item com leitura o gráfico não aparece. */
+  const donos = {}; let aberto = '', voltaFoco = '';
+  const comLeitura = (l) => (l || []).filter((i) => i && i.v != null && isFinite(i.v));
+  const cartao = (id, t, v, sub, cls) => `<button type="button" class="fm-kpi gx-c ${cls || ''}" data-gx="${esc(id)}"><small>${t}</small><b>${v}</b><span>${sub || ''}</span></button>`;
+  const barras = (t, l, cor, un) => { const i = comLeitura(l); return i.length ? fmChart(t, fmBars(i, cor, un)) : ''; };
+  const linha = (t, l, cor, un, meta) => { const i = comLeitura(l); return i.length ? fmChart(t, fmLine(i, cor, un, meta)) : ''; };
+  const rosca = (t, l, centro) => { const i = comLeitura(l).filter((x) => x.v > 0); return i.length ? fmChart(t, fmDonut(i, centro)) : ''; };
+  /* barras deitadas: para nome de pessoa, cidade ou rota, que não cabe embaixo de barra em pé. Item: {l, v, tx texto do valor, de total da barra, c cor} */
+  const deitadas = (t, l, cor) => { const i = comLeitura(l), mx = Math.max(1, ...i.map((x) => Number(x.v))); return i.length ? `<div class="fm-glass"><div class="fm-gt">${esc(t)}</div><div class="gx-d">${i.map((x) => `<div><span>${esc(x.l)}</span><b>${esc(x.tx == null ? num(x.v) : x.tx)}</b><i><u style="width:${Math.min(100, Math.max(1, x.v / (x.de || mx) * 100))}%;background:${x.c || cor || '#38bdf8'}"></u></i></div>`).join('')}</div></div>` : ''; };
+  const graficos = (l) => { const g = l.filter(Boolean); return g.length ? `<div class="gx-g">${g.join('')}</div>` : ''; };
+  function pinta() {
+    const o = doc.getElementById('gx-tela'); if (!o || !aberto) return; const k = aberto.indexOf(':'), f = donos[aberto.slice(0, k)]; let c = null;
+    try { c = f && f(aberto.slice(k + 1)); } catch (e) { console.warn('[GIA-VIZ]', e); } if (!c) return fechaTela();
+    o.querySelector('h2').textContent = c.t || ''; o.querySelector('.gx-hora').textContent = c.hora || ''; o.querySelector('[data-gx-ir]').style.display = c.ir ? '' : 'none'; o.__ir = c.ir;
+    const b = o.querySelector('.gx-corpo'), h = (c.v == null ? '' : `<div class="gx-n"><b>${c.v}</b><span>${c.sub || ''}</span></div>`) + (c.corpo || ''); if (b.__h === h) return;
+    const y = b.scrollTop, x = Array.from(b.querySelectorAll('.aud-tab,.gx-rola')).map((e) => [e.scrollLeft, e.scrollTop]); b.innerHTML = b.__h = h; b.scrollTop = y; Array.from(b.querySelectorAll('.aud-tab,.gx-rola')).forEach((e, i) => { if (x[i]) { e.scrollLeft = x[i][0]; e.scrollTop = x[i][1]; } });
+  }
+  function abreTela(id) {
+    fechaTela(); aberto = id; voltaFoco = id;
+    doc.body.insertAdjacentHTML('beforeend', '<div id="gx-tela" role="dialog" aria-modal="true" aria-labelledby="gx-t" data-gia-no-translate><div class="gx-h"><h2 id="gx-t"></h2><span class="gx-hora"></span><button type="button" class="btn btn-secondary btn-sm" data-gx-ir>Ver tudo na aba</button><button type="button" class="btn btn-primary btn-sm" data-gx-fecha>Fechar</button></div><div class="gx-corpo"></div></div>');
+    doc.body.style.overflow = 'hidden'; pinta(); const f = doc.querySelector('#gx-tela [data-gx-fecha]'); if (f) f.focus();
+  }
+  function fechaTela() { const o = doc.getElementById('gx-tela'); aberto = ''; if (!o) return; o.remove(); doc.body.style.overflow = ''; const c = Array.from(doc.querySelectorAll('[data-gx]')).filter((e) => e.dataset.gx === voltaFoco)[0]; if (c) c.focus({ preventScroll: true }); }
+  doc.addEventListener('click', (e) => {
+    const t = e.target && e.target.closest ? e.target : null; if (!t) return; const c = t.closest('[data-gx]'); if (c) return abreTela(c.dataset.gx);
+    if (t.closest('[data-gx-fecha]')) return fechaTela(); if (t.closest('[data-gx-ir]')) { const f = doc.getElementById('gx-tela').__ir; fechaTela(); if (f) f(); }
+  });
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aberto && !doc.getElementById('fm-zv') && !doc.getElementById('gia-viz-zv')) fechaTela(); });
+  const CSS_GX = `.gx-c{display:flex;flex-direction:column;align-items:flex-start;font:inherit;color:inherit;text-align:left;cursor:pointer;position:relative;min-width:0;transition:transform .15s}.gx-c::after{content:'';position:absolute;right:14px;top:17px;width:6px;height:6px;border:solid var(--text-muted);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}.gx-c small{padding-right:14px}.gx-c:hover,.gx-c:focus-visible{border-color:rgba(125,211,252,.6);transform:translateY(-2px);outline:none}
+.gx-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin-top:12px}.gx-g>*{min-width:0}.gx-g .fm-svg{max-height:270px;margin-top:6px}
+.gx-d{display:grid;gap:9px;margin-top:10px}.gx-d>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:13px}.gx-d span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gx-d b{font-variant-numeric:tabular-nums}.gx-d i{grid-column:1/-1;height:7px;border-radius:7px;background:rgba(255,255,255,.08);overflow:hidden}.gx-d u{display:block;height:100%;border-radius:7px}
+#gx-tela{position:fixed;inset:0;z-index:9000;display:flex;flex-direction:column;color:var(--text-main);background:radial-gradient(620px 380px at 12% 0,rgba(56,189,248,.16),transparent 70%),radial-gradient(700px 420px at 92% 90%,rgba(167,139,250,.16),transparent 70%),var(--bg-main,#050914)}.gx-h{display:flex;gap:10px 12px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--border)}.gx-h h2{font-size:20px;margin:0}.gx-hora{margin-right:auto;font-size:12.5px;color:var(--text-muted)}.gx-corpo{flex:1;overflow:auto;padding:16px 20px 40px}.gx-corpo>*{max-width:1280px;margin-left:auto;margin-right:auto}.gx-n{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.gx-n b{font-size:34px;font-variant-numeric:tabular-nums}.gx-n span{color:var(--text-muted);font-size:14px}
+@media(max-width:700px){.gx-h{padding:10px 12px;flex-wrap:wrap}.gx-h h2{font-size:17px;flex:1 1 100%}.gx-corpo{padding:12px}.gx-n b{font-size:28px}}@media(prefers-reduced-motion:reduce){.gx-c{transition:none}}`;
+  if (!doc.getElementById('gx-css')) { const s = doc.createElement('style'); s.id = 'gx-css'; s.textContent = CSS_GX; doc.head.appendChild(s); }
+
   /* o clique para ampliar já é tratado pelo gia-fm.js (classe fm-zoomable, em toda a página); aqui só expomos zoom() para uso direto */
-  global.GIA_VIZ = { bars: fmBars, line: fmLine, donut: fmDonut, gauges: fmGauges, chart: fmChart, kpi: kpi, chip: chip, side: side, esc: esc, num: num, zoom: zoomOpen };
+  global.GIA_VIZ = { bars: fmBars, line: fmLine, donut: fmDonut, gauges: fmGauges, chart: fmChart, kpi: kpi, chip: chip, side: side, esc: esc, num: num, zoom: zoomOpen,
+    cartao: cartao, registra: (d, f) => { donos[d] = f; }, atualiza: (d) => { if (aberto.indexOf(d + ':') === 0) pinta(); }, abre: abreTela, fecha: fechaTela, barras: barras, linha: linha, rosca: rosca, deitadas: deitadas, graficos: graficos };
 })(typeof window !== 'undefined' ? window : globalThis);
