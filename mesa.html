@@ -112,6 +112,7 @@
     .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(245, 158, 11, .3); }
     .sep b { font-size: 17px; } .sep p { font-size: 14px; margin-top: 4px; } .sep .dest { color: #fcd34d; }
     .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    .pc { font-size: 14px; line-height: 1.5; text-align: left; border-left: 4px solid #f59e0b; } .login-card .pc { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); } .pc strong { display: block; font-size: 30px; letter-spacing: 3px; margin: 4px 0; font-variant-numeric: tabular-nums; } .pc[hidden] { display: none; }
     #aviso { display: none; background: rgba(120, 53, 15, 0.85); border-color: #f59e0b; color: #fde68a; font-size: 14px; padding: 12px 16px; }
     @media (max-width: 700px) { .rotas { grid-template-columns: 1fr; } .rota { font-size: 38px; } #painel { padding: 10px; } }
   </style>
@@ -127,6 +128,7 @@
     <div class="form-group"><label for="ops">Seu OPS</label><input id="ops" class="form-control" placeholder="Ex: ops179126" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
     <div id="mesa-quem" role="status"></div>
     <button class="btn btn-primary" style="width:100%">Entrar na Mesa</button>
+    <div class="pc" data-pc hidden></div>
     <div class="login-error" id="erro" role="alert"></div>
     <div class="convite"><p><b>Quer aprender?</b> Faça o curso do G.ia. Só precisa do seu OPS e de uma senha.</p><a class="btn btn-secondary btn-sm" href="curso.html#cadastro" target="_blank" rel="noopener">Quero aprender</a></div>
   </form>
@@ -134,6 +136,7 @@
 <main id="painel"><div class="dentro">
   <div class="cx topo"><div><h1 id="t-mesa"></h1><p id="t-lida"></p></div><div class="acoes"><button class="btn btn-secondary btn-sm" id="b-som">Testar som</button><button class="btn btn-secondary btn-sm" id="b-sair">Trocar mesa / OPS</button></div></div>
   <div class="cx" id="aviso" role="status"></div>
+  <div class="cx pc" data-pc hidden></div>
   <div id="buscar" style="display:contents" aria-live="assertive"></div>
   <div id="separar" style="display:contents" aria-live="polite"></div>
   <div class="rotas"><section class="cx"><h2>Rota de agora</h2><div id="agora"></div></section><section class="cx prox"><h2>Próxima rota</h2><div id="prox"></div></section></div>
@@ -150,8 +153,9 @@
  *                                    buscar:{<chave do incorreto>:{br, achadoEm, nome, mesa, rota}}}
  * Enquanto a extensão não grava esse espaço, usa a leitura geral de hoje (vtRotas, liveActive, liveAll, incorretos) e filtra pelo OPS.
  *   giaFm/mesaOps/<dia>/<nº do OPS> {mesa, ops, at, id}  quem está em qual mesa; o id é desta entrada: mudou, é porque o OPS entrou em outro lugar.
+ *   giaPcs/<uid>  computador liberado (gia-pcs.js). O login daqui é só deste navegador, num app separado ('mesa'): entrar ou sair do G.ia no mesmo PC não perde a liberação.
  * O curso (curso.html) abre em outra aba com login próprio: não mexe na sessão nem na leitura desta página.
- * Só grava mesaOps, o botão "Peguei" e a pergunta da barra de dúvidas. Nenhum dado de cliente aqui. */
+ * Só grava o pedido de liberação do PC, mesaOps, o botão "Peguei" e a pergunta da barra de dúvidas. Nenhum dado de cliente aqui. */
 (function () {
   'use strict';
   const GIA_FIREBASE_CONFIG = {
@@ -210,6 +214,21 @@
   }
 
   /* ---------- Firebase ---------- */
+  /* ---------- liberação do computador: uma vez só, sem senha. O líder digita este código no G.ia, em "PCs das mesas" ---------- */
+  function pc(uid) {
+    var codigo = ''; try { codigo = localStorage.getItem('GIA_PC_CODIGO') || ''; } catch (_) {}
+    function novoCodigo() { var a = new Uint32Array(1); crypto.getRandomValues(a); codigo = String(100000 + a[0] % 900000); try { localStorage.setItem('GIA_PC_CODIGO', codigo); } catch (_) {} }
+    function mostra(h) { document.querySelectorAll('[data-pc]').forEach(function (e) { e.innerHTML = h; e.hidden = !h; }); }
+    banco.ref('giaPcs/' + uid).on('value', function (s) {
+      if (s.exists()) {
+        mostra(''); try { localStorage.removeItem('GIA_PC_CODIGO'); } catch (_) {} codigo = '';
+        if (S.pc === false) { S.erro = ''; S.recusado = false; S.dia = ''; S.nomes = {}; ligar(); if (S.ses) { ouvirMeu(dig(S.ses.ops)); buscarNome(dig(S.ses.ops)); } }      // o que o banco tinha recusado é lido de novo
+        S.pc = true; tela(); return;
+      }
+      S.pc = false; if (!/^\d{6}$/.test(codigo)) novoCodigo();
+      banco.ref('giaPcsPedidos/' + uid).set({ codigo: codigo, mesa: $('mesa').value || (S.ses && S.ses.mesa) || '', at: Date.now() }).then(function () { if (!S.pc) { mostra('Este computador ainda não foi liberado. Passe este código ao líder:<strong>' + codigo.slice(0, 3) + ' ' + codigo.slice(3) + '</strong>Ele libera no G.ia, em Configurações, PCs das mesas. É uma vez só.'); tela(); } }).catch(function () {});
+    }, function () {});
+  }
   function ouvir(p, f, falhou) { var r = banco.ref(p), h = function (s) { f(s.val()); tela(); }, fim = function () { r.off('value', h); }; r.on('value', h, falhou || function () { S.erro = 'O banco recusou a leitura. Avise o líder.'; tela(); }); return fim; }
   function ligar() {
     var dia = hoje(); if (!banco || S.dia === dia) return;
@@ -295,7 +314,7 @@
     if (!e) lerFeitas(feitas.length); $('t-mesa').textContent = S.ses.mesa + ' · ' + (nome || S.ses.ops);
     var lida = fonte ? Date.parse(fonte.at) || 0 : 0, idade = lida ? Date.now() - lida : 0, velha = idade > 180000, out = outroNaMesa(S.ses.mesa, d);
     $('t-lida').textContent = (nome ? S.ses.ops + ' · ' : '') + (lida ? 'SPX lido às ' + new Date(lida).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : 'aguardando leitura do SPX');
-    var av = !S.online ? 'Sem internet. Os dados abaixo podem estar atrasados.' : S.erro || (velha ? 'A leitura do SPX parou há ' + dur(idade) + '. Avise o líder.' : out ? S.ses.mesa + ' também está com ' + (nomeDe(dig(out.ops)) || out.ops) + '. Confira o número da mesa.' : ''); $('aviso').textContent = av; $('aviso').style.display = av ? 'block' : 'none';
+    var av = !S.online ? 'Sem internet. Os dados abaixo podem estar atrasados.' : (S.pc === false && /recus|registrad/.test(S.erro) ? 'Sem leitura: falta liberar este computador.' : S.erro) || (velha ? 'A leitura do SPX parou há ' + dur(idade) + '. Avise o líder.' : out ? S.ses.mesa + ' também está com ' + (nomeDe(dig(out.ops)) || out.ops) + '. Confira o número da mesa.' : ''); $('aviso').textContent = av; $('aviso').style.display = av ? 'block' : 'none';
     $('curso-nota').textContent = agora.length ? 'Termine a rota antes de abrir.' : 'Só precisa do seu OPS e de uma senha.';
     por('agora', agora.length ? agora.map(function (x) { var p = x.tot ? Math.min(100, (x.n || 0) / x.tot * 100) : 0;
       return '<div class="rota">' + esc(x.g) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(x.n) + '</b> de <b>' + nf(x.tot) + '</b> pacotes</span><span>faltam <b>' + (x.tot ? nf(Math.max(0, x.tot - (x.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(x.x) + '</b></span><span>tempo <b data-ini="' + x.i + '">—</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>'); relogio();
@@ -320,8 +339,7 @@
   try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops), id: g.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; } catch (_) {}
   function conectar() {
     if (!window.firebase) { S.online = false; tela(); $('erro').textContent = 'Sem conexão com o G.ia. Verifique a internet e recarregue.'; $('erro').style.display = 'block'; return; }
-    if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
-    var au = firebase.auth(), t = 0, off = au.onAuthStateChanged(function (u) { if (t++) return; setTimeout(function () { off(); }, 0); Promise.resolve(u || au.signInAnonymously()).then(function () { banco = firebase.database(); ligar(); if (S.ses) guardar(); tela(); banco.ref('.info/connected').on('value', function (s) { var v = s.val(); if (v === false) { clearTimeout(S.queda); S.queda = setTimeout(function () { S.online = false; tela(); }, 8000); } else { clearTimeout(S.queda); S.online = true; tela(); } }); }).catch(function () { setTimeout(function () { t = 0; conectar(); }, 15000); S.online = false; tela(); }); });
+    var app = firebase.initializeApp(GIA_FIREBASE_CONFIG, 'mesa'), au = app.auth(), t = 0, off = au.onAuthStateChanged(function (u) { if (t++) return; setTimeout(function () { off(); }, 0); Promise.resolve(u ? { user: u } : au.signInAnonymously()).then(function (c) { banco = app.database(); pc(c.user.uid); ligar(); if (S.ses) guardar(); tela(); banco.ref('.info/connected').on('value', function (s) { var v = s.val(); if (v === false) { clearTimeout(S.queda); S.queda = setTimeout(function () { S.online = false; tela(); }, 8000); } else { clearTimeout(S.queda); S.online = true; tela(); } }); }).catch(function () { setTimeout(function () { t = 0; conectar(); }, 15000); S.online = false; tela(); }); });
   }
   if (S.ses) setTimeout(abrir, 400);   // espera o fundo desenhar uma vez
   conectar();
