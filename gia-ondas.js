@@ -630,7 +630,7 @@
       '<div class="fm-kpi"><small>Romaneio (roteirizado)</small><b>' + nf(M.romTotal) + '</b><span>' + ld.map(function (o) { return esc(o.id); }).join(' + ') + '</span></div>' +
       '<div class="fm-kpi"><small>Total nas carretas (SPX)</small><b>' + (somaCar ? nf(somaCar) : '—') + '</b><span>descarregado ' + nf(somaDesc) + (somaCar ? ' (' + pctT(somaDesc / somaCar * 100) + ')' : '') + '</span></div>' +
       '<div class="fm-kpi warn"><small>Fora do romaneio nas carretas</small><b>' + (M.excTotal == null ? '—' : nf(M.excTotal)) + '</b><span>total das carretas − romaneio (XPT + OFF + próxima onda + sem rota)</span></div>' +
-      '<div class="fm-kpi ok"><small>Recebido (tarefas RT)</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>bipado pelos auxiliares hoje</span></div>' +
+      '<div class="fm-kpi ok"><small>' + (cm && cm.hm && cm.hm.lista ? 'Recebido (lista de pedidos)' : 'Recebido (tarefas RT)') + '</small><b>' + (M.rt == null ? '—' : nf(M.rt)) + '</b><span>bipado pelos auxiliares hoje</span></div>' +
       '<div class="fm-kpi"><small>XPT expedido hoje (TOs)</small><b>' + nf(xr.v) + '</b><span>' + esc(xr.txt) + '</span></div></div>' +
       poolKpis() +
       '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>Romaneio</th><th>Total nas carretas</th><th>Backlog</th><th>A trabalhar<br><small>carretas + backlog</small></th><th>Descarregado</th><th>Recebido<br><small>pela hora do bipe</small></th><th>Expedido</th><th>Excedente (XPT)</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
@@ -673,15 +673,15 @@
     ref.on('value', fn, function () { S.bip = null; }); S.bipOff = function () { ref.off('value', fn); };
   }
   function bindBk(day) {
-    var db = fbdb(); if (!db || !canSee() || S.bkDay === day) return; S.bkDay = day; S.bk = null;
+    var db = fbdb(); if (!db || !canSee() || S.bkDay === day) return; S.bkDay = day; S.bk = null; S.bkLista = null;
     if (S.bkOff) { try { S.bkOff(); } catch (_) {} }
-    var ref = db.ref('giaFm/lmBacklog/' + day), fn = function (sn) { var o = sn.val() || {}, b = null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && (x.bipados != null) && (!b || Date.parse(x.at || 0) > Date.parse(b.at || 0))) b = x; }); S.bk = b; };
+    var ref = db.ref('giaFm/lmBacklog/' + day), fn = function (sn) { var o = sn.val() || {}, b = null; S.bkLista = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x && x.semLog && x.naVolta != null; }).sort(function (a, c) { return Date.parse(c.at || 0) - Date.parse(a.at || 0); })[0] || null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && (x.bipados != null) && (!b || Date.parse(x.at || 0) > Date.parse(b.at || 0))) b = x; }); S.bk = b; };
     ref.on('value', fn, function () {}); S.bkOff = function () { ref.off('value', fn); };
   }
   function bipStats() {
     var k = S.bk;
     if (k && k.bipados != null) return { n: k.bipados, naa: 0, ops: k.porOp || {}, horas: k.porHora || {}, ult: Date.parse(k.at || 0) || 0, spx: k };
-    var ev = S.bip; if (ev == null) return null;
+    var ev = S.bip; if (ev == null || (S.bkLista && !Object.keys(ev).length)) return null;      // sem acesso ao registro e sem bipe capturado: não há leitura, e não é zero
     var br = {}, aa = {}, ops = {}, horas = {}, ult = 0;
     Object.keys(ev).forEach(function (k) { var e = ev[k] || {}, b = e.br || k; var t = Date.parse(e.at || 0) || +String(k).split('_')[0] || 0;
       if (e.kind === 'AUTO_ADD') { aa[b] = 1; return; }
@@ -694,6 +694,9 @@
     var prev = 0;
     try { C().overviewModel().waves.forEach(function (w) { (w.lhs || []).forEach(function (l) { if (/backlog/i.test(l.id)) prev += l.expected || 0; }); }); } catch (_) {}
     var head = '<div class="fm-glass" style="margin:12px 0"><div class="fm-gt"><span>Backlog — recebimento ao vivo (bipe vermelho)</span>' + chip('extensão nos PCs do recebimento', 'sync') + '</div>';
+    var L = S.bkLista;
+    /* login sem acesso ao registro de bipes: mostra o que ele vê (BRs nas rotas pendentes) e diz o que falta. Não é "bipado" e não troca o nome do cartão. */
+    if (L && !(st && (st.spx || st.n || st.naa))) return head.replace('extensão nos PCs do recebimento', 'rotas pendentes no SPX') + '<div class="fm-kpis"><div class="fm-kpi"><small>Backlog bipado hoje</small><b>—</b><span>o login ligado ao SPX não tem acesso ao registro de bipes</span></div><div class="fm-kpi warn"><small>Pacotes no hub em rotas pendentes</small><b>' + nf(L.naVolta) + '</b><span>' + nf(L.ats) + ' rotas das últimas 48 h · lido às ' + new Date(L.at).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) + '</span></div></div></div>';
     if (st == null) return head + '<div style="font-size:13px;color:var(--text-muted)">Carregando…</div></div>';
     var ops = st.ops, horas = st.horas, ult = st.ult;
     if (st.spx) {

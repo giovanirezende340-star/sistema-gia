@@ -168,7 +168,7 @@
   /* mês: melhor leitura de recebidos por dia (a mais recente entre PCs); dia ausente = null (sem dado, nunca 0) */
   function recMes(ym) {
     var devs = S.rec[ym] || {}, dias = {}, at = 0, ult = 0;
-    Object.keys(devs).forEach(function (pc) { var v = devs[pc]; if (!v || !v.dias) return; var t = Date.parse(v.at || 0) || 0; if (t > ult) ult = t; Object.keys(v.dias).forEach(function (d) { var x = v.dias[d]; if (!dias[d] || t >= dias[d].__t) { dias[d] = { rec: x.rec, tarefas: x.tarefas, tt: x.tt, fwd: x.fwd, ret: x.ret, liq: x.liq, dsp: x.dsp, semDet: x.semDet, __t: t }; } }); });
+    Object.keys(devs).forEach(function (pc) { var v = devs[pc]; if (!v || !v.dias) return; var t = Date.parse(v.at || 0) || 0; if (t > ult) ult = t; Object.keys(v.dias).forEach(function (d) { var x = v.dias[d]; if (!dias[d] || (!!x.lista === !!dias[d].lista ? t >= dias[d].__t : !x.lista)) { dias[d] = { lista: x.lista, rec: x.rec, tarefas: x.tarefas, tt: x.tt, fwd: x.fwd, ret: x.ret, liq: x.liq, dsp: x.dsp, semDet: x.semDet, __t: t }; } }); });
     return { dias: dias, at: ult };
   }
   function missMes() {
