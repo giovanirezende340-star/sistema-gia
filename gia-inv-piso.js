@@ -83,7 +83,7 @@
   }
   function origem() {
     var l = S.lista; if (!l) return '';
-    return '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">Contagem do piso de <b>' + dm(l.dia) + '</b>, terminada às ' + hora(l.fim) + ' · ' + pc(l.pct) + ' do esperado bipado · lida ' + quando(l.at) + '</div>' + (l.pct < 90 ? aviso('Essa contagem bipou ' + pc(l.pct) + ' do esperado. O que não foi bipado não aparece como parado, então o número real pode ser maior.') : '');
+    return '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">' + (l.conts && l.conts.length > 1 ? l.conts.length + ' contagens' : 'Contagem') + ' do piso de <b>' + dm(l.dia) + '</b>, ' + (l.conts && l.conts.length > 1 ? 'terminadas às ' + l.conts.map(function (x) { return hora(x.fim); }).join(' e ') : 'terminada às ' + hora(l.fim)) + ' · ' + pc(l.pct) + ' do esperado bipado · lida ' + quando(l.at) + '</div>' + (l.pct < 90 ? aviso('Essa contagem bipou ' + pc(l.pct) + ' do esperado. O que não foi bipado não aparece como parado, então o número real pode ser maior.') : '');
   }
   var quantos = function (g) { var l = S.lista; return g === 'parados' ? (S.fifo ? S.fifo.lista : null) : g === 'alerta' ? (S.fifo && S.fifo.n && (S.fifo.n.alerta || !S.fifo.histFalta && S.fifo.rotasLidas) ? S.fifo.n.alerta || 0 : null) : g === 'insucesso' ? (S.rua ? S.rua.ins : null) : g === 'removidos' ? (S.rem ? S.rem.n : null) : l && l.listas ? (l.listas[g] || 0) : null; };
 
@@ -229,7 +229,7 @@
   function cartao(n, t, por, fazer, clique, tom) {
     return vi(t, n != null || t === 'Roteirizados no romaneio') ? peca(t, typeof n === 'string' ? n : nf(n), esc(por), n ? tom : '', clique, fazer) : '';
   }
-  var bloco = function (t, cartoes, aba) { var h = cartoes.join(''); return h ? '<div class="ip-t"><b>' + esc(t) + '</b>' + (aba && mostra(aba) ? '<button type="button" class="btn btn-secondary btn-sm" onclick="' + vai(aba) + '">Ver tudo</button>' : '') + '</div><div class="ip-g">' + h + '</div>' : ''; };
+  var bloco = function (t, cartoes, aba, de) { var h = cartoes.join(''); return h ? '<div class="ip-t"><span><b>' + esc(t) + '</b>' + (de ? '<small>' + esc(de) + '</small>' : '') + '</span>' + (aba && mostra(aba) ? '<button type="button" class="btn btn-secondary btn-sm" onclick="' + vai(aba) + '">Ver tudo</button>' : '') + '</div><div class="ip-g">' + h + '</div>' : ''; };
   /* gráfico do FM: some enquanto a fonte nunca trouxe leitura; depois disso, sem leitura, diz isso */
   function grafico(t, leu, f) { return vi('grafico ' + t, !!leu) ? V().chart(t, leu ? f() : '<p style="color:var(--text-muted);font-size:12px">Sem leitura agora.</p>') : ''; }
   var graficos = function (l) { var h = l.join(''); return h ? '<div class="fm-gridc2" style="margin-top:12px">' + h + '</div>' : ''; };
@@ -241,35 +241,47 @@
   var deEndereco = function () { var r = S.rua; return r ? Object.keys(r.motivos || {}).reduce(function (t, k) { return t + (motivo(k)[1] === 'Endereço' ? r.motivos[k] : 0); }, 0) : null; };
   var lendoRem = function () { var R = S.rem; return !R ? 'Sem leitura dos removidos de ontem.' : R.n == null ? 'Lendo as rotas: ' + nf(R.rotasLidas) + ' de ' + nf(R.rotas) + '.' : R.lidos >= Math.min(R.n, 3000) ? 'Motivo lido de ' + nf(R.lidos) + ' de ' + nf(R.n) + '.' : 'Lendo os motivos: ' + nf(R.lidos) + ' de ' + nf(R.n) + '.'; };
 
+  /* zero certo: hoje nenhuma rota do LM saiu, então ninguém voltou */
+  var semRota = function () { return S.rua && S.rua.ats === 0 ? 'Nenhuma rota saiu hoje até as ' + hora(S.rua.at) + '.' : ''; };
+
   /* cartões usados em mais de uma aba: um texto só, a mesma conta */
   var C = {
     alerta: function () {
       var F = S.fifo, on = F && F.onde || {}, falta = F && F.histFalta || 0, n = quantos('alerta'), lug = ['piso', 'motorista', 'avaria', 'conferir', 'lendo'].filter(function (k) { return on[k]; }).map(function (k) { return (k === 'lendo' ? 'lendo onde está' : ONDE[k]) + ' ' + nf(on[k]); }).join(' · ');
-      return cartao(n, 'Roteirizados que não saíram no dia', (lug ? lug.charAt(0).toUpperCase() + lug.slice(1) + '.' : n === 0 ? 'Nenhum hoje.' : falta ? '' : 'Sem leitura.') + (falta ? ' Lendo o histórico: faltam ' + nf(falta) + ' BRs.' : ''), 'Ver o que aconteceu com cada um.', ab('alerta'), 'bad');
+      return cartao(n != null && falta ? nf(n) + ' até agora' : n, 'Roteirizados que não saíram no dia', (falta ? 'Número parcial, ainda lendo o histórico: faltam ' + nf(falta) + ' BRs. ' : '') + (lug ? lug.charAt(0).toUpperCase() + lug.slice(1) + '.' : n === 0 ? 'Nenhum hoje.' : falta ? '' : 'Sem leitura.'), 'Ver o que aconteceu com cada um.', ab('alerta'), 'bad');
     },
     semrota: function () { return cartao(daFila('semrota'), 'Atrasados sem rota', 'No hub há 1 dia ou mais e fora de qualquer rota aberta.', 'Roteirizar hoje, do mais antigo para o mais novo.', ab('semrota'), 'bad'); },
     d4: function () { var p = parados(); return cartao(p && p.d4, 'Parados há 4 dias ou mais', 'Foram bipados no piso' + (daFila('saiu') ? ', contando os que saíram depois.' : ' e seguem no hub.'), 'Tratar primeiro, do mais antigo para o mais novo.', ab('d4'), 'bad'); },
     liquidacao: function () { return cartao(doPiso('liquidacao'), 'Liquidação', 'O SPX pede processo de liquidação.', 'Separar para liquidação.', ab('liquidacao')); },
     avaria: function () { return cartao(sit('avaria'), 'Avaria', 'O SPX marca o pacote como danificado.', 'Levar para a área de tratativas.', ab('avaria'), 'warn'); },
     outroHub: function () { return cartao(doPiso('outroHub'), 'Outro hub', 'O SPX pede para mandar à estação correta.', 'Mandar para a estação certa.', ab('outroHub'), 'warn'); },
-    endereco: function () { return cartao(deEndereco(), 'Endereço errado', S.rua ? 'Voltaram hoje por endereço não encontrado ou mudança.' : 'Sem leitura das entregas de hoje.', 'Abrir o BR e ver as tentativas.', ab('endereco'), 'warn'); },
+    endereco: function () { return cartao(deEndereco(), 'Endereço errado', S.rua ? semRota() || 'Voltaram hoje por endereço não encontrado ou mudança.' : 'Sem leitura das entregas de hoje.', 'Abrir o BR e ver as tentativas.', ab('endereco'), 'warn'); },
     naocoube: function () { var R = S.rem, rm = R && R.motivos || {}, tem = R && R.n != null; return cartao(tem ? rm.naocoube || 0 : null, 'Não coube no veículo', tem ? 'Removidos ontem, ' + dm(R.dia) + '.' + (rm.outro ? ' Outros ' + nf(rm.outro) + ' com motivo a conferir.' : '') : 'Sem leitura dos removidos de ontem.', 'Colocar na próxima rota.', ab('naocoube'), 'warn'); },
     entregues: function () { return cartao(sit('entregue'), 'Entregues no SPX, mas no piso', 'O SPX já marcava entregue quando o pacote foi bipado aqui.', 'Separar e conferir o histórico do BR.', ab('entregues'), 'bad'); },
-    insucesso: function () { var r = S.rua, top = r && maior(r.motivos)[0]; return cartao(r ? r.ins : null, 'Voltaram da rota hoje', top ? 'Motivo que mais aparece: ' + motivo(top)[0].toLowerCase() + ' (' + nf(r.motivos[top]) + ').' : r ? 'Insucesso de entrega.' : 'Sem leitura das entregas de hoje.', 'Ver os motivos e tratar.', ab('insucesso'), 'warn'); },
+    insucesso: function () { var r = S.rua, top = r && maior(r.motivos)[0]; return cartao(r ? r.ins : null, 'Voltaram da rota hoje', top ? 'Motivo que mais aparece: ' + motivo(top)[0].toLowerCase() + ' (' + nf(r.motivos[top]) + ').' : r ? semRota() || 'Insucesso de entrega.' : 'Sem leitura das entregas de hoje.', 'Ver os motivos e tratar.', ab('insucesso'), 'warn'); },
     stf: function () { return cartao(sit('stf'), 'STF, Receita Federal', 'Confiscados. Ficam fora da conta de roteirizar.', 'Deixar separados.', ab('stf')); },
     removidos: function () { var R = S.rem; return cartao(R && R.n, 'Total removido' + (R ? ' em ' + dm(R.dia) : ''), lendoRem(), 'Voltam para a fila, do mais antigo para o mais novo.', ab('removidos'), 'warn'); }
   };
 
+  /* o que o PC do LM ainda está lendo no SPX. Some sozinho quando tudo termina */
+  function carregando() {
+    var F = S.fifo, R = S.rem, l = []; if (!S.lista) return '';
+    if (F && F.histFalta) l.push('Histórico dos atrasados: ' + nf(F.histLidos || 0) + ' de ' + nf((F.histLidos || 0) + F.histFalta) + ' BRs. O cartão "Roteirizados que não saíram no dia" ainda pode mudar.');
+    if (F && !F.rotasLidas) l.push('Rotas abertas de hoje: esperando a vez. "Atrasados sem rota" depende delas.');
+    if (F && !F.saidasLidas) l.push('Rotas que saíram hoje: lendo.');
+    if (!R || R.dia < dia(Date.now() - D)) l.push('Removidos da rota ontem: esperando a vez.'); else if (R.n == null) l.push('Removidos da rota ontem: ' + nf(R.rotasLidas) + ' de ' + nf(R.rotas) + ' rotas.'); else if (R.lidos < Math.min(R.n, 3000)) l.push('Motivo dos removidos: ' + nf(R.lidos) + ' de ' + nf(R.n) + '.');
+    return l.length ? '<div class="fm-kpi ip-ca"><small>Ainda carregando do SPX</small><ul>' + l.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '';
+  }
   /* ordem pedida pelo Giovani: entrada, backlog, triagem, removidos. O detalhe de cada bloco fica na aba dele */
   function resumo() {
-    var E = entrada();
-    return origem() + bloco('1. Entrada do dia', [
+    var E = entrada(), cont = S.lista ? 'Contagem do piso de ' + dm(S.lista.dia) : '';
+    return origem() + carregando() + bloco('1. Entrada do dia', [
       cartao(E.rom, 'Roteirizados no romaneio', E.rom == null ? 'Nenhum romaneio carregado hoje.' : E.porOnda, '', "GIA_INV_PISO.ir('view-romaneio')"),
       cartao(E.falta, 'Pacotes das LHs a processar', E.falta == null ? 'Sem leitura das LHs.' : E.faltaOnda + (E.sem ? ' · ' + E.sem + ' LH sem leitura, fora desta conta' : ''), E.falta ? 'Descarregar primeiro a carreta que chegou antes.' : '', "GIA_INV_PISO.ir('view-descarga')", 'warn'),
-      cartao(S.pool && S.pool.n, 'Esperando roteirizar no SPX', S.pool ? 'Lista de roteirizar, lida ' + quando(S.pool.at) : 'Sem leitura da lista de roteirizar hoje.', '', vai('atrasados'), 'warn')]) +
-      bloco('2. Backlog, o que entrou primeiro sai primeiro', [C.alerta(), C.semrota(), C.d4(), cartao(E.bkl, 'Backlog dentro do romaneio', E.bkl == null ? 'Nenhum romaneio carregado hoje.' : 'Já está somado nos roteirizados.', '', vai('backlog'))], 'fila') +
-      bloco('3. Triagem dos erros', [C.liquidacao(), cartao(somaReversa(), 'Reversa', 'Voltam para o SoC ou para o vendedor.', 'Separar e despachar.', ab('reversa')), C.avaria(), C.outroHub(), C.endereco(), C.naocoube(), C.entregues(), C.insucesso(), C.stf()], 'tratativas') +
-      bloco('4. Removidos da rota ontem', [C.removidos()], 'removidos') +
+      cartao(S.pool && S.pool.n, 'Esperando roteirizar no SPX', S.pool ? 'Lista de roteirizar, lida ' + quando(S.pool.at) : 'Sem leitura da lista de roteirizar hoje.', '', vai('atrasados'), 'warn')], '', 'Hoje, ' + dm(dia(Date.now()))) +
+      bloco('2. Backlog, o que entrou primeiro sai primeiro', [C.alerta(), C.semrota(), C.d4(), cartao(E.bkl, 'Backlog dentro do romaneio', E.bkl == null ? 'Nenhum romaneio carregado hoje.' : 'Já está somado nos roteirizados.', '', vai('backlog'))], 'fila', cont) +
+      bloco('3. Triagem dos erros', [C.liquidacao(), cartao(somaReversa(), 'Reversa', 'Voltam para o SoC ou para o vendedor.', 'Separar e despachar.', ab('reversa')), C.avaria(), C.outroHub(), C.endereco(), C.naocoube(), C.entregues(), C.insucesso(), C.stf()], 'tratativas', cont + (cont && S.rua ? ' · quem voltou da rota: ' + dm(S.dia) : '')) +
+      bloco('4. Removidos da rota ontem', [C.removidos()], 'removidos', S.rem ? 'Rotas de ' + dm(S.rem.dia) : '') +
       nota('Toque num cartão para ver os BRs. Um BR pode estar em mais de um cartão, então não some os números.');
   }
   function telaFila() {
@@ -328,7 +340,7 @@
   }
   var TELA = { resumo: resumo, fila: telaFila, parados: telaParados, tratativas: telaTratativas, voltas: telaVoltas, reversa: telaReversa, emrota: telaRua, removidos: telaRemovidos, contagens: telaContagens };
   /* tamanhos do cartão clicável; cor e vidro vêm do FM. No celular, dois por linha */
-  var CSS = '.ip-t .btn{white-space:nowrap}.ip-g+.fm-gridc2,.ip-g+.it-m,#inv-turno .ip-g{margin-top:12px}.ip-t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 2px 8px;font-size:14px;min-height:30px}.ip-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}.ip-k{box-sizing:border-box;display:flex;flex-direction:column;width:100%;min-width:0}.ip-k span{line-height:1.4}.ip-k em{font-style:normal;font-size:12px;line-height:1.4;margin-top:auto;padding-top:8px;color:var(--text-main)}@media (max-width:820px){.ip-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ip-k{padding:12px}.fm-kpi.ip-k b{font-size:23px}.ip-k small{overflow-wrap:anywhere}}';
+  var CSS = '.ip-t small{display:block;font-size:12px;color:var(--text-muted);margin-top:2px}.ip-ca{margin-bottom:12px;font-size:13px}.ip-ca ul{margin:6px 0 0;padding-left:18px;line-height:1.6}.ip-t .btn{white-space:nowrap}.ip-g+.fm-gridc2,.ip-g+.it-m,#inv-turno .ip-g{margin-top:12px}.ip-t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 2px 8px;font-size:14px;min-height:30px}.ip-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}.ip-k{box-sizing:border-box;display:flex;flex-direction:column;width:100%;min-width:0}.ip-k span{line-height:1.4}.ip-k em{font-style:normal;font-size:12px;line-height:1.4;margin-top:auto;padding-top:8px;color:var(--text-main)}@media (max-width:820px){.ip-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ip-k{padding:12px}.fm-kpi.ip-k b{font-size:23px}.ip-k small{overflow-wrap:anywhere}}';
 
   if (global.document) { var est = global.document.createElement('style'); est.id = 'ip-css'; est.textContent = CSS; global.document.head.appendChild(est); }
   global.GIA_INV_PISO = {
