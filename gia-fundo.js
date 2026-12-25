@@ -6,7 +6,7 @@
   if (!ctx) return;
 
   // PC fraco (2 GB): o fundo é desenhado uma vez e fica parado, e o cartão perde o desfoque.
-  // Medido num PC desses em 25/12: a animação com o desfoque deixava o login em 3 a 4 quadros por segundo.
+  // Medido em 25/12 num PC com 2,8 GB livres para o Windows: a animação com o desfoque deixava o login em 3 a 4 quadros por segundo.
   const leve = (navigator.deviceMemory || 8) <= 2;
   let rodando = false;
   if (leve) {
