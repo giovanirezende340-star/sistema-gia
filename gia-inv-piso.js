@@ -215,10 +215,10 @@
     var lidas = on.filter(function (o) { return o.falta != null; }), som = function (a, f) { return a.reduce(function (t, o) { return t + (Number(o[f]) || 0); }, 0); }, sem = on.reduce(function (t, o) { return t + (o.faltaLeitura || []).length; }, 0);
     return { rom: som(on, 'romaneio'), porOnda: on.map(function (o) { return o.id + ' ' + nf(o.romaneio); }).join(' · '), falta: lidas.length ? som(lidas, 'falta') : null, faltaOnda: lidas.map(function (o) { return o.id + ' ' + nf(o.falta); }).join(' · '), sem: sem, bkl: som(on, 'backlogRom') };
   }
-  /* cartão do FM (.fm-glass .fm-gk). Com clique vira botão e abre os BRs ou a aba, como os cards da Visão Geral */
+  /* cartão do FM, o mesmo do GIA_VIZ.cartao. Com clique vira botão (.gx-c) e abre os BRs ou a aba, como os cards da Visão Geral */
   function peca(t, v, sub, tom, clique, fazer) {
     var tg = clique ? 'button' : 'div';
-    return '<' + tg + (clique ? ' type="button" onclick="' + clique + '"' : '') + ' class="fm-glass fm-gk ip-k ' + (tom || '') + '"><small>' + esc(t) + '</small><b>' + v + '</b><span>' + sub + '</span>' + (fazer ? '<em>' + esc(fazer) + '</em>' : '') + '</' + tg + '>';
+    return '<' + tg + (clique ? ' type="button" onclick="' + clique + '"' : '') + ' class="fm-kpi ip-k ' + (clique ? 'gx-c ' : '') + (tom || '') + '"><small>' + esc(t) + '</small><b>' + v + '</b><span>' + sub + '</span>' + (fazer ? '<em>' + esc(fazer) + '</em>' : '') + '</' + tg + '>';
   }
   function cartao(n, t, por, fazer, clique, tom) {
     return vi(t, n != null || t === 'Roteirizados no romaneio') ? peca(t, typeof n === 'string' ? n : nf(n), esc(por), n ? tom : '', clique, fazer) : '';
@@ -322,7 +322,7 @@
   }
   var TELA = { resumo: resumo, fila: telaFila, parados: telaParados, tratativas: telaTratativas, voltas: telaVoltas, reversa: telaReversa, emrota: telaRua, removidos: telaRemovidos, contagens: telaContagens };
   /* tamanhos do cartão clicável; cor e vidro vêm do FM. No celular, dois por linha */
-  var CSS = '.ip-t .btn{white-space:nowrap}.ip-g+.fm-gridc2,.ip-g+.it-m,#inv-turno .ip-g{margin-top:12px}.ip-t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 2px 8px;font-size:14px;min-height:30px}.ip-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}.ip-k{box-sizing:border-box;display:flex;flex-direction:column;width:100%;min-width:0;text-align:left;color:inherit;font:inherit}button.ip-k{cursor:pointer}button.ip-k:hover,button.ip-k:focus-visible{border-color:rgba(125,211,252,.5);outline:0}.ip-k.bad b{color:#fb7185}.ip-k span{line-height:1.4}.ip-k em{font-style:normal;font-size:12px;line-height:1.4;margin-top:auto;padding-top:8px;color:var(--text-main)}@media (max-width:820px){.ip-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ip-k{padding:12px}.fm-gk.ip-k b{font-size:23px}.ip-k small{overflow-wrap:anywhere}}';
+  var CSS = '.ip-t .btn{white-space:nowrap}.ip-g+.fm-gridc2,.ip-g+.it-m,#inv-turno .ip-g{margin-top:12px}.ip-t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 2px 8px;font-size:14px;min-height:30px}.ip-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}.ip-k{box-sizing:border-box;display:flex;flex-direction:column;width:100%;min-width:0}.ip-k span{line-height:1.4}.ip-k em{font-style:normal;font-size:12px;line-height:1.4;margin-top:auto;padding-top:8px;color:var(--text-main)}@media (max-width:820px){.ip-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ip-k{padding:12px}.fm-kpi.ip-k b{font-size:23px}.ip-k small{overflow-wrap:anywhere}}';
 
   if (global.document) { var est = global.document.createElement('style'); est.id = 'ip-css'; est.textContent = CSS; global.document.head.appendChild(est); }
   global.GIA_INV_PISO = {

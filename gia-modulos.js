@@ -62,9 +62,12 @@
   /* cadastro antigo que recebe todos os módulos. Outro hub, curso, conta técnica e operador ficam de fora */
   const hubCG = (n) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(semAcento(n).replace(/[^a-z0-9]/g, ''));
   const liberado = (u) => Boolean(u && !porModulo(u) && u.active !== false && ['ANALISTA', 'LIDER', 'SUPERVISOR', 'GESTOR'].includes(maius(u.role)) && hubCG(u.hubName));
-  /* o FM só entra na liberação geral de quem é do setor FM pelo cadastro (decisão do Giovani, 25/12/2026) */
+  /* o módulo FM é só de quem é do setor FM pelo cadastro, do administrador e de quem o Giovani marcar em Permissões (decisão dele, 25/12/2026) */
   const doFM = (u) => (u.opsAccess ? /FM/.test(maius(u.opsAccess)) : /^\s*FM/i.test(u.hubName || ''));
   const modulosGerais = (u) => Object.keys(MODULOS).filter((m) => m !== 'FM' || doFM(u));
+  /* cadastro antigo de fora do setor FM: não abre o FM nem se o "sistema inteiro" estava marcado */
+  const semFM = (u) => Boolean(u && !porModulo(u) && ['ANALISTA', 'LIDER', 'SUPERVISOR', 'GESTOR'].includes(maius(u.role)) && !doFM(u));
+  const doModuloFM = (v) => (TELAS.find((t) => t[0] === v) || [])[2] === 'FM';
   const telasDoModulo = (m, role) => TELAS.filter((t) => t[2] === m && perfilAbre(t[0], role)).map((t) => t[0]);
 
   /* abas de quem está no acesso por módulo */
@@ -81,7 +84,7 @@
     if (porModulo(u)) return telas(u);
     const tudo = !u.allowedViews || u.allowedViews === 'ALL' || av.includes('ALL');
     const extra = liberado(u) ? TELAS.filter((t) => modulosGerais(u).includes(t[2]) || t[2] === 'COMUM').map((t) => t[0]) : [];
-    return todas.filter((v) => (tudo || av.includes(v) || SEMPRE_ANTIGO.includes(v) || extra.includes(v)) && perfilAbre(v, r));
+    return todas.filter((v) => (tudo || av.includes(v) || SEMPRE_ANTIGO.includes(v) || extra.includes(v)) && perfilAbre(v, r) && !(semFM(u) && doModuloFM(v)));
   }
   /* o acesso de um cadastro antigo escrito como módulos: abre exatamente as mesmas telas de abre(u) */
   const atual = (u) => { const ms = modulosGerais(u); return { v: 2, funcao: 'ATUAL', modulos: ms, telas: abre(u).filter((v) => { const m = (TELAS.find((t) => t[0] === v) || [])[2]; return !ms.includes(m) && m !== 'COMUM'; }) }; };
@@ -143,7 +146,7 @@
   /* primeira tela: a do módulo da pessoa. As telas de módulo entram na página uns segundos depois; espera sem mostrar a de outro. */
   let espera = 0;
   function abrirInicio(u) {
-    clearTimeout(espera); const minhas = telas(u), v = ['view-dashboard', 'view-fm', 'view-inventario', ...minhas].find((x) => minhas.includes(x)); let n = 0;
+    clearTimeout(espera); const minhas = abre(u), v = ['view-dashboard', 'view-fm', 'view-inventario', ...minhas].find((x) => minhas.includes(x)); let n = 0;
     const tenta = () => {
       const ativa = doc.querySelector('.view-section.active');
       if (n && ativa) return;                                                         // a pessoa já abriu outra tela
@@ -155,5 +158,5 @@
     tenta();
   }
 
-  global.GIA_MODULOS = { MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, liberado, atual, diferenca, montar, resumo, nomeFuncao, nomeTela, modulosDe, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
+  global.GIA_MODULOS = { MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, semFM, doModuloFM, liberado, atual, diferenca, montar, resumo, nomeFuncao, nomeTela, modulosDe, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
 })(window);
