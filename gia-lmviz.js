@@ -11,7 +11,7 @@
   function fmBars(items, color, unit) {
     if (!items || !items.length) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
     const id = 'fb' + (++fmUid), col = color && color[0] === '#' ? color : '#38bdf8';
-    const n = items.length, bw = 38, gap = 16, W = Math.max(340, n * (bw + gap) + 50), H = 230, T = 22, B = 34, L = 34, meio = (W - L - 6 - n * (bw + gap) + gap) / 2;
+    const n = items.length, bw = 38, gap = 16, L = Math.max(...items.map((i) => Number(i.v) || 0)) >= 10000 ? 46 : 34, W = Math.max(340, n * (bw + gap) + 16 + L), H = 230, T = 22, B = 34, meio = (W - L - 6 - n * (bw + gap) + gap) / 2;
     const mx = Math.max(1, ...items.map((i) => Number(i.v) || 0)), nice = Math.pow(10, Math.floor(Math.log10(mx))), top = Math.ceil(mx / nice) * nice;
     const Y = (v) => T + (H - T - B) * (1 - v / top);
     let s = `<svg viewBox="0 0 ${W} ${H}" class="fm-svg" role="img"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${fmShade(col, 1.25)}"/><stop offset="1" stop-color="${col}"/></linearGradient></defs>`;
