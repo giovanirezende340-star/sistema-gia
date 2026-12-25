@@ -1,12 +1,12 @@
-/* G.ia (LM) — aba "Inventário": Visão do mês + sub-abas por grupo (somente leitura do que a extensão grava).
- * Liga agora: Visão do mês (Recebidos) e Missort. As demais sub-abas mostram "aguardando captura da fonte" + a tela do SPX a capturar.
+/* G.ia (LM) — aba "Inventário" (somente leitura do que a extensão grava).
+ * As telas do analista (o que está errado, parados, tratativas, reversa, STF, em rota) ficam em gia-inv-piso.js; aqui ficam o menu e as leituras de pool, mês e viagens.
  * Regras: BRs únicos como número principal (ocorrências à parte); sem dado ≠ zero; uma sub-aba nunca soma outra; horário de Campo Grande. */
 (function (global) {
   'use strict';
   if (global.GIA_INV) return;
   var doc = document, TZ = 'America/Campo_Grande';
   var COR = { atraso: '#f59e0b', avaria: '#ef4444', sumido: '#a855f7', bipe: '#3b82f6', retido: '#64748b', outroHub: '#06b6d4', ok: '#22c55e' };
-  var S = { ym: '', dia: '', inv: {}, sub: 'visao', rec: {}, recAt: 0, miss: {}, missAt: 0, missBusy: false, unsubs: [], bound: '', pool: {}, poolAt: 0, poolBusy: false };
+  var S = { ym: '', dia: '', inv: {}, sub: 'resumo', rec: {}, recAt: 0, miss: {}, missAt: 0, missBusy: false, unsubs: [], bound: '', pool: {}, poolAt: 0, poolBusy: false };
   var $ = function (id) { return doc.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var fbdb = function () { try { return global.firebase && firebase.apps && firebase.apps.length && firebase.database ? firebase.database() : null; } catch (_) { return null; } };
@@ -22,13 +22,16 @@
   var nowYm = function () { return cgDate(Date.now()).slice(0, 7); };
 
   /* ---------- sub-abas ---------- */
+  /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
   var GRUPOS = [
-    ['Visão do mês', [['visao', 'Visão do mês']]],
-    ['A. Fluxo do pacote no hub', [['atrasados', 'Pacotes atrasados'], ['backlog', 'Backlog por AT'], ['bipe', 'Só primeiro bipe'], ['sweeper', 'Parcel Sweeper'], ['fmlm', 'FM/LM']]],
-    ['B. Qualidade', [['avarias', 'Avarias'], ['reemb', 'Reembalados'], ['missort', 'Missort'], ['dupl', 'Duplicados']]],
-    ['C. Tratativa e destino', [['trat', 'Tratativas'], ['retidos', 'Retidos (on hold)'], ['off', 'OFF (endereço comercial)'], ['outrohub', 'Outro hub'], ['reversa', 'Reversa'], ['liquidez', 'Liquidez'], ['descarte', 'Descarte'], ['lost', 'Lost'], ['devxpt', 'Devoluções XPT']]],
-    ['D. Entrega', [['endereco', 'Endereço errado e tentativas'], ['espera', 'Em espera / reentrega'], ['coube', 'Não coube no veículo'], ['autoadd', 'Auto-add'], ['retorno', 'Retorno de motorista']]]
+    ['Analista', [['resumo', 'O que está errado'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa'], ['stf', 'STF'], ['emrota', 'Em rota']]],
+    ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
+    ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
+    ['Falta captar', [['semfonte', 'Ainda sem leitura']]]
   ];
+  /* nomes antigos que hoje moram dentro das telas novas: um atalho antigo continua abrindo no lugar certo */
+  var MUDOU = { bipe: 'parados', sweeper: 'resumo', avarias: 'tratativas', trat: 'tratativas', lost: 'tratativas', liquidez: 'reversa', retorno: 'emrota', reemb: 'semfonte', dupl: 'semfonte', descarte: 'semfonte', espera: 'semfonte', coube: 'semfonte', autoadd: 'semfonte' };
+  var SEMFONTE = [['espera', 'Tentativas de entrega por BR (próxima etapa)'], ['reemb', 'Reembalados'], ['dupl', 'Duplicados'], ['descarte', 'Descarte'], ['coube', 'Não coube no veículo'], ['autoadd', 'Auto-add']];
   var FONTE = {
     atrasados: ['F2 Rastreio de pedidos + F4 Detalhes de ocorrências', 'Pedidos › Rastreio de pedidos (#/orderTracking), Station Atual = LM Campo Grande'],
     backlog: ['F5 Parcel Sweeper Report + F9 bipes vermelhos', 'Parcel Sweeper › Report (#/parcelSweeperManagement/parcelSweeperReport)'],
@@ -52,6 +55,13 @@
   };
   var EXPLICA = {
     backlog: 'Pacotes de backlog que entraram nas ATs de hoje, contados pelo romaneio.',
+    resumo: 'Começa pelo mais urgente. Toque numa linha para abrir.',
+    parados: 'Quem está no hub há mais de um dia e qual é a próxima ação.',
+    tratativas: 'Avaria, insucesso, entregue mas no piso e pacote no lugar errado.',
+    reversa: 'O que volta para o SoC, para o vendedor ou vai para liquidação.',
+    stf: 'Pacotes confiscados pela Receita Federal.',
+    emrota: 'O que saiu hoje, o que foi entregue e o que voltou.',
+    semfonte: 'O que ainda falta o SPX entregar ao G.ia.',
     visao: 'Resumo do mês corrente (dia 1 até hoje), só LM 5838. Cada cartão conta o seu próprio número; nada é somado entre si.',
     devxpt: 'Viagens que os XPTs do interior mandam de volta ao hub (TOs/sacas com pacotes não entregues). Nível viagem; detalhe por TO/BR aguardando captura.',
     fmlm: 'Transferência interna: pacotes que o FM recebe dos vendedores e manda ao LM. É recebimento normal, não devolução.',
@@ -86,7 +96,6 @@
     atrasados: { t: 'Atrasados (coleta antes de hoje)', f: function (p) { return p.atrasados != null ? p.atrasados : null; }, br: 'atrasados' },
     retidos: { t: 'Não recebidos no hub (status ≠ LMHub_Received)', f: function (p) { if (!p.status) return null; var t = 0; Object.keys(p.status).forEach(function (k) { if (k !== 'LMHub_Received') t += p.status[k] || 0; }); return t; }, br: 'naoRecebido' },
     outrohub: { t: 'De outra estação (XPT / outro hub)', f: function (p) { var t = 0; Object.keys(p.estacao || {}).forEach(function (k) { if (!/^LM Hub_MS_Campo Grande$/i.test(k)) t += p.estacao[k] || 0; }); return t; }, br: 'outrohub' },
-    reversa: { t: 'Reversa', f: function (p) { return null; }, nota: 'O código de reversa da API da pool ainda não foi confirmado na tela do SPX; fica "—" até confirmar (nunca número errado).' },
     endereco: { t: 'Endereço sem tipo (Unknown)', f: function (p) { return p.endereco ? (p.endereco.Unknown || 0) : null; }, br: 'semEndereco' },
     off: { t: 'OFF — endereço comercial (Office)', f: function (p) { return p.endereco ? (p.endereco.Office || 0) : null; }, br: 'off' }
   };
@@ -140,11 +149,10 @@
     if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Aguardando a 1ª leitura da pool pela extensão 1.9.40.</div>' + poolDiag() + '<div style="font-size:13px;line-height:1.7"><b>Não precisa ensinar nada.</b> A extensão 1.9.40 lê a pool inteira direto pela API do SPX (Roteirizar › Pedidos para roteirizar, só pesquisa) a cada 15 min, classifica cada BR e grava em <b>giaFm/lmPool</b> e <b>giaFm/lmPoolBR</b>. A 1ª leitura leva uns 6 min. Até lá esta sub-aba mostra "—" (nunca zero).</div></div></div>';
     var vals = dias.map(function (d) { var x = S.pool[d]; if (d > hoje || !x) return null; var v = c.f(x); return v == null ? null : v; });
     var v = p ? c.f(p) : null, tot = p ? p.total : null;
-    var tabela = function (titulo, obj, filtro) { var it = Object.keys(obj || {}).filter(filtro || function () { return true; }).map(function (k) { return [k, obj[k]]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }); return it.length ? V().chart(titulo, hbars(it.slice(0, 12), COR[id === 'outrohub' ? 'outroHub' : id === 'retidos' ? 'retido' : id === 'reversa' ? 'sumido' : 'atraso'] || COR.atraso)) : ''; };
+    var tabela = function (titulo, obj, filtro) { var it = Object.keys(obj || {}).filter(filtro || function () { return true; }).map(function (k) { return [k, obj[k]]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }); return it.length ? V().chart(titulo, hbars(it.slice(0, 12), COR[id === 'outrohub' ? 'outroHub' : id === 'retidos' ? 'retido' : 'atraso'] || COR.atraso)) : ''; };
     var det = '';
     if (id === 'retidos') det = tabela('Por status (código do SPX)', p && p.status, function (k) { return k !== 'LMHub_Received'; });
     else if (id === 'outrohub') det = tabela('Por estação de destino', p && p.estacao, function (k) { return !/^LM Hub_MS_Campo Grande$/i.test(k); });
-    else if (id === 'reversa') det = '<p style="font-size:12px;color:var(--text-muted)">' + esc(c.nota) + '</p>' + tabela('Tipo de endereço (todos)', p && p.endereco) + tabela('Fluxo do pedido', p && p.fluxo);
     else if (id === 'endereco') det = tabela('Rótulo de sucesso de endereço (código)', p && p.etiqueta);
     else if (id === 'off') det = tabela('Tipo de endereço (todos)', p && p.endereco);
     else if (id === 'backlog' || id === 'atrasados') det = tabela('Por idade da coleta', p && p.idade) + tabela('Por status', p && p.status);
@@ -192,12 +200,12 @@
     var temMiss = ms.lidos, missSub = temMiss ? (ms.ocorr !== ms.unicos ? ms.ocorr + ' ocorrências' : 'BRs únicos') : 'carregando…';
     return '<div class="fm-kpis">' +
       kpi('Recebidos no mês', nf(total), total == null ? 'sem dados (receive_task) — extensão 1.9.30 no PC do LM' : detSub + '<br>' + vari, COR.ok) +
-      (function () { var p = S.pool[cgDate(Date.now())]; return p ? kpi('Atrasados na pool (coleta antes de hoje)', nf(CAT.atrasados.f(p)), 'OFF ' + nf(CAT.off.f(p)) + ' · on hold ' + nf(CAT.retidos.f(p)) + ' · outra estação ' + nf(CAT.outrohub.f(p)) + ' · reversa ' + nf(CAT.reversa.f(p)), COR.atraso) : wait('Atrasados / OFF / on hold / reversa', 'pool do SPX'); })() + wait('Avariados', 'F1+F2') + wait('Sumidos (Lost + Missing)', 'F2+F1') + wait('Só primeiro bipe', 'F2+F3') + wait('% de perda', 'precisa de avariados e sumidos') +
+      (function () { var p = S.pool[cgDate(Date.now())]; return p ? kpi('Atrasados na pool (coleta antes de hoje)', nf(CAT.atrasados.f(p)), 'OFF ' + nf(CAT.off.f(p)) + ' · on hold ' + nf(CAT.retidos.f(p)) + ' · outra estação ' + nf(CAT.outrohub.f(p)) , COR.atraso) : wait('Atrasados / OFF / on hold / reversa', 'pool do SPX'); })() + wait('% de perda', 'precisa de avariados e sumidos') +
       kpi('Incorretos na conferência (Missort)', temMiss ? nf(ms.unicos) : '—', missSub, COR.bipe) + '</div>' +
       '<div class="fm-gridc2">' + V().chart('Recebidos por dia · média ' + (media ? nf(Math.round(media)) : '—') + '/dia (linha tracejada)', (tem.length ? lineChart(dias, vals, COR.ok, media) : '<p style="color:var(--text-muted);font-size:12px">Sem dados de recebimento neste mês ainda.</p>') +
       '<div style="font-size:12px;color:var(--text-muted)">' + (semDados ? semDados + ' dia(s) sem leitura (ficam vazios no gráfico, não zero). ' : '') + (rm.at ? 'Última leitura: ' + hm(rm.at) + ' (' + new Date(rm.at).toLocaleDateString('pt-BR', { timeZone: TZ }) + ')' : '') + (pior >= 0 ? ' · Melhor dia: ' + dias[pior].slice(8) + ' com ' + nf(vals[pior]) : '') + '</div>') +
       V().chart('Missort por dia (BRs únicos)', temMiss ? barsDia(dias, dias.map(function (d) { return d > hoje ? null : (ms.porDia[d] == null ? null : ms.porDia[d]); }), COR.bipe, 'BRs') : '<p style="color:var(--text-muted);font-size:12px">Carregando…</p>') + '</div>' +
-      '<div class="fm-glass" style="margin-top:12px;background:rgba(245,158,11,.10)"><div style="font-size:12px;color:#fcd34d">Os cartões "aguardando captura" ligam sozinhos depois que a tela do SPX correspondente for capturada pelo modo aprender (Pedido de Exceção, Rastreio, Detalhe do pedido, Parcel Sweeper). Até lá mostram "—", nunca zero. Gráficos de barras por tipo, rosca, ranking de motivos e taxa por 1.000 recebidos entram junto com essas fontes.</div></div>';
+      '';
   }
   function missort() {
     var ym = S.ym || nowYm(), ms = missMes(), dias = daysOf(ym), hoje = cgDate(Date.now());
@@ -244,9 +252,12 @@
       '<div class="fm-gridc2">' + V().chart('TOs recebidas por dia', serie.some(function (v) { return v != null; }) ? barsDia(dias, serie, k === 'x' ? COR.outroHub : COR.ok, 'TOs') : '<p style="color:var(--text-muted);font-size:12px">Sem dados no mês.</p>') + V().chart('Situação das viagens do dia', V().donut([{ l: 'Finalizadas', v: doDia.filter(function (x) { return x.st >= 90; }).length, c: COR.ok }, { l: 'Com TOs faltando', v: doDia.filter(function (x) { return x.st < 90 && (((x.e || 0) - (x.r || 0)) > 0 || x.p > 0) && x.c > 0; }).length, c: COR.avaria }, { l: 'Recebidas — finalizar no SPX', v: doDia.filter(function (x) { return x.st < 90 && x.c > 0 && ((x.e || 0) - (x.r || 0)) <= 0 && !(x.p > 0); }).length, c: COR.retido }, { l: 'Ainda não chegaram', v: doDia.filter(function (x) { return !(x.c > 0); }).length, c: COR.atraso }], 'viagens')) + '</div>' +
       '<div style="margin-top:10px;font-size:12px;color:var(--text-muted)">Detalhe por TO e por BR (motivo da devolução): <b>aguardando captura</b> — fontes: Entrada › Lista de TO (#/hubToManagement) e histórico do BR. ' + (k === 'x' ? 'Pacote de devolução XPT não entra de novo em Recebidos; a sobra (TOs faltando) não vira Sumidos sozinha.' : 'Os pacotes FM/LM contam em Recebidos (recebimento normal); nunca viram devolução, Sumidos ou Backlog só por virem do FM.') + ' A viagem 100% recebida e aberta é finalizada por você no SPX; este sistema nunca finaliza.</div>';
   }
-  function aguardando(id, nome) {
-    var f = FONTE[id] || ['—', '—'];
-    return '<div class="fm-glass"><div style="padding:6px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(nome) + '</div><div style="color:#fcd34d;margin-bottom:8px">Aguardando captura da fonte.</div><div style="font-size:13px;line-height:1.7">Fonte: <b>' + esc(f[0]) + '</b><br>Tela do SPX a abrir no modo aprender: <b>' + esc(f[1]) + '</b><br>Enquanto isso esta sub-aba não mostra números (nunca zero) e não soma nada de outras sub-abas.</div></div></div>';
+  function semFonte() {
+    return '<div class="fm-kpis">' + SEMFONTE.map(function (x) { return kpi(x[1], '—', 'fonte: ' + esc((FONTE[x[0]] || ['—', '—'])[1]), '#64748b'); }).join('') + '</div><div style="font-size:12px;color:var(--text-muted)">Estes assuntos ainda não têm leitura do SPX. Mostram "—" até ter, nunca zero.</div>';
+  }
+  function piso(id) {
+    var P = global.GIA_INV_PISO; if (!P) return '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
+    P.aoMudar(render); return P.html(P.tem(id) ? id : 'resumo');
   }
   function nomeSub(id) { var n = id; GRUPOS.forEach(function (g) { g[1].forEach(function (s) { if (s[0] === id) n = s[1]; }); }); return n; }
   function render() {
@@ -254,16 +265,17 @@
     var ym = S.ym || nowYm();
     var tabs = []; GRUPOS.forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
     var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
-    var foco = doc.activeElement && doc.activeElement.id === 'inv-bt-q' ? doc.activeElement.selectionStart : -1;
-    var body = S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : aguardando(S.sub, nomeSub(S.sub));
-    root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div></div><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></div>' +
+    var campo = doc.activeElement && /^inv-(bt|piso)-q$/.test(doc.activeElement.id) ? doc.activeElement.id : '', foco = campo ? doc.activeElement.selectionStart : -1, rolagem = (root.querySelector('.fm-side') || {}).scrollLeft || 0;
+    var body = S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : piso(S.sub);
+    root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Analista de Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div></div><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></div>' +
       '<div class="fm-layout">' + menu + '<div style="min-width:0">' + body + '</div></div></div>';
-    if (foco >= 0 && $('inv-bt-q')) { $('inv-bt-q').focus(); $('inv-bt-q').setSelectionRange(foco, foco); }
+    if (foco >= 0 && $(campo)) { $(campo).focus(); $(campo).setSelectionRange(foco, foco); }
+    if (rolagem) root.querySelector('.fm-side').scrollLeft = rolagem;
     if (S.sub !== 'backlog' && CAT[S.sub] || S.sub === 'visao') { try { loadPool(ym); } catch (e) { S.poolBusy = false; } }
     if (S.sub === 'visao' || S.sub === 'missort') { try { loadMiss(ym); } catch (e) { S.missBusy = false; console.warn('[GIA-INV]', e); } }
   }
   global.GIA_INV = {
-    sub: function (id) { S.sub = id; render(); },
+    sub: function (id) { S.sub = MUDOU[id] || id; render(); },
     dia: function (v) { if (v) { S.dia = v; render(); } },
     at: function (k) { S.btAt = S.btAt === k ? '' : k; render(); },
     brq: function (v) { S.brq = v; clearTimeout(S.brqT); S.brqT = setTimeout(render, 300); },
