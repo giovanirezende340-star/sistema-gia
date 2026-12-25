@@ -61,6 +61,7 @@
   /* quem não tem uma das quatro telas acima ganha, no lugar, o atalho de uma tela que ele abre */
   var RESERVA = [
     { t: 'Inventário', i: '📦', view: 'view-inventario', txt: 'Inventário' },
+    { t: 'Auditoria', i: '🛡️', view: 'view-auditoria', txt: 'Gestão de Auditoria' },
     { t: 'Erros', i: '🏷️', view: 'view-erros', txt: 'Erros de Sorting e Etiqueta' },
     { t: 'Ritmo FM', i: '🚚', view: 'view-fm-ritmo', txt: 'Ritmo (Recebimento & Carregamento)' },
     { t: 'Romaneio', i: '📁', view: 'view-romaneio', txt: 'Importar / Exportar Dia' },

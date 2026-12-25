@@ -1688,7 +1688,7 @@
   /* Função + módulos. O módulo da função já vem marcado e travado; o resto é extra e nunca vem marcado. */
   function acessoForm(m, funcao, atual, antes) {
     const box = m.querySelector('#fm-acesso'), ops = m.querySelector('#fm-ops'), alcance = m.querySelector('#fm-scope'), a = atual || {};
-    const S = { funcao: funcao || '', modulos: new Set(a.modulos || []), telas: new Set(a.telas || []) };
+    const S = { funcao: funcao || '', modulos: new Set(MOD.modulosDe(a)), telas: new Set(a.telas || []) };
     const valor = () => MOD.montar(S.funcao, ops.value, { modulos: [...S.modulos], telas: [...S.telas] });
     const nomes = (l) => l.map(esc).join(', ');
     function desenha() {
