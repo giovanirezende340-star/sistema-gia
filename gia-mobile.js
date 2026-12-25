@@ -10,13 +10,14 @@
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 
   /* ---------------- (1) celular ---------------- */
-  var css = '@media (max-width:' + BP + 'px){' +
+  /* o véu fica escondido sempre; fora do celular ele abria uma faixa vazia embaixo das telas curtas */
+  var css = '#gia-mob-veil{display:none}@media (max-width:' + BP + 'px){' +
     'html,body{max-width:100vw;overflow-x:hidden}' +
     'body{height:100dvh}' +
     '#app-shell{grid-template-columns:1fr !important;height:100dvh}' +
     '#app-shell aside.sidebar{position:fixed;top:0;left:0;bottom:0;width:min(84vw,300px);z-index:1001;transform:translateX(-105%);transition:transform .22s ease;box-shadow:0 0 40px rgba(0,0,0,.5)}' +
     '#app-shell.gia-mob-open aside.sidebar{transform:none}' +
-    '#gia-mob-veil{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000}' +
+    '#gia-mob-veil{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000}' +
     '#app-shell.gia-mob-open #gia-mob-veil{display:block}' +
     '#gia-side-toggle{display:none !important}' +
     '.gia-side-min aside.sidebar .nav-sub{display:flex !important}' +
