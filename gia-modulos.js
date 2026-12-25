@@ -1,7 +1,8 @@
 /* G.ia — acesso por módulos. Cada função já vem com o seu módulo; o Giovani soma extras (módulo inteiro ou aba avulsa).
  *
  * No cadastro (giaProfiles/<chave>/acesso): { v: 1, funcao, modulos: [...], telas: [...] }. "telas" são as abas avulsas.
- * Cadastro SEM esse campo continua valendo pelo jeito antigo (allowedViews): ninguém ganha nem perde tela ao publicar.
+ * Cadastro SEM esse campo é de antes dos módulos: abre o que já abria (allowedViews) e mais todos os módulos, até o Giovani
+ * tirar em Permissões (decisão dele, 25/12/2026). Vale só para analista, líder e gestor de Campo Grande: ver liberado().
  * Para criar módulo: uma linha em MODULOS e as abas dele em TELAS. Para criar função: uma linha em FUNCOES.
  * Isto organiza a tela. Quem protege o dado de verdade são as regras do Firebase. */
 (function (global) {
@@ -35,6 +36,8 @@
     AUX_INV: { nome: 'Auxiliar de Inventário', role: 'ANALISTA', fixos: () => ['INVENTARIO'], ops: 'LM' },
     ANALISTA_FM: { nome: 'Analista de FM', role: 'ANALISTA', fixos: () => ['FM'], ops: 'FM' },
     GESTOR: { nome: 'Gestor', role: 'GESTOR', fixos: () => [], solto: true },
+    /* cadastro antigo ajustado à mão: mantém o perfil que a pessoa já tinha */
+    ATUAL: { nome: 'Como está hoje', role: '', fixos: () => [], solto: true, soAntigo: true },
     CURSO: { nome: 'Auxiliar de Logística', nota: 'somente curso', role: 'OPERADOR_CURSO', especial: true },
     EXTERNO: { nome: 'Outro hub', nota: 'sem dados de Campo Grande', role: 'EXTERNO', especial: true },
     EXT: { nome: 'Conta técnica', nota: 'extensão ou PC de mesa', role: 'EXT', especial: true },
@@ -53,6 +56,9 @@
   const pessoa = () => { try { return currentUser; } catch (_) { return null; } };
   const porModulo = (u) => Boolean(u && u.acesso && u.acesso.v);
   const perfilAbre = (v, role) => { const r = maius(role); if (r === 'OPERADOR_CURSO' && FORA_DO_CURSO.includes(v)) return false; return !SO_PERFIL[v] || SO_PERFIL[v].includes(r); };
+  /* cadastro antigo que recebe todos os módulos. Outro hub, curso, conta técnica e operador ficam de fora */
+  const hubCG = (n) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(semAcento(n).replace(/[^a-z0-9]/g, ''));
+  const liberado = (u) => Boolean(u && !porModulo(u) && u.active !== false && ['ANALISTA', 'LIDER', 'SUPERVISOR', 'GESTOR'].includes(maius(u.role)) && hubCG(u.hubName));
   const telasDoModulo = (m, role) => TELAS.filter((t) => t[2] === m && perfilAbre(t[0], role)).map((t) => t[0]);
 
   /* abas de quem está no acesso por módulo */
@@ -68,13 +74,16 @@
     if (r === 'OPERADOR_CURSO') return todas.filter((v) => v === 'view-estudos' || (av.includes(v) && perfilAbre(v, r)));
     if (porModulo(u)) return telas(u);
     const tudo = !u.allowedViews || u.allowedViews === 'ALL' || av.includes('ALL');
-    return todas.filter((v) => (tudo || av.includes(v) || SEMPRE_ANTIGO.includes(v)) && perfilAbre(v, r));
+    const extra = liberado(u) ? TELAS.filter((t) => MODULOS[t[2]] || t[2] === 'COMUM').map((t) => t[0]) : [];
+    return todas.filter((v) => (tudo || av.includes(v) || SEMPRE_ANTIGO.includes(v) || extra.includes(v)) && perfilAbre(v, r));
   }
+  /* o acesso de um cadastro antigo escrito como módulos: abre exatamente as mesmas telas de abre(u) */
+  const atual = (u) => ({ v: 1, funcao: 'ATUAL', modulos: Object.keys(MODULOS), telas: abre(u).filter((v) => { const m = (TELAS.find((t) => t[0] === v) || [])[2]; return !MODULOS[m] && m !== 'COMUM'; }) });
   const diferenca = (antes, depois) => { const a = abre(antes), d = abre(depois); return { ganha: d.filter((v) => !a.includes(v)).map(nomeTela), perde: a.filter((v) => !d.includes(v)).map(nomeTela) }; };
 
   /* monta o que vai para o cadastro. extras = { modulos, telas } marcados à mão. acesso null = apaga o campo (função especial) */
-  function montar(funcao, ops, extras) {
-    const f = FUNCOES[funcao]; if (!f) return { erro: 'Escolha a função da pessoa.' };
+  function montar(funcao, ops, extras, papel) {
+    const base = FUNCOES[funcao], f = base && base.soAntigo ? { ...base, role: papel } : base; if (!f || !f.role) return { erro: 'Escolha a função da pessoa.' };
     const ex = extras || {}, soltas = lista(ex.telas).filter((v) => perfilAbre(v, f.role));
     if (f.especial) return { role: f.role, acesso: null, allowedViews: f.role === 'ADMIN' ? ['ALL'] : f.role === 'EXTERNO' ? TELAS_EXTERNO.slice() : f.role === 'EXT' ? ['view-fm'] : ['view-estudos', ...soltas.filter((v) => v !== 'view-estudos')] };
     const modulos = Object.keys(MODULOS).filter((m) => f.fixos(ops || '').includes(m) || lista(ex.modulos).includes(m));
@@ -85,11 +94,12 @@
   }
   /* resumo curto para a lista de acessos */
   function resumo(u) {
+    if (liberado(u)) u = { ...u, acesso: atual(u) };
     if (!porModulo(u)) return '';
     const ms = lista(u.acesso.modulos).map((m) => MODULOS[m] || m), n = lista(u.acesso.telas).length;
     return [ms.join(' + '), n ? `${n} aba${n > 1 ? 's' : ''} extra` : ''].filter(Boolean).join(' + ');
   }
-  const nomeFuncao = (u) => (porModulo(u) && FUNCOES[u.acesso.funcao] ? FUNCOES[u.acesso.funcao].nome : '');
+  const nomeFuncao = (u) => (porModulo(u) && FUNCOES[u.acesso.funcao] && !FUNCOES[u.acesso.funcao].soAntigo ? FUNCOES[u.acesso.funcao].nome : '');
 
   /* ---------- menu ---------- */
   const botao = (v) => (v === 'view-historico' ? doc.getElementById('gia-nav-hist') : doc.querySelector(`.nav-item[onclick*="'${v}'"]`));
@@ -147,5 +157,5 @@
     tenta();
   }
 
-  global.GIA_MODULOS = { MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, diferenca, montar, resumo, nomeFuncao, nomeTela, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
+  global.GIA_MODULOS = { MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, liberado, atual, diferenca, montar, resumo, nomeFuncao, nomeTela, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
 })(window);
