@@ -23,11 +23,11 @@
     ['view-auditoria-alertas', 'Alertas de Tempo & Pacotes', 'AUDITORIA'], ['view-incorretos', 'Incorretos na conferência', 'AUDITORIA'], ['view-salvamento-pacotes', 'Salvamento de Pacotes', 'AUDITORIA'],
     ['view-logs', 'Histórico & Rastreabilidade', 'AUDITORIA'], ['view-historico', 'Histórico por Data', 'PRODUTIVIDADE'],
     ['view-fm', 'FM (todas as abas)', 'FM'], ['view-fm-ritmo', 'Ritmo FM', 'FM'], ['view-radar', 'Radar G.ia (alertas)', 'FM'], ['view-reportes-ia', 'Reportes IA', 'FM'], ['view-reporte-diario', 'Reporte Diário', 'FM'], ['view-fm-extensao', 'Extensão & Instruções', 'FM'],
-    ['view-romaneio', 'Importar / Exportar Dia', 'COMUM'], ['view-estudos', 'Estudos & Assistente', 'COMUM'], ['view-idioma', 'Idioma', 'COMUM'],
+    ['view-romaneio', 'Importar / Exportar Dia', 'COMUM'], ['view-estudos', 'Estudos & Assistente', 'COMUM'], ['view-idioma', 'Idioma', 'COMUM'], ['view-pcs', 'PCs das mesas', 'COMUM'],
     ['view-config', 'Configurações (raio, capacidade)', 'AVULSA']
   ];
   /* abas que a própria tela só abre para certos perfis: não oferecer para os outros, senão o botão aparece e não funciona */
-  const SO_PERFIL = { 'view-escalas': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR'], 'view-reportes-ia': ['ADMIN', 'GESTOR'], 'view-historico': ['ADMIN'] };
+  const SO_PERFIL = { 'view-escalas': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR'], 'view-reportes-ia': ['ADMIN', 'GESTOR'], 'view-historico': ['ADMIN'], 'view-pcs': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR'] };
   const FORA_DO_CURSO = ['view-inventario', 'view-erros', 'view-descarga', 'view-xpt', 'view-incorretos', 'view-fm'];
   /* role = perfil que o banco e as telas já conhecem (não criar perfil novo: as regras do Firebase não o conhecem).
    * fixos = módulos que já vêm marcados. solto = o Giovani escolhe tudo. especial = não usa módulo, segue como sempre foi. */
