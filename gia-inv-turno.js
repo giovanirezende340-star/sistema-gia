@@ -5,6 +5,8 @@
  *   giaFm/lmTurnoReporte/<dia>/<turno> o reporte gravado
  * Única gravação: giaFm/lmTurnoReporte/<dia>/<turno>, quando a pessoa toca em Gravar, com quem gravou e a hora do servidor.
  * Cartão que nunca teve leitura fica escondido, na tela e na imagem, e aparece sozinho na primeira leitura válida (guardado neste aparelho).
+ * NÚMEROS DE PISO (backlog, XPT, Mobile, rota errada, não bipados): valem os da última contagem terminada até o dia escolhido, com a data dela.
+ *   Nunca somam contagens de dias diferentes. NÚMEROS DO DIA (TOs e descarte): só o que fechou no dia escolhido; zero lido é zero.
  * Ninguém digita número: depois disso, o que não foi lido sai "—". Pergunta sem resposta sai "Sem resposta", nunca "Sim". */
 (function (global) {
   'use strict';
@@ -30,12 +32,19 @@
 
   /* ---------- números: sempre da leitura mais nova que traz o campo ---------- */
   function recente(l, campo) { var b = null; l.forEach(function (o) { Object.keys(o || {}).forEach(function (k) { var v = o[k], t = v && v[campo] && ms(!Array.isArray(v[campo]) && v[campo].at || v.at); if (t && (!b || t > b.t)) b = { t: t, v: v[campo] }; }); }); return b; }
-  function monta(d, pisos, turno) {
-    var c = recente(pisos, 'contagens'), n = { dia: d }, tos = recente([turno], 'tos'), p = recente([turno], 'piso'), l = c ? [].concat(c.v).filter(function (x) { return x && x.dia === d && x.st === 5 && x.bkl != null; }).sort(function (a, b) { return (a.fim || 0) - (b.fim || 0); }) : [];
-    if (l.length) { n.bkl = l.reduce(function (t, x) { return t + x.bkl; }, 0); n.partes = l.map(function (x) { return nf(x.bkl); }).join(' + '); n.cont = l.length; n.bklAt = c.t; }
+  /* contagens que valem no dia d: as terminadas no dia mais novo que tem contagem, até d */
+  function contagens(d, pisos) {
+    var c = recente(pisos, 'contagens'), l = c ? [].concat(c.v).filter(function (x) { return x && x.dia && x.dia <= d && x.st === 5 && x.bkl != null; }) : [], u = l.map(function (x) { return x.dia; }).sort().pop() || '';
+    return { dia: u, at: c && c.t, l: l.filter(function (x) { return x.dia === u; }).sort(function (a, b) { return (a.fim || 0) - (b.fim || 0); }) };
+  }
+  /* turno = leitura do dia d (TOs); turnoCont = leitura do dia da contagem que vale (é a mesma quando houve contagem em d) */
+  function monta(d, pisos, turno, turnoCont) {
+    var c = contagens(d, pisos), l = c.l, n = { dia: d }, tos = recente([turno], 'tos'), p = recente([!c.dia || c.dia === d ? turno : turnoCont], 'piso'), hub = recente([turno], 'hub');
+    if (l.length) { n.bkl = l.reduce(function (t, x) { return t + x.bkl; }, 0); n.partes = l.map(function (x) { return nf(x.bkl); }).join(' + '); n.cont = l.length; n.bklAt = c.at; n.contDia = c.dia; n.contFim = l.map(function (x) { return x.fim || 0; }); }
     if (tos) { n.tos = tos.v.n; n.pac = tos.v.pac; n.desc = tos.v.desc; n.tosL = [].concat(tos.v.lista || []).filter(Boolean).slice(0, 12).map(function (x) { return [x.q, x.d ? 1 : 0, x.t]; }); n.tosAt = tos.t; }
-    if (p) { ['mobN', 'xptN', 'rota', 'falta', 'semId', 'mobDev'].forEach(function (k) { n[k] = p.v[k] == null ? null : p.v[k]; }); n.mob = p.v.mob || {}; n.xpt = p.v.xpt || {}; n.pisoCont = p.v.contagens; n.pisoAt = p.t; }
-    var ult = l.length || !c ? '' : [].concat(c.v).filter(function (x) { return x && x.st === 5 && x.bkl != null && x.dia < d; }).map(function (x) { return x.dia; }).sort().pop() || '';      /* dia sem contagem: qual foi a última */
+    if (p) { ['mobN', 'xptN', 'rota', 'falta', 'semId', 'mobDev'].forEach(function (k) { n[k] = p.v[k] == null ? null : p.v[k]; }); n.mob = p.v.mob || {}; n.xpt = p.v.xpt || {}; n.pisoCont = p.v.contagens; n.pisoAt = p.t; if (!p.v.xptOk) { n.xptN = null; n.xpt = {}; } }      /* até a 1.9.64 o XPT saía 0 sem ter sido lido */
+    if (hub && hub.v.n != null) { n.hub = hub.v.n; n.hubAt = hub.t; }
+    var ult = c.dia && c.dia < d ? c.dia : '';      /* dia sem contagem: qual foi a última */
     var err = null; Object.keys(turno || {}).forEach(function (k) { var v = turno[k]; if (v && v.erroAt && ms(v.erroAt) > (tos ? tos.t : 0) && (!err || v.erroAt > err.erroAt)) err = v; });
     return { n: JSON.parse(JSON.stringify(n)), ult: ult, erro: err ? { at: err.erroAt, msg: String(err.msg || 'erro') } : null };
   }
@@ -45,8 +54,10 @@
     S.busy = true; var alvo = S.dia, le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); };
     var seg = dia(Date.parse(alvo + 'T12:00:00-04:00') + D);      /* a leitura do dia seguinte ainda traz as contagens deste dia */
     Promise.all([le('giaFm/lmPiso/' + alvo), alvo < hoje ? le('giaFm/lmPiso/' + seg) : null, le('giaFm/lmTurno/' + alvo), le('giaFm/lmTurnoReporte/' + alvo)]).then(function (r) {
+      var u = contagens(alvo, [r[0], r[1]]).dia; return u && u < alvo ? le('giaFm/lmTurno/' + u).then(function (v) { return r.concat([v]); }) : r;
+    }).then(function (r) {
       S.busy = false; if (alvo !== S.dia) { S.at = 0; carrega(); return; }
-      var m = monta(alvo, [r[0], r[1]], r[2]); S.num = m.n; S.ult = m.ult; S.falha = m.erro; S.rep = r[3] || {}; S.erro = ''; S.lido = true; S.at = Date.now(); redesenha();
+      var m = monta(alvo, [r[0], r[1]], r[2], r[4]); S.num = m.n; S.ult = m.ult; S.falha = m.erro; S.rep = r[3] || {}; S.erro = ''; S.lido = true; S.at = Date.now(); redesenha();
     }).catch(function (e) { S.busy = false; S.at = Date.now() - 90000; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco recusou esta leitura. Toque em Sair e entre de novo com a sua senha; se continuar, avise o administrador.' : 'Sem conexão com o banco. Tentando de novo.'; redesenha(); });
   }
 
@@ -63,20 +74,21 @@
   var CONTA = ['bkl', 'tos', 'pac', 'desc', 'mobN', 'xptN', 'rota', 'falta'];
   function mudouLeitura() { var g = gravado(), r = S.rasc[chave()]; return !!(g && g.num && S.num && !(r && r.novo) && CONTA.some(function (k) { return S.num[k] != null && S.num[k] !== g.num[k]; })); }
 
-  /* cartões: [título, valor, detalhe, hora da leitura, destaque] — os mesmos na tela e na imagem */
+  /* cartões: [título, valor, detalhe, hora da leitura, destaque, contagem de onde veio] — os mesmos na tela e na imagem */
   function cartoes(n) {
     var x = Object.keys(n.xpt || {}).filter(function (k) { return n.xpt[k]; }).sort(function (a, b) { return n.xpt[b] - n.xpt[a]; }).map(function (k) { return (XPT[k] || (k === 'outro' ? 'Outro' : k)) + ' ' + nf(n.xpt[k]); }).join(' · ');
     var m = CID.map(function (c) { return c[1] + ' ' + nf((n.mob || {})[c[0]]); }).join(' · '), falta = n.pisoAt && n.cont > (n.pisoCont || 0) ? 'lido em ' + n.pisoCont + ' de ' + n.cont + ' contagens' : '';
+    var doDia = n.dia ? ' em ' + dbr(n.dia).slice(0, 5) : ' no dia', h = (n.contFim || []).map(hora), dc = !n.contDia ? '' : (h.length > 2 ? h.length + ' contagens de ' : h.length > 1 ? 'contagens de ' : 'contagem de ') + dbr(n.contDia).slice(0, 5) + ', ' + (h.length > 2 ? 'até ' + h[h.length - 1] : h.join(' e '));      /* vai no pé do cartão, no lugar da hora da leitura */
     var sem = 'sem leitura', tl = n.tosL || [], td = tl.filter(function (k) { return k[1]; }).map(function (k) { return nf(k[0]) + ' (' + hora(k[2]) + ')'; }).join(' + ');
     return [
-      ['Total backlog', n.bkl, n.bkl == null ? sem : n.cont > 1 ? n.partes + ' nas ' + n.cont + ' contagens do piso' : 'uma contagem do piso', n.bklAt, 1],
-      ['Pacotes em TO para o SoC', n.pac, n.pac == null ? sem : 'TOs fechadas no dia, já com o descarte', n.tosAt, 1],
-      ['TOs para o SoC', n.tos, n.tos == null ? sem : !n.tos ? 'nenhuma fechada no dia' : tl.length ? tl.map(function (k) { return nf(k[0]); }).join(' · ') + (n.tos > tl.length ? ' · …' : '') + ' pacotes' : 'fechadas no dia', n.tosAt],
-      ['Em TO de descarte', n.desc, n.desc == null ? sem : !n.desc ? 'nenhuma TO de descarte' : (td ? td + ', ' : '') + 'dentro dos ' + nf(n.pac), n.tosAt],
-      ['XPT no backlog', n.xptN, n.xptN == null ? sem : falta || x || 'nenhum', n.pisoAt],
-      ['Mobile Hub no backlog', n.mobN, n.mobN == null ? sem : falta || m, n.pisoAt],
-      ['Rota ou hub errado', n.rota, n.rota == null ? sem : falta || 'BRs diferentes nas contagens do dia', n.pisoAt],
-      ['Não bipados', n.falta, n.falta == null ? sem : falta || 'esperados e não lidos em nenhuma contagem', n.pisoAt]
+      ['Total backlog', n.bkl, n.bkl == null ? sem : n.contDia ? n.cont > 1 ? n.partes : 'última contagem do piso' : n.cont > 1 ? n.partes + ' nas ' + n.cont + ' contagens do piso' : 'uma contagem do piso', n.bklAt, 1, dc],
+      ['Pacotes em TO para o SoC', n.pac, n.pac == null ? sem : 'TOs fechadas' + doDia + ', já com o descarte', n.tosAt, 1],
+      ['TOs para o SoC', n.tos, n.tos == null ? sem : !n.tos ? 'nenhuma fechada' + doDia : tl.length ? tl.map(function (k) { return nf(k[0]); }).join(' · ') + (n.tos > tl.length ? ' · …' : '') + ' pacotes' : 'fechadas' + doDia, n.tosAt],
+      ['Em TO de descarte', n.desc, n.desc == null ? sem : !n.desc ? 'nenhuma TO de descarte' + doDia : (td ? td + ', ' : '') + 'dentro dos ' + nf(n.pac), n.tosAt],
+      ['XPT no backlog', n.xptN, n.xptN == null ? sem : falta || x || 'nenhum', n.pisoAt, 0, dc],
+      ['Mobile Hub no backlog', n.mobN, n.mobN == null ? sem : falta || m, n.pisoAt, 0, dc],
+      ['Rota ou hub errado', n.rota, n.rota == null ? sem : falta || 'BRs diferentes', n.pisoAt, 0, dc],
+      ['Não bipados', n.falta, n.falta == null ? sem : falta || 'esperados e não lidos em nenhuma contagem', n.pisoAt, 0, dc]
     ];
   }
 
@@ -87,7 +99,7 @@
   }
 
   /* ---------- tela ---------- */
-  var CSS = '@media(min-width:900px){#inv-turno .ip-g{grid-template-columns:repeat(4,minmax(0,1fr))}}#inv-turno .ip-g .warn{border-color:#fb923c}#inv-turno .ip-g .warn b{color:#fb923c}#inv-turno label{display:block;font-size:13px;margin-top:12px}#inv-turno input,#inv-turno textarea{width:100%;margin-top:4px;font-size:16px}#inv-turno .it-l{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#inv-turno .it-l .btn{min-height:44px}#inv-turno .on{background:#fb923c;color:#111827;border-color:#fb923c;font-weight:800}#inv-turno .it-p{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.1)}#inv-turno .it-p .btn{min-width:64px}#inv-turno .it-av{padding:10px 12px;border-radius:12px;margin:10px 0;background:rgba(245,158,11,.14);color:#fcd34d;font-size:13px;line-height:1.5}#inv-turno .it-m{font-size:12px;color:var(--text-muted);line-height:1.5}#it-img{position:fixed;inset:0;z-index:9998;background:rgba(3,7,18,.94);display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;overflow:auto}#it-img img{max-width:min(100%,1100px);border-radius:12px}';
+  var CSS = '#inv-turno .ip-g b.it-dc{display:inline;font-size:inherit;color:inherit;font-weight:600}@media(min-width:900px){#inv-turno .ip-g{grid-template-columns:repeat(4,minmax(0,1fr))}}#inv-turno .ip-g .warn{border-color:#fb923c}#inv-turno .ip-g .warn b{color:#fb923c}#inv-turno label{display:block;font-size:13px;margin-top:12px}#inv-turno input,#inv-turno textarea{width:100%;margin-top:4px;font-size:16px}#inv-turno .it-l{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#inv-turno .it-l .btn{min-height:44px}#inv-turno .on{background:#fb923c;color:#111827;border-color:#fb923c;font-weight:800}#inv-turno .it-p{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.1)}#inv-turno .it-p .btn{min-width:64px}#inv-turno .it-av{padding:10px 12px;border-radius:12px;margin:10px 0;background:rgba(245,158,11,.14);color:#fcd34d;font-size:13px;line-height:1.5}#inv-turno .it-m{font-size:12px;color:var(--text-muted);line-height:1.5}#it-img{position:fixed;inset:0;z-index:9998;background:rgba(3,7,18,.94);display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;overflow:auto}#it-img img{max-width:min(100%,1100px);border-radius:12px}';
   var bot = function (a, v, t, on, cls) { return '<button type="button" class="btn ' + (cls || 'btn-secondary') + (on ? ' on' : '') + '" aria-pressed="' + !!on + '" data-it="' + a + '" data-v="' + v + '">' + t + '</button>'; };
   var av = function (t) { return '<div class="it-av">' + t + '</div>'; };
   function html() {
@@ -97,8 +109,8 @@
     var topo = '<div class="fm-glass"><div class="it-l"><b>Dia</b>' + bot('dia', hoje, 'Hoje', S.dia === hoje) + bot('dia', ontem, 'Ontem', S.dia === ontem) + '<b style="margin-left:8px">Turno</b>' + ['T1', 'T2', 'T3'].map(function (t) { return bot('turno', t, t + (S.rep[t] ? ', gravado' : ''), S.turno === t); }).join('') + '</div></div>';
     if (S.erro) topo += av(esc(S.erro)); else if (!S.lido) topo += '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
     if (S.falha) topo += av('A última leitura do SPX falhou em ' + quando(S.falha.at) + ': ' + esc(S.falha.msg) + '. Ficam os últimos números bons.');
-    if (S.ult && !S.erro) topo += av('Nenhuma contagem do piso de <b>' + dbr(S.dia).slice(0, 5) + '</b> terminou até a última leitura. A mais recente é de <b>' + dbr(S.ult).slice(0, 5) + '</b>. ' + (S.dia === hoje && S.ult === ontem ? bot('dia', ontem, 'Ver o reporte de ontem') : ''));
-    var vis = visiveis(n), num = !vis.length ? '' : '<div class="ip-g">' + vis.map(function (x) { return (global.GIA_INV_PISO ? GIA_INV_PISO.peca : V.kpi)(x[0], nf(x[1]), esc(x[2]) + (x[3] ? '<br>lido em ' + quando(x[3]) : ''), x[1] == null ? '' : x[4] ? 'warn' : ''); }).join('') + '</div><div class="it-m">Estes números vêm do SPX e não podem ser digitados.' + (n.semId ? ' ' + nf(n.semId) + ' BRs do backlog saíram do hub antes da leitura: não dá para dizer se eram do Mobile.' : '') + '</div>' +
+    if (S.ult && !S.erro) topo += av('Nenhuma contagem do piso terminou em <b>' + dbr(S.dia).slice(0, 5) + '</b>. Os números do piso são os da última, de <b>' + dbr(S.ult).slice(0, 5) + '</b>, e só mudam com uma contagem nova. As TOs e o descarte são só de ' + dbr(S.dia).slice(0, 5) + '.');
+    var vis = visiveis(n), num = !vis.length ? '' : '<div class="ip-g">' + vis.map(function (x) { return (global.GIA_INV_PISO ? GIA_INV_PISO.peca : V.kpi)(x[0], nf(x[1]), esc(x[2]) + (x[5] && x[1] != null ? '<br><b class="it-dc">' + x[5] + '</b>' : '') + (x[3] ? '<br>lido em ' + quando(x[3]) : ''), x[1] == null ? '' : x[4] ? 'warn' : ''); }).join('') + '</div><div class="it-m">Estes números vêm do SPX e não podem ser digitados.' + (n.hub != null ? ' No hub agora, pelo SPX: <b>' + nf(n.hub) + '</b> pacotes recebidos e ainda sem saída, lido em ' + quando(n.hubAt) + '. Inclui os que a contagem não bipou, por isso é diferente do backlog.' : '') + (n.semId ? ' ' + nf(n.semId) + ' BRs do backlog já tinham saído do hub quando o Mobile foi lido: não dá para dizer se eram dele.' : '') + '</div>' +
       (mudouLeitura() ? av('O SPX já tem números mais novos do que os gravados neste reporte. ' + bot('novo', 1, 'Usar a leitura nova')) : '');
     if (!S.turno) return '<div id="inv-turno">' + topo + num + av('Escolha o turno para responder as perguntas e gerar a imagem.') + '</div>';
     var perg = '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Perguntas do turno ' + S.turno + '</div>' + PERG.map(function (p) { var v = f.resp[p[0]]; return '<div class="it-p"><span>' + p[1] + (v == null ? ' <small style="color:#94a3b8">sem resposta</small>' : '') + '</span><span class="it-l">' + bot('r', p[0] + ':1', 'Sim', v === 1) + bot('r', p[0] + ':0', 'Não', v === 0) + '</span></div>'; }).join('') + '<div class="it-m" style="margin-top:8px">Tocar de novo na mesma resposta limpa. Sem resposta sai como "Sem resposta" na imagem.</div></div>';
@@ -140,7 +152,7 @@
     vis.forEach(function (k, i) {
       var px = 56 + (i % 4) * 376, py = 160 + Math.floor(i / 4) * 232, cor = k[1] == null ? '#94a3b8' : k[4] ? '#fb923c' : '#38bdf8';
       x.fillStyle = '#1b2436'; x.strokeStyle = k[4] ? '#fb923c' : '#3b475c'; x.lineWidth = 2; x.beginPath(); if (x.roundRect) x.roundRect(px, py, 360, 214, 18); else x.rect(px, py, 360, 214); x.fill(); x.stroke();
-      T(k[0], px + 20, py + 38, 24, '#e2e8f0'); T(nf(k[1]), px + 20, py + 106, 66, cor, 700); fonte(19); linhas(k[2], 324, 2).forEach(function (l, j) { T(l, px + 20, py + 136 + j * 24, 19, '#cbd5e1'); }); if (k[3]) T('lido em ' + quando(k[3]), px + 20, py + 198, 16, '#94a3b8');
+      T(k[0], px + 20, py + 38, 24, '#e2e8f0'); T(nf(k[1]), px + 20, py + 106, 66, cor, 700); fonte(19); linhas(k[2], 324, 2).forEach(function (l, j) { T(l, px + 20, py + 136 + j * 24, 19, '#cbd5e1'); }); if (k[3]) T(k[5] && k[1] != null ? k[5] : 'lido em ' + quando(k[3]), px + 20, py + 198, 16, '#94a3b8');
     });
     x.save(); x.translate(0, -sobe);
     T('Respostas do responsável', 56, 668, 26, '#fff', 700); PERG.forEach(function (p, i) { var v = f.resp[p[0]], y = 714 + i * 44; T(p[1], 56, y, 24, '#fff'); T(v === 1 ? 'Sim' : v === 0 ? 'Não' : 'Sem resposta', 830, y, 24, v === 1 ? '#4ade80' : v === 0 ? '#fb923c' : '#94a3b8', 700, 'right'); x.fillStyle = '#334155'; x.fillRect(56, y + 13, 774, 1); });
@@ -178,6 +190,6 @@
   global.GIA_INV_TURNO = {
     html: html, aoMudar: function (f) { redesenha = f; },
     digitando: function () { var a = doc.activeElement; return !!(a && a.getAttribute && a.getAttribute('data-it-c') && a.closest('#inv-turno')); },
-    state: S, monta: monta, desenha: desenha
+    state: S, monta: monta, contagens: contagens, desenha: desenha
   };
 })(typeof window !== 'undefined' ? window : globalThis);
