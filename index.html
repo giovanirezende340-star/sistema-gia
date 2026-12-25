@@ -398,6 +398,8 @@
     @media(max-width:600px) { .content-scroll { padding:12px; } .day-heading h1 { font-size:22px; } .day-kpis { grid-template-columns:1fr; } .day-chart-body { flex-direction:column; } .day-chart-legend { width:100%; } }
   </style>
   <link rel="stylesheet" href="gia-visual.css?v=1" />
+  <!-- carregado aqui, antes do gia-central.js; a cópia ?v=4 que ele pede depois não faz nada (GIA_ROMSTASH já existe) -->
+  <script src="gia-romstash.js?v=5"></script>
 </head>
 <body>
 
@@ -5955,6 +5957,9 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
   if(!file) { alert('Selecione um arquivo CSV, TXT ou XLSX primeiro.'); return null; }
   const ondaArq = giaOndaDoArquivo(file.name);
   if (ondaArq && ondaArq !== shift && !(ondaArq === 'AM' && shift !== 'PM') && !confirm(`O nome deste arquivo é do ${ondaArq}, mas a onda marcada é ${shift}.\n\nCarregar mesmo assim no ${shift}?`)) return null;
+  /* já existe romaneio deste dia e desta onda: pergunta antes de ler o arquivo. "Não" = nada muda. */
+  if (window.GIA_CENTRAL?.confereJaCarregado && !(await window.GIA_CENTRAL.confereJaCarregado(shift))) return null;
+  if (window.GIA_IMPORT_STATE.busy) return null;
   const started=performance.now();
   const controls=[...document.querySelectorAll('#view-romaneio button,#romaneio-turno,#file-romaneio')].map(el=>[el,el.disabled]);
   window.GIA_IMPORT_STATE={busy:true,stage:'read',percent:0,startedAt:new Date().toISOString(),shift,progressEvents:0};
@@ -5983,7 +5988,7 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
   } catch(error) {
     Object.assign(window.GIA_IMPORT_STATE,{busy:false,error:error.message || String(error),elapsedMs:performance.now()-started});
     giaSetImportProgress({stage:'error',message:window.GIA_IMPORT_STATE.error});
-    alert('Importação rejeitada: '+window.GIA_IMPORT_STATE.error);
+    if (!error.nadaMudou) alert('Importação rejeitada: '+window.GIA_IMPORT_STATE.error);
     return null;
   } finally { controls.forEach(([el,disabled])=>{el.disabled=disabled;el.setAttribute('aria-busy','false');}); }
 };
