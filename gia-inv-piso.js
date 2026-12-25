@@ -1,6 +1,6 @@
 /* G.ia — Analista de Inventário (LM): o que está errado no piso, por que e o que fazer agora.
  * Módulo separado: só depende do Firebase e do gia-lmviz.js. O gia-inventario.js apenas chama GIA_INV_PISO.html(sub).
- * Lê o que a extensão 1.9.51 põe em:
+ * Lê o que a extensão 1.9.52 põe em:
  *   giaFm/lmPiso/<dia>/<pc>       totais das contagens do Parcel Sweeper, das entregas do dia e dos removidos de ontem
  *   giaFm/lmPisoLista/ultima      resumo da última contagem com pelo menos 20% bipado
  *   giaFm/lmPisoFifo/ultima       atrasados: sem rota, com rota, e roteirizados que não saíram no dia
@@ -73,7 +73,7 @@
     if (S.erro) return aviso(esc(S.erro));
     if (!S.lido) return '<div style="padding:12px;color:var(--text-muted)">Carregando a leitura do piso…</div>';
     if (S.falha) return aviso('A leitura do SPX falhou ' + quando(S.falha.erroAt) + ': ' + esc(S.falha.msg || 'erro') + '. Os números mostram "—" ou a última leitura boa.');
-    return S.piso || S.lista ? '' : aviso('Ainda sem leitura do piso. Ela vem do PC do LM, com o SPX aberto e a extensão 1.9.51. Até lá os números mostram "—".');
+    return S.piso || S.lista ? '' : aviso('Ainda sem leitura do piso. Ela vem do PC do LM, com o SPX aberto e a extensão 1.9.52. Até lá os números mostram "—".');
   }
   function origem() {
     var l = S.lista; if (!l) return '';
@@ -96,10 +96,10 @@
     insucesso: ['Voltaram da rota hoje', ['insucesso']], endereco: ['Endereço errado', ['insucesso'], function (a) { return motivo(a[1])[1] === 'Endereço'; }],
     removidos: ['Removidos da rota ontem', ['removidos']], naocoube: ['Não coube no veículo, ontem', ['removidos'], function (a) { return a[1] === 'naocoube'; }]
   };
-  var REM = { naocoube: ['Não coube no veículo', '#f97316'], faltante: ['Marcado como faltante', '#ef4444'], insucesso: ['Voltou da rota', '#a78bfa'], piso: ['Bipado de volta no piso', '#38bdf8'], outro: ['Outro evento no SPX', '#94a3b8'], sem: ['Sem motivo no SPX', '#94a3b8'] };
+  var REM = { naocoube: ['Não coube no veículo', '#f97316'], duplicado: ['Pacote duplicado', '#38bdf8'], etiqueta: ['Etiqueta avariada', '#eab308'], avaria: ['Avaria', '#ef4444'], faltante: ['Marcado como faltante', '#ef4444'], insucesso: ['Voltou da rota', '#a78bfa'], piso: ['Bipado de volta no piso', '#38bdf8'], outro: ['Motivo a conferir no SPX', '#94a3b8'], sem: ['Sem motivo no SPX', '#94a3b8'] };
   Object.keys(REM).forEach(function (k) { if (!ABRE['rem_' + k]) ABRE['rem_' + k] = ['Removidos ontem: ' + REM[k][0].toLowerCase(), ['removidos'], function (a) { return a[1] === k; }]; });
   var tempo = function (v) { var n = Number(v); return v === '' || v == null || isNaN(n) ? '' : n < 24 ? n + ' h' : Math.floor(n / 24) + 'd ' + (n % 24) + 'h'; };
-  var ONDE = { piso: 'no piso', motorista: 'com o motorista', avaria: 'avariado', entregue: 'entregue no SPX', conferir: 'conferir' }, PQ = { naocoube: 'não coube no veículo', faltante: 'marcado como faltante' };
+  var ONDE = { piso: 'no piso', motorista: 'com o motorista', avaria: 'avariado', entregue: 'entregue no SPX', conferir: 'conferir' }, PQ = { naocoube: 'não coube no veículo', duplicado: 'pacote duplicado', etiqueta: 'etiqueta avariada', avaria: 'avaria', outra: 'ocorrência a conferir no SPX', faltante: 'marcado como faltante' };
   var dh = function (t) { t = Number(t); return t ? dm(dia(t * 1000)) + ' às ' + hora(t) : ''; };
   function rotaDe(a) {
     var rot = a[5] === '1' ? 'Roteirizado: sim' + (a[7] ? ', rota de ' + dm(a[7]) : '') + (a[6] ? ' · ' + a[6] : '') : a[5] === '0' ? 'Roteirizado: não' : 'Roteirizado: —', o = ONDE[a[8]];
@@ -144,7 +144,7 @@
       if (v.ok) { x.v = v; x.st = 'ok'; } else { x.st = 'falha'; x.erro = 'O SPX não respondeu: ' + (v.msg || 'erro') + '.'; }
       tela(); solta();
     }, function () { x.st = 'falha'; x.erro = 'Seu perfil não tem permissão para ver o trajeto.'; tela(); });
-    var t = setTimeout(function () { x.st = 'falha'; x.erro = 'O PC do LM não respondeu. Ele precisa estar ligado, com o SPX aberto e a extensão 1.9.51.'; tela(); solta(); }, ESPERA);
+    var t = setTimeout(function () { x.st = 'falha'; x.erro = 'O PC do LM não respondeu. Ele precisa estar ligado, com o SPX aberto e a extensão 1.9.52.'; tela(); solta(); }, ESPERA);
     S.solta = function () { clearTimeout(t); try { ref.off('value', h); } catch (_) {} };
   }
   function solta() { var f = S.solta; S.solta = null; if (f) f(); }
@@ -163,13 +163,14 @@
     r.fazer = r.conf && faixa(r.vis) !== faixa(r.vis + r.conf) ? ['Conferir antes de decidir', nf(r.vis) + ' visita(s) certa(s) e ' + nf(r.conf) + ' volta(s) com motivo a conferir.', '#94a3b8'] : r.vis >= 3 ? ['Passar para o analista decidir', 'Já teve 3 visitas ou mais.', '#ef4444'] : r.vis === 2 ? ['Tratar o endereço agora', 'Já teve 2 visitas. A 3ª é a última antes do analista.', '#f97316'] : r.vis === 1 ? ['Seguir para nova tentativa', 'Teve só 1 visita.', '#22c55e'] : ['Nenhuma visita registrada', 'O pacote ainda não teve tentativa de entrega.', '#38bdf8'];
     return r;
   }
-  var EV = { 1: ['Recebido no hub', '#22c55e'], 1006: ['Entrou na lista para roteirizar', '#38bdf8'], 1007: ['Saiu da lista para roteirizar', '#94a3b8'], 50: ['Colocado numa rota', '#38bdf8'], 2: ['Saiu para entrega', '#a78bfa'], 4: ['Entregue', '#22c55e'], 5: ['Voltou da rota', '#f97316'], 580: ['Bipado no piso', '#eab308'], 581: ['Marcado como faltante', '#ef4444'], 574: ['Não coube no veículo', '#f97316'], 646: ['Não coube no veículo', '#f97316'], 650: ['Não coube no veículo', '#f97316'], 575: ['Ocorrência resolvida', '#94a3b8'], 11: ['Perdido', '#ef4444'], 12: ['Avariado', '#ef4444'], 26: ['Descartado', '#ef4444'], 550: ['Em liquidação', '#38bdf8'], 551: ['Liquidado', '#38bdf8'], 867: ['STF, Receita Federal', '#38bdf8'] };
+  var EV = { 1: ['Recebido no hub', '#22c55e'], 1006: ['Entrou na lista para roteirizar', '#38bdf8'], 1007: ['Saiu da lista para roteirizar', '#94a3b8'], 50: ['Colocado numa rota', '#38bdf8'], 2: ['Saiu para entrega', '#a78bfa'], 4: ['Entregue', '#22c55e'], 5: ['Voltou da rota', '#f97316'], 580: ['Bipado no piso', '#eab308'], 581: ['Marcado como faltante', '#ef4444'], 570: ['Ocorrência no SPX', '#f97316'], 574: ['Ocorrência no SPX', '#f97316'], 646: ['Ocorrência no SPX', '#f97316'], 648: ['Ocorrência no SPX', '#f97316'], 650: ['Ocorrência no SPX', '#f97316'], 575: ['Ocorrência resolvida', '#94a3b8'], 11: ['Perdido', '#ef4444'], 12: ['Avariado', '#ef4444'], 26: ['Descartado', '#ef4444'], 550: ['Em liquidação', '#38bdf8'], 551: ['Liquidado', '#38bdf8'], 867: ['STF, Receita Federal', '#38bdf8'] };
   /* a mesma regra da extensão (giaPisoResumo), para o BR aberto: última rota, se saiu no dia e onde o último registro mostra o pacote */
   function rotaBR(ev, agora) {
     var i = -1; ev.forEach(function (e, k) { if (e.s === 50) i = k; });
-    var dep = i < 0 ? [] : ev.slice(i + 1), sai = dep.filter(function (e) { return e.s === 2; })[0], tem = function (l) { return dep.some(function (e) { return l.indexOf(e.s) >= 0; }); }, volta = ev.filter(function (e) { return e.s === 5; }).pop(), u = ev.filter(function (e) { return [50, 575, 1006, 1007].indexOf(e.s) < 0; }).pop() || ev[ev.length - 1];
-    var d = i < 0 ? '' : dia((ev[i].t + 8 * 3600) * 1000), sd = sai ? dia(sai.t * 1000) : '', on = volta && volta.m === 181 ? 'avaria' : { 1: 'piso', 580: 'piso', 574: 'piso', 646: 'piso', 650: 'piso', 2: 'motorista', 4: 'entregue', 12: 'avaria' }[u.s] || 'conferir';
-    return ['', '', '', '', '', i < 0 ? '0' : '1', i < 0 ? '' : ev[i].at || '', d, on, tem([574, 646, 650]) ? 'naocoube' : tem([581]) ? 'faltante' : '', u.s, u.t, d && d < dia(agora) && (!sd || sd > d) && on !== 'entregue' ? '1' : '', sd];
+    var dep = i < 0 ? [] : ev.slice(i + 1), sai = dep.filter(function (e) { return e.s === 2; })[0], tem = function (l) { return dep.some(function (e) { return l.indexOf(e.s) >= 0; }); }, volta = ev.filter(function (e) { return e.s === 5; }).pop(), u = ev.filter(function (e) { return [50, 570, 574, 575, 646, 648, 650, 1006, 1007].indexOf(e.s) < 0; }).pop() || ev[ev.length - 1];
+    var qs = dep.map(function (e) { return e.q; }).filter(Boolean), oc = qs.filter(function (q) { return q !== 'outra'; }).pop() || qs[0] || '';
+    var d = i < 0 ? '' : dia((ev[i].t + 8 * 3600) * 1000), sd = sai ? dia(sai.t * 1000) : '', on = volta && volta.m === 181 ? 'avaria' : { 1: 'piso', 580: 'piso', 2: 'motorista', 4: 'entregue', 12: 'avaria' }[u.s] || 'conferir';
+    return ['', '', '', '', '', i < 0 ? '0' : '1', i < 0 ? '' : ev[i].at || '', d, on, oc || (tem([581]) ? 'faltante' : ''), u.s, u.t, d && d < dia(agora) && (!sd || sd > d) && on !== 'entregue' ? '1' : '', sd];
   }
   function corpoBR() {
     var x = S.traj[S.ab.br] || {}, v = x.v, h = '';
@@ -181,12 +182,12 @@
     h += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><span style="font-size:13px;color:var(--text-muted)">Consultado no SPX <b style="color:var(--text-main)">' + quando(q.toISOString()) + '</b></span>' + bt + '</div>';
     if (!ev.length) return h + aviso('O histórico deste BR veio vazio do SPX. Confira direto no SPX.');
     var t = tentativas(ev), ult = ev[ev.length - 1], horas = Math.floor((v.at / 1000 - ev[0].t) / 3600), linhas = [];
-    ev.forEach(function (e) { var n = (EV[e.s] || ['Evento ' + e.s])[0], a = linhas[linhas.length - 1]; if (a && a.n === n && e.s !== 5 && e.t - a.e.t < 300) { if (!a.e.o && e.o) a.e.o = e.o; return; } linhas.push({ n: n, e: { t: e.t, s: e.s, m: e.m, k: e.k, at: e.at, o: e.o, rapido: e.rapido } }); });
+    ev.forEach(function (e) { var n = (EV[e.s] || ['Evento ' + e.s])[0], a = linhas[linhas.length - 1]; if (a && a.n === n && e.s !== 5 && e.t - a.e.t < 300) { if (e.q && (!a.e.q || a.e.q === 'outra')) a.e.q = e.q; if (!a.e.o && e.o) a.e.o = e.o; return; } linhas.push({ n: n, e: { t: e.t, s: e.s, m: e.m, k: e.k, at: e.at, o: e.o, q: e.q, rapido: e.rapido } }); });
     h += '<div class="fm-kpis">' + kpi('No hub desde', new Date(ev[0].t * 1000).toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' }), 'às ' + hora(ev[0].t) + ' · há ' + tempo(horas), horas >= 96 ? 'bad' : horas >= 24 ? 'warn' : 'ok') + kpi('Visitas', nf(t.vis), 'o motivo indica que foi ao endereço', t.vis >= 2 ? 'warn' : '') + kpi('Voltas sem visita', nf(t.sem), 'não contam como tentativa', '') + kpi('A conferir', nf(t.conf), 'motivo com regra a definir', '') + '</div>' +
       '<div class="fm-glass" style="border-left:5px solid ' + t.fazer[2] + '"><div class="fm-gt">O que fazer</div><div style="font-size:18px;font-weight:800;margin:6px 0">' + t.fazer[0] + '</div><div style="font-size:13px;color:var(--text-muted)">' + t.fazer[1] + '</div>' + (t.sinais.length ? '<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.6">' + t.sinais.map(function (z) { return '<li>' + z + '</li>'; }).join('') + '</ul>' : '') + '</div>';
     var rb = rotaBR(ev, v.at), rl = rotaDe(rb).filter(Boolean);
     h += '<div class="fm-glass" style="margin-top:12px' + (rb[12] ? ';border-left:5px solid #ef4444' : '') + '"><div class="fm-gt">Rota e onde está</div>' + rl.map(function (z) { return '<div style="font-size:14px;line-height:1.7' + (/^Alerta/.test(z) ? ';color:#fca5a5;font-weight:700' : '') + '">' + esc(z) + '</div>'; }).join('') + '</div>';
-    h += caixa('Trajeto, da chegada até a consulta', '<div style="margin-top:8px">' + linhas.map(function (l, i) { var e = l.e, dd = dia(e.t * 1000), nd = !i || dia(linhas[i - 1].e.t * 1000) !== dd, sub = e.s === 5 ? 'Motivo: ' + motivo(e.m)[0] + ' · ' + (e.k === 'vis' ? 'conta como visita' : e.k === 'conf' ? 'a conferir' : 'não conta como visita') + (e.rapido ? ' · ' + e.rapido + ' min depois da saída' : '') : e.at || ''; return (nd ? '<div class="ip-d">' + dm(dd) + '</div>' : '') + '<div class="ip-e"><span>' + hora(e.t) + '</span><i style="background:' + (EV[e.s] || [0, '#94a3b8'])[1] + '"></i><span><b>' + l.n + '</b>' + (sub ? '<br><small>' + esc(sub) + '</small>' : '') + (e.o ? '<br><small>' + esc(e.o) + '</small>' : '') + '</span></div>'; }).join('') + '</div>');
+    h += caixa('Trajeto, da chegada até a consulta', '<div style="margin-top:8px">' + linhas.map(function (l, i) { var e = l.e, dd = dia(e.t * 1000), nd = !i || dia(linhas[i - 1].e.t * 1000) !== dd, sub = e.s === 5 ? 'Motivo: ' + motivo(e.m)[0] + ' · ' + (e.k === 'vis' ? 'conta como visita' : e.k === 'conf' ? 'a conferir' : 'não conta como visita') + (e.rapido ? ' · ' + e.rapido + ' min depois da saída' : '') : e.q ? 'Motivo: ' + (PQ[e.q] || PQ.outra) : e.at || ''; return (nd ? '<div class="ip-d">' + dm(dd) + '</div>' : '') + '<div class="ip-e"><span>' + hora(e.t) + '</span><i style="background:' + (EV[e.s] || [0, '#94a3b8'])[1] + '"></i><span><b>' + l.n + '</b>' + (sub ? '<br><small>' + esc(sub) + '</small>' : '') + (e.o ? '<br><small>' + esc(e.o) + '</small>' : '') + '</span></div>'; }).join('') + '</div>');
     return h + nota('Último registro: ' + (EV[ult.s] || ['evento ' + ult.s])[0].toLowerCase() + ', ' + quando(new Date(ult.t * 1000).toISOString()) + '. Os sinais servem para conferir, não são prova contra ninguém. Quem decide e mexe no SPX é a pessoa.');
   }
   function tela() {
@@ -243,7 +244,7 @@
         linha(sit('avaria'), 'Avaria', 'O SPX marca o pacote como danificado.', 'Levar para a área de tratativas.', ab('avaria'), AM),
         linha(n('outroHub'), 'Outro hub', 'O SPX pede para mandar à estação correta.', 'Mandar para a estação certa.', ab('outroHub'), AM),
         linha(end, 'Endereço errado', r ? 'Voltaram hoje por endereço não encontrado ou mudança.' : 'Sem leitura das entregas de hoje.', 'Abrir o BR e ver as tentativas.', ab('endereco'), LR),
-        linha(R && R.n != null ? rm.naocoube || 0 : null, 'Não coube no veículo', R && R.n != null ? 'Removidos ontem, ' + dm(R.dia) + (inteiro ? '.' : ', leitura em andamento.') : 'Sem leitura dos removidos de ontem.', 'Colocar na próxima rota.', ab('naocoube'), LR),
+        linha(R && R.n != null ? rm.naocoube || 0 : null, 'Não coube no veículo', R && R.n != null ? 'Removidos ontem, ' + dm(R.dia) + (inteiro ? '.' : ', leitura em andamento.') + (rm.outro ? ' Outros ' + nf(rm.outro) + ' com motivo a conferir.' : '') : 'Sem leitura dos removidos de ontem.', 'Colocar na próxima rota.', ab('naocoube'), LR),
         linha(sit('entregue'), 'Entregues no SPX, mas no piso', 'O SPX já marcava entregue quando o pacote foi bipado aqui.', 'Separar e conferir o histórico do BR.', ab('entregues'), VM),
         linha(r ? r.ins : null, 'Voltaram da rota hoje', top ? 'Motivo que mais aparece: ' + motivo(top)[0].toLowerCase() + ' (' + nf(r.motivos[top]) + ').' : r ? 'Insucesso de entrega.' : 'Sem leitura das entregas de hoje.', 'Ver os motivos e tratar.', ab('insucesso'), AM),
         linha(sit('stf'), 'STF, Receita Federal', 'Confiscados. Ficam fora da conta de roteirizar.', 'Deixar separados.', ab('stf'), AZ)]],
