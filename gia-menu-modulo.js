@@ -32,13 +32,15 @@
     '#app-shell.gm-on:not(.mesa-only) #gm-menu{display:flex}#app-shell.gm-on #mainSidebar .nav-menu{display:none !important}' +
     '#gm-menu button{width:100%;background:transparent;border:0;color:var(--text-main);font:inherit;font-size:13.5px;font-weight:600;text-align:left;cursor:pointer;padding:9px 12px;border-radius:8px;display:flex;align-items:center;gap:8px;margin-bottom:2px}' +
     '#gm-menu button:hover{background:rgba(56,189,248,.08)}#gm-menu button.on{background:rgba(56,189,248,.14);color:var(--primary)}#gm-menu button:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}' +
-    '#gm-menu svg{flex-shrink:0;display:block}#gm-menu .gm-volta{color:var(--text-muted)}#gm-menu .gm-volta:hover{color:var(--text-main)}' +
+    '#gm-menu svg{flex-shrink:0;display:block}#gm-menu .gm-volta{color:var(--text-main)}' +
     '#gm-menu .gm-nome{padding:10px 12px 6px;font-size:15px;font-weight:700}#gm-menu .gm-sep{padding:12px 12px 4px;font-size:11.5px;color:var(--text-muted)}' +
+    /* "Módulos" e o nome ficam presos no alto quando a lista rola */
+    '#gm-menu .gm-topo{position:sticky;top:0;z-index:2;margin:-12px -10px 0;padding:12px 10px 0;background:var(--bg-sidebar)}' +
     '#gm-menu i{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;font-style:normal;font-size:11px;font-weight:800;padding:1px 7px}' +
     /* no menu geral, módulo é porta de entrada: um clique abre, sem lista por baixo */
     '#mainSidebar .nav-parent[data-gm]+.nav-sub{display:none !important}#mainSidebar .nav-parent[data-gm]>span:last-child{font-size:0}#mainSidebar .nav-parent[data-gm]>span:last-child::after{content:"\\203A";font-size:18px;line-height:1;color:var(--text-muted)}' +
     '.gm-raiz>.fm-main>.fm-layout>.fm-side.fm-side.fm-side{display:none !important}.gm-raiz>.fm-main>.fm-layout{grid-template-columns:minmax(0,1fr) !important}' +
-    '@media (min-width:821px){.gia-side-min #gm-menu{padding:12px 8px}.gia-side-min #gm-menu button{justify-content:center;padding:10px 0;position:relative}.gia-side-min #gm-menu span,.gia-side-min #gm-menu .gm-nome{display:none}' +
+    '@media (min-width:821px){.gia-side-min #gm-menu{padding:12px 8px}.gia-side-min #gm-menu .gm-topo{margin:-12px -8px 0;padding:12px 8px 0}.gia-side-min #gm-menu button{justify-content:center;padding:10px 0;position:relative}.gia-side-min #gm-menu span,.gia-side-min #gm-menu .gm-nome{display:none}' +
     '.gia-side-min #gm-menu .gm-sep{font-size:0;padding:0;margin:7px 8px;border-top:1px solid var(--border)}.gia-side-min #gm-menu i{position:absolute;top:2px;right:2px;padding:0 5px;font-size:10px}}';
 
   function grupo(m) { return m.grupo ? $(m.grupo) : grupoDe(m.botao); }
@@ -68,7 +70,7 @@
     MODULOS.forEach(function (x) { var r = x.raiz && $(x.raiz); if (r) r.classList.toggle('gm-raiz', x === m); });
     s.classList.toggle('gm-on', !!m && !S.geral);
     var nome = m ? limpo((grupo(m).querySelector('.nav-parent > span') || {}).textContent) : '';
-    var h = !m ? '' : '<button type="button" class="gm-volta" data-volta title="Módulos">' + (global.GIA_ICONES ? global.GIA_ICONES.svg('modulos') : '‹') + '<span>Módulos</span></button><div class="gm-nome">' + esc(nome) + '</div>' + l.map(function (x, i) {
+    var h = !m ? '' : '<div class="gm-topo"><button type="button" class="gm-volta" data-volta title="Módulos">' + (global.GIA_ICONES ? global.GIA_ICONES.svg('modulos') : '‹') + '<span>Módulos</span></button><div class="gm-nome">' + esc(nome) + '</div></div>' + l.map(function (x, i) {
       return x.el ? '<button type="button" class="' + (x.on ? 'on' : '') + '" data-i="' + i + '" title="' + esc(x.t) + '"' + (x.on ? ' aria-current="page"' : '') + '>' + icone(x.t) + '<span>' + esc(x.t) + '</span>' + (x.n ? '<i>' + esc(x.n) + '</i>' : '') + '</button>' : '<div class="gm-sep">' + esc(x.sep) + '</div>'; }).join('');
     if (h === S.html) return;
     var f = doc.activeElement && caixa.contains(doc.activeElement) ? doc.activeElement.getAttribute('data-i') : null;
@@ -77,7 +79,7 @@
   function fechaGaveta() { var s = $('app-shell'); if (s) s.classList.remove('gia-mob-open'); }
   function clique(e) {
     var b = e.target.closest('button'), v = aberta(); if (!b || !S.mod || !v) return;
-    if (b.hasAttribute('data-volta')) { S.geral = true; pinta(); var p = [].find.call(doc.querySelectorAll('#mainSidebar .nav-parent'), function (x) { return x.getClientRects().length; }); if (p) p.focus(); return; }
+    if (b.hasAttribute('data-volta')) { S.geral = true; pinta(); $('mainSidebar').scrollTop = 0; var p = [].find.call(doc.querySelectorAll('#mainSidebar .nav-parent'), function (x) { return x.getClientRects().length; }); if (p) p.focus(); return; }
     var x = itens(S.mod, v.id)[+b.getAttribute('data-i')]; if (x && x.el) { x.el.click(); var c = doc.querySelector('.content-scroll'); if (c) c.scrollTop = 0; } fechaGaveta(); pinta();
   }
   /* clique no nome de um módulo, no menu geral: entra nele. No que já está aberto, só volta ao menu dele, sem trocar de tela */
