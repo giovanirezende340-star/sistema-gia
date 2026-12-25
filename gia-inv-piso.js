@@ -101,6 +101,12 @@
   };
   var REM = { naocoube: ['Não coube no veículo', '#f97316'], duplicado: ['Pacote duplicado', '#38bdf8'], etiqueta: ['Etiqueta avariada', '#eab308'], avaria: ['Avaria', '#ef4444'], endereco: ['Problema no endereço', '#f97316'], devolucao: ['Devolução iniciada', '#38bdf8'], rede: ['Mudança na rede do SPX', '#94a3b8'], faltante: ['Marcado como faltante', '#ef4444'], insucesso: ['Voltou da rota', '#a78bfa'], piso: ['Bipado de volta no piso', '#38bdf8'], outro: ['Motivo a conferir no SPX', '#94a3b8'], sem: ['Sem motivo no SPX', '#94a3b8'] };
   Object.keys(REM).forEach(function (k) { if (!ABRE['rem_' + k]) ABRE['rem_' + k] = ['Removidos ontem: ' + REM[k][0].toLowerCase(), ['removidos'], function (a) { return a[1] === k; }]; });
+  /* aba dona de cada lista de BRs. Quem recebeu só algumas abas (gia-modulos.js) vê o número no cartão, mas só abre a lista de aba que tem */
+  var DONA = { parados: 'parados', d4: 'parados', d23: 'parados', semBipe: 'parados', alerta: 'fila', semrota: 'fila', comrota: 'fila', soc: 'reversa', devolucao: 'reversa', liquidacao: 'reversa', reversa: 'reversa', stf: 'reversa', insucesso: 'voltas', endereco: 'voltas', removidos: 'removidos', naocoube: 'removidos' };
+  function podeAba(id) { var m = global.GIA_MODULOS; return !(m && m.podeAba) || m.podeAba('view-inventario', id); }
+  /* a aba que libera a lista: '' = sem trava (a lista de roteirizar é da própria aba aberta) */
+  function dona(g) { return g === 'pool' ? '' : DONA[g] || (g.indexOf('rem_') === 0 ? 'removidos' : 'tratativas'); }
+  function podeLista(g) { var d = dona(g); return !d || podeAba(d); }
   var tempo = function (v) { var n = Number(v); return v === '' || v == null || isNaN(n) ? '' : n < 24 ? n + ' h' : Math.floor(n / 24) + 'd ' + (n % 24) + 'h'; };
   var ONDE = { piso: 'no piso', motorista: 'com o motorista', avaria: 'avariado', entregue: 'entregue no SPX', conferir: 'conferir' }, PQ = { naocoube: 'não coube no veículo', duplicado: 'pacote duplicado', etiqueta: 'etiqueta avariada', avaria: 'avaria', endereco: 'problema no endereço', devolucao: 'devolução iniciada', rede: 'mudança na rede do SPX', outra: 'ocorrência a conferir no SPX', faltante: 'marcado como faltante' };
   var dh = function (t) { t = Number(t); return t ? dm(dia(t * 1000)) + ' às ' + hora(t) : ''; };
@@ -333,7 +339,8 @@
     aoMudar: function (f) { redesenha = f; },
     /* lista de roteirizar: mesma tela cheia, com os BRs do dia escolhido */
     abrePool: function (d, cat, titulo) { ABRE.pool = [titulo, ['@' + d + '/' + cat]]; this.abre('pool'); },
-    abre: function (g) { if (!ABRE[g]) return; S.ab = { g: g }; S.q = ''; tela(); },
+    dona: dona,
+    abre: function (g) { if (!ABRE[g] || !podeLista(g)) return; S.ab = { g: g }; S.q = ''; tela(); },
     verBR: function (b, denovo) { var k = global.document.querySelector('#inv-tela .ip-c'); if (!S.ab) S.ab = {}; else if (!S.ab.br && k) S.ab.y = k.scrollTop; verBR(b, denovo); },
     volta: function () { solta(); if (S.ab) S.ab.br = ''; tela(); },
     fecha: function () { solta(); S.ab = null; tela(); },

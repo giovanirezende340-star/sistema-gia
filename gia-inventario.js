@@ -302,7 +302,10 @@
     var body = enc ? '<div id="inv-encaixe"></div>' : S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : S.sub === 'turno' ? turno() : piso(S.sub);
     root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">' + esc(nomeSub(S.sub)) + '</div><div style="font-size:12px;color:var(--text-muted)">' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + (mes ? ' · ' + esc(ymLabel(ym)) : '') + '</div></div>' + (!mes ? '' : '<label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label>') + '</div>' +
       (tabs.length > 2 ? '<div class="fm-layout">' + menu : '<div>') + '<div style="min-width:0">' + body + '</div></div></div>';
-    if (MOD() && MOD().semAtalho) MOD().semAtalho(root, 'view-inventario', function (f) { var m = /GIA_INV\.sub\('([^']+)'/.exec(f); return m && !encaixe(m[1]) ? MUDOU[m[1]] || m[1] : ''; });
+    if (MOD() && MOD().semAtalho) MOD().semAtalho(root, 'view-inventario', function (f) {
+      var m = /GIA_INV\.sub\('([^']+)'/.exec(f), g = /GIA_INV_PISO\.abre\('([^']+)'/.exec(f), P = global.GIA_INV_PISO;
+      return g && P && P.dona ? P.dona(g[1]) : m && !encaixe(m[1]) ? MUDOU[m[1]] || m[1] : '';
+    });
     if (enc) setTimeout(function () { try { if (S.sub === enc[0] && v.classList.contains('active')) monta(enc); } catch (er) { console.warn('[GIA-INV]', er); } }, 0); /* depois do openView em curso, senão a tela desliga as leituras logo em seguida */
     if (foco >= 0 && $(campo)) { $(campo).focus(); $(campo).setSelectionRange(foco, foco); }
     /* celular: o menu é uma faixa que rola; mantém a posição e nunca esconde a sub-aba aberta */

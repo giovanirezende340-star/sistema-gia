@@ -93,7 +93,7 @@
   /* tira o clique do que leva a uma sub-aba que a pessoa não tem: o número continua, o atalho não. alvo(onclick) devolve a sub-aba ou '' */
   function semAtalho(raiz, view, alvo) {
     if (!partes(pessoa(), view)) return;
-    raiz.querySelectorAll('[onclick]').forEach((e) => { const id = alvo(e.getAttribute('onclick')); if (id && !podeAba(view, id)) { e.removeAttribute('onclick'); e.style.cursor = 'default'; if (e.tagName === 'BUTTON') e.tabIndex = -1; e.classList.add('gia-sem-atalho'); } });
+    raiz.querySelectorAll('[onclick]').forEach((e) => { const id = alvo(e.getAttribute('onclick')); if (id && !podeAba(view, id)) { e.removeAttribute('onclick'); e.style.cursor = 'default'; if (e.tagName === 'BUTTON') e.tabIndex = -1; if (e.classList.contains('btn')) e.style.display = 'none'; e.classList.add('gia-sem-atalho'); } });
   }
   /* abas que a pessoa abre hoje, novo ou antigo: usado para mostrar o que ganha e o que perde na troca */
   function abre(u) {
