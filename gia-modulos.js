@@ -2,8 +2,8 @@
  *
  * No cadastro (giaProfiles/<chave>/acesso): { v: 2, funcao, modulos: [...], telas: [...] }. "telas" são as abas avulsas.
  * v 1 é de antes de a Gestão de Auditoria sair de Produtividade: quem tem Produtividade nele continua com a Auditoria.
- * Cadastro SEM esse campo é de antes dos módulos: abre o que já abria (allowedViews) e mais todos os módulos, até o Giovani
- * tirar em Permissões (decisão dele, 25/12/2026). Vale só para analista, líder e gestor de Campo Grande: ver liberado().
+ * Cadastro SEM esse campo é de antes dos módulos: abre o que já abria (allowedViews) e mais os módulos, até o Giovani
+ * tirar em Permissões (decisão dele, 25/12/2026). O FM só vai para quem é do setor FM (doFM). Vale só para analista, líder e gestor de Campo Grande: ver liberado().
  * Para criar módulo: uma linha em MODULOS e as abas dele em TELAS. Para criar função: uma linha em FUNCOES.
  * Isto organiza a tela. Quem protege o dado de verdade são as regras do Firebase. */
 (function (global) {
@@ -30,10 +30,10 @@
   const FORA_DO_CURSO = ['view-inventario', 'view-erros', 'view-descarga', 'view-xpt', 'view-incorretos', 'view-fm'];
   /* role = perfil que o banco e as telas já conhecem (não criar perfil novo: as regras do Firebase não o conhecem).
    * fixos = módulos que já vêm marcados. solto = o Giovani escolhe tudo. especial = não usa módulo, segue como sempre foi. */
-  /* quem recebe a Auditoria junto com a função: líder do LM e Parcel, como já era. Para só o Giovani liberar, tirar 'AUDITORIA' das duas linhas. */
+  /* líder e Parcel vêm só com Produtividade; da Auditoria o Giovani libera o que quiser (decisão dele, 25/12/2026) */
   const FUNCOES = {
-    LIDER: { nome: 'Líder', role: 'LIDER', fixos: (ops) => [...(/LM/.test(ops) || !ops ? ['PRODUTIVIDADE', 'AUDITORIA'] : []), ...(/FM/.test(ops) ? ['FM'] : [])] },
-    PARCEL: { nome: 'Parcel', role: 'ANALISTA', fixos: () => ['PRODUTIVIDADE', 'AUDITORIA'], ops: 'LM' },
+    LIDER: { nome: 'Líder', role: 'LIDER', fixos: (ops) => [...(/LM/.test(ops) || !ops ? ['PRODUTIVIDADE'] : []), ...(/FM/.test(ops) ? ['FM'] : [])] },
+    PARCEL: { nome: 'Parcel', role: 'ANALISTA', fixos: () => ['PRODUTIVIDADE'], ops: 'LM' },
     ANALISTA_INV: { nome: 'Analista de Inventário', role: 'ANALISTA', fixos: () => ['INVENTARIO'], ops: 'LM' },
     AUX_INV: { nome: 'Auxiliar de Inventário', role: 'ANALISTA', fixos: () => ['INVENTARIO'], ops: 'LM' },
     ANALISTA_FM: { nome: 'Analista de FM', role: 'ANALISTA', fixos: () => ['FM'], ops: 'FM' },
@@ -62,6 +62,9 @@
   /* cadastro antigo que recebe todos os módulos. Outro hub, curso, conta técnica e operador ficam de fora */
   const hubCG = (n) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(semAcento(n).replace(/[^a-z0-9]/g, ''));
   const liberado = (u) => Boolean(u && !porModulo(u) && u.active !== false && ['ANALISTA', 'LIDER', 'SUPERVISOR', 'GESTOR'].includes(maius(u.role)) && hubCG(u.hubName));
+  /* o FM só entra na liberação geral de quem é do setor FM pelo cadastro (decisão do Giovani, 25/12/2026) */
+  const doFM = (u) => (u.opsAccess ? /FM/.test(maius(u.opsAccess)) : /^\s*FM/i.test(u.hubName || ''));
+  const modulosGerais = (u) => Object.keys(MODULOS).filter((m) => m !== 'FM' || doFM(u));
   const telasDoModulo = (m, role) => TELAS.filter((t) => t[2] === m && perfilAbre(t[0], role)).map((t) => t[0]);
 
   /* abas de quem está no acesso por módulo */
@@ -77,11 +80,11 @@
     if (r === 'OPERADOR_CURSO') return todas.filter((v) => v === 'view-estudos' || (av.includes(v) && perfilAbre(v, r)));
     if (porModulo(u)) return telas(u);
     const tudo = !u.allowedViews || u.allowedViews === 'ALL' || av.includes('ALL');
-    const extra = liberado(u) ? TELAS.filter((t) => MODULOS[t[2]] || t[2] === 'COMUM').map((t) => t[0]) : [];
+    const extra = liberado(u) ? TELAS.filter((t) => modulosGerais(u).includes(t[2]) || t[2] === 'COMUM').map((t) => t[0]) : [];
     return todas.filter((v) => (tudo || av.includes(v) || SEMPRE_ANTIGO.includes(v) || extra.includes(v)) && perfilAbre(v, r));
   }
   /* o acesso de um cadastro antigo escrito como módulos: abre exatamente as mesmas telas de abre(u) */
-  const atual = (u) => ({ v: 2, funcao: 'ATUAL', modulos: Object.keys(MODULOS), telas: abre(u).filter((v) => { const m = (TELAS.find((t) => t[0] === v) || [])[2]; return !MODULOS[m] && m !== 'COMUM'; }) });
+  const atual = (u) => { const ms = modulosGerais(u); return { v: 2, funcao: 'ATUAL', modulos: ms, telas: abre(u).filter((v) => { const m = (TELAS.find((t) => t[0] === v) || [])[2]; return !ms.includes(m) && m !== 'COMUM'; }) }; };
   const diferenca = (antes, depois) => { const a = abre(antes), d = abre(depois); return { ganha: d.filter((v) => !a.includes(v)).map(nomeTela), perde: a.filter((v) => !d.includes(v)).map(nomeTela) }; };
 
   /* monta o que vai para o cadastro. extras = { modulos, telas } marcados à mão. acesso null = apaga o campo (função especial) */
