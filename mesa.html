@@ -106,6 +106,9 @@
     .vazio { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
     .buscar { border: 1px solid #ef4444; background: rgba(127, 29, 29, 0.55); display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
     .buscar b { font-size: 17px; } .buscar p { font-size: 14px; margin-top: 4px; }
+    .separar { border: 1px solid #f59e0b; background: rgba(69, 40, 5, 0.72); }
+    .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(245, 158, 11, .3); }
+    .sep b { font-size: 17px; } .sep p { font-size: 14px; margin-top: 4px; } .sep .dest { color: #fcd34d; }
     .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     #aviso { display: none; background: rgba(120, 53, 15, 0.85); border-color: #f59e0b; color: #fde68a; font-size: 14px; padding: 12px 16px; }
     @media (max-width: 700px) { .rotas { grid-template-columns: 1fr; } .rota { font-size: 38px; } #painel { padding: 10px; } }
@@ -129,6 +132,7 @@
   <div class="cx topo"><div><h1 id="t-mesa"></h1><p id="t-lida"></p></div><div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm" id="b-som">Testar som</button><button class="btn btn-secondary btn-sm" id="b-sair">Trocar mesa / OPS</button></div></div>
   <div class="cx" id="aviso" role="status"></div>
   <div id="buscar" style="display:contents" aria-live="assertive"></div>
+  <div id="separar" style="display:contents" aria-live="polite"></div>
   <div class="rotas"><section class="cx"><h2>Rota de agora</h2><div id="agora"></div></section><section class="cx prox"><h2>Próxima rota</h2><div id="prox"></div></section></div>
   <section class="cx"><h2 id="t-feitas"></h2><div class="rolar" id="feitas"></div></section>
 </div></main>
@@ -153,7 +157,7 @@
   appId: '1:531983000643:web:0a7b50cf0ba3a58861a0f6'
 };
   var TZ = 'America/Campo_Grande', CHAVE = 'GIA_MESA_SESSION_V1', $ = function (i) { return document.getElementById(i); };
-  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {} }, banco = null, pisca = null;
+  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {}, separados: {} }, banco = null, pisca = null;
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var dig = function (v) { return String(v || '').replace(/\D/g, ''); }, nat = function (v) { return String(v || '').toUpperCase().trim(); };
   var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
@@ -174,9 +178,27 @@
     var e = estacao(d); if (e) return (Array.isArray(e.rotas) ? e.rotas : []).map(function (x) { return { g: x[0], at: x[1], st: x[2], i: hora(x[3]), f: hora(x[4]), tot: x[5], n: x[6], m: x[7], x: x[8] }; });
     return linhas().filter(function (x) { return dig(x[3]) === d; }).map(function (x) { var q = qtd(x[1], x[2] === 4) || {}; return { g: x[0], at: x[1], st: x[2], i: hora(q.b), f: hora(q.e) || hora(x[5]), tot: x[2] === 4 && q.f != null ? q.f : q.i, n: q.n, m: q.m, x: q.x, ok: !!q.e }; });
   }
+  var certaDe = function (r) { return r.rotaCertaSpx ? { g: r.rotaCertaSpx, at: '' } : { g: r.rotaCerta || '', at: nat(r.rotaCertaAt) }; };   // gaiola se repete entre ondas: quando há AT, vale a AT
+  /* a outra ponta: pacotes de outra rota que ESTA mesa bipou, com o destino de cada um */
+  function separar(d) {
+    if (estacao(d)) return [];
+    return Object.keys(S.inc).map(function (k) { return { k: k, r: S.inc[k] || {} }; }).filter(function (o) {
+      var r = o.r, l = linhas().filter(function (x) { return nat(x[1]) === nat(r.at); })[0];
+      if (!r.br || dig(r.ops) !== d || r.peguei || r.salvamento || S.separados[o.k] || (r.resultado && r.resultado.tipo !== 'NAO_BUSCADO_PROVISORIO')) return false;
+      return (l && l[2] === 2) || Date.now() - (Date.parse(r.detectado) || 0) < 3600000;       // rota ainda aberta aqui, ou achado há menos de 1 h
+    }).map(function (o) {
+      var r = o.r, c = certaDe(r), v = c.g && linhas().filter(function (x) { return c.at ? nat(x[1]) === c.at : x[0] === c.g; })[0], m = v && S.mesas[dig(v[3])], g = '<b class="dest">' + esc(c.g) + '</b>';
+      if (m && Date.now() - Number(m.at) > 45 * 60000) m = null;
+      o.t = !c.g ? (r.outraOnda ? 'É de outra onda: ' + esc(r.outraOnda) + '. Guarde separado.' : r.mesmaRota ? 'O romaneio diz que é desta rota. Confira com o líder.' : r.foraRomaneio ? 'Não está no romaneio até agora. Entregue ao líder.' : 'Procurando a rota certa. Deixe separado.')
+        : !v || v[2] < 2 ? 'É da rota ' + g + ', que ainda não abriu. Guarde separado.'
+        : v[2] === 4 ? 'É da rota ' + g + ', que já finalizou. Entregue ao líder.'
+        : 'É da rota ' + g + (m ? ', ' + esc(m.mesa) + ', com ' + esc(v[4] || 'ops' + v[3]) + '. Essa mesa também recebe o aviso.' : ', com ' + esc(v[4] || 'ops' + v[3]) + '. Essa pessoa não entrou na página da mesa: chame ou leve até lá.');
+      return o;
+    });
+  }
   function buscas(d, agora) {
     var e = estacao(d), o = e ? e.buscar || {} : {};
-    if (!e) Object.keys(S.inc).forEach(function (k) { var r = S.inc[k] || {}, c = r.rotaCerta || r.rotaCertaSpx, m = S.mesas[dig(r.ops)]; if (r.br && c && !r.peguei && !r.salvamento && !r.resultado && agora.some(function (x) { return x.g === c; })) o[k] = { br: r.br, achadoEm: r.achadoEm, nome: r.nome || 'ops' + r.ops, mesa: m && m.mesa, rota: c }; });
+    if (!e) Object.keys(S.inc).forEach(function (k) { var r = S.inc[k] || {}, c = certaDe(r), m = S.mesas[dig(r.ops)]; if (r.br && c.g && !r.peguei && !r.salvamento && !r.resultado && agora.some(function (x) { return nat(x.at) !== nat(r.at) && (c.at ? nat(x.at) === c.at : x.g === c.g); })) o[k] = { br: r.br, achadoEm: r.achadoEm, nome: r.nome || 'ops' + r.ops, mesa: m && m.mesa, rota: c.g }; });
     return Object.keys(o).filter(function (k) { return o[k] && o[k].br && !S.pegos[k]; }).map(function (k) { return { k: k, r: o[k] }; });
   }
 
@@ -184,7 +206,7 @@
   function ouvir(p, f, falhou) { var r = banco.ref(p), h = function (s) { f(s.val()); tela(); }, fim = function () { r.off('value', h); }; r.on('value', h, falhou || function () { S.erro = 'O banco recusou a leitura. Avise o líder.'; tela(); }); return fim; }
   function ligar() {
     var dia = hoje(); if (!banco || S.dia === dia) return;
-    S.off.forEach(function (f) { f(); }); soltarMeu(); soltarGeral(); S.off = []; S.dia = dia; S.mesas = {}; S.pegos = {};
+    S.off.forEach(function (f) { f(); }); soltarMeu(); soltarGeral(); S.off = []; S.dia = dia; S.mesas = {}; S.pegos = {}; try { var z = JSON.parse(sessionStorage.getItem('GIA_MESA_SEPARADOS') || '{}'); S.separados = z.dia === dia ? z.k : {}; } catch (_) { S.separados = {}; }
     S.off.push(ouvir('giaFm/mesaOps/' + dia, function (v) { S.mesas = v || {}; conferirEntrada(); }));
     if (S.ses) ouvirMeu(dig(S.ses.ops));
   }
@@ -253,7 +275,7 @@
   }
 
   /* ---------- painel ---------- */
-  function som() { try { var A = window.AudioContext || window.webkitAudioContext; S.ctx = S.ctx || new A(); var c = S.ctx; if (c.resume) c.resume(); [880, 1174.66].forEach(function (f, i) { var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.17); }); } catch (_) {} }
+  function som(um) { try { var A = window.AudioContext || window.webkitAudioContext; S.ctx = S.ctx || new A(); var c = S.ctx; if (c.resume) c.resume(); (um === 1 ? [660] : [880, 1174.66]).forEach(function (f, i) { var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.17); }); } catch (_) {} }
   function piscar(n) { if (!n) { clearInterval(pisca); pisca = null; document.title = 'Mesa · G.ia'; return; } if (!pisca) { var f = 0; pisca = setInterval(function () { document.title = (f = !f) ? '🚨 BUSCAR PACOTE' : 'Mesa · G.ia'; }, 800); } }
   function relogio() { document.querySelectorAll('[data-ini]').forEach(function (e) { var i = Number(e.dataset.ini); if (i) e.textContent = dur(Date.now() - i); }); }
   function por(id, h) { var e = $(id); if (e.__h !== h) { e.innerHTML = h; e.__h = h; } }
@@ -269,6 +291,9 @@
     por('prox', e && e.prox && !velha ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">' + (e && e.prox ? 'Leitura parada: a próxima rota pode ter mudado.' : e ? 'O SPX não mostra próxima rota para você agora.' : 'A próxima rota ainda não está sendo lida do SPX para esta mesa.') + '</p>');
     var busca = buscas(d, agora);
     por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b>Buscar ' + esc(o.r.br) + '</b><p>Foi bipado na rota ' + esc(o.r.achadoEm) + (o.r.mesa ? ', ' + esc(o.r.mesa) : '') + ', com ' + esc(o.r.nome) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
+    var sep = separar(d);
+    por('separar', sep.length ? '<div class="cx separar"><h2>Pacote de outra rota com você' + (sep.length > 1 ? ' (' + sep.length + ')' : '') + '</h2>' + sep.map(function (o) { return '<div class="sep"><div><b>' + esc(o.r.br) + '</b><p>' + o.t + ' Bipado na ' + esc(o.r.achadoEm) + '.</p></div><button class="btn btn-secondary" data-separei="' + esc(o.k) + '">Separei</button></div>'; }).join('') + '</div>' : '');
+    var sepNovo = sep.filter(function (o) { return !S.avisados['s' + o.k]; }); if (sepNovo.length) { sepNovo.forEach(function (o) { S.avisados['s' + o.k] = 1; }); if (!busca.length) som(1); }
     var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: novos[0].r.br + ' está na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
     var ts = [], lin = feitas.map(function (x) { var t = x.i && x.f > x.i ? x.f - x.i : 0; if (t) ts.push(t); return '<tr><td><b>' + esc(x.g) + '</b></td><td>' + nf(x.tot) + '</td><td>' + dur(t) + '</td><td>' + nf(x.m) + '</td><td>' + nf(x.x) + '</td><td>' + (x.f ? new Date(x.f).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</td></tr>'; }).join('');
     $('t-feitas').textContent = 'Rotas feitas hoje: ' + (fonte ? feitas.length : '—') + (ts.length ? ' · média ' + dur(ts.reduce(function (a, b) { return a + b; }, 0) / ts.length) + ' por rota' : '');
@@ -280,6 +305,7 @@
   var fixa = dig(new URLSearchParams(location.search).get('mesa')); if (fixa >= 1 && fixa <= 30) $('mesa').value = 'Mesa ' + String(Number(fixa)).padStart(2, '0');
   $('mesa-form').onsubmit = entrar; $('ops').oninput = function () { $('erro').style.display = 'none'; quem(); }; $('mesa').onchange = quem; $('b-som').onclick = som; $('b-sair').onclick = function () { sair(); };
   $('buscar').onclick = function (ev) { var b = ev.target.closest('[data-pegou]'); if (!b || !banco) return; b.disabled = true; var ch = b.dataset.pegou; banco.ref('giaFm/incorretos/' + S.dia + '/' + ch + '/peguei').set({ by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }).then(function () { S.pegos[ch] = 1; tela(); }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); }); };
+  $('separar').onclick = function (ev) { var b = ev.target.closest('[data-separei]'); if (!b) return; S.separados[b.dataset.separei] = 1; try { sessionStorage.setItem('GIA_MESA_SEPARADOS', JSON.stringify({ dia: S.dia, k: S.separados })); } catch (_) {} tela(); };   // só tira da tela desta mesa: a outra continua avisada até o "Peguei"
   try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops), id: g.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; } catch (_) {}
   function conectar() {
     if (!window.firebase) { S.online = false; tela(); $('erro').textContent = 'Sem conexão com o G.ia. Verifique a internet e recarregue.'; $('erro').style.display = 'block'; return; }
