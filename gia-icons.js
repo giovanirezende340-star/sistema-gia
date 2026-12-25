@@ -20,6 +20,32 @@
     '🎓': P('<path d="M2 9l10-5 10 5-10 5L2 9z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>'),
     '🚪': P('<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>')
   };
+  /* ícones das abas dentro dos módulos: mesmo traço dos de cima. Aba nova sem linha aqui usa o ponto. */
+  var ABA = {
+    painel: P('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'), vivo: P('<path d="M2 12h4l3-8 5 16 3-8h5"/>'),
+    rota: P('<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/>'),
+    pessoas: P('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>'),
+    caixa: ICONS['📦'], caixax: P('<path d="M4 8h16v12H4zM2 4h20v4H2z"/><path d="M9.5 12l5 5M14.5 12l-5 5"/>'), caminhao: ICONS['🚚'],
+    mesa: P('<path d="M3 9h18M5 9v10M19 9v10M8 9V5h8v4"/>'), pino: P('<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+    troca: P('<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>'), alerta: ICONS['⚠'], sino: ICONS['🔔'], conferido: ICONS['✅'],
+    monitor: P('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'), relogio: P('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
+    historico: P('<path d="M4 5v4h4"/><path d="M4.5 9A8.5 8.5 0 1 1 3.5 13"/><path d="M12 8v5l3 2"/>'),
+    documento: P('<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>'), etiqueta: P('<path d="M3 4h8l10 10-7 7L4 11z"/><path d="M8 8h.01"/>'),
+    camadas: P('<path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/>'), predio: P('<path d="M4 21V8l8-5 8 5v13M9 21v-6h6v6M2 21h20"/>'), loja: P('<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-5h4v5"/>'),
+    calendario: P('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), volta: P('<path d="M9 5L4 10l5 5"/><path d="M4 10h10a6 6 0 0 1 0 12h-3"/>'),
+    entra: P('<path d="M12 3v11M8 10l4 4 4-4M4 16v4h16v-4"/>'), sai: P('<path d="M12 14V3M8 7l4-4 4 4M4 16v4h16v-4"/>'), filtro: P('<path d="M3 5h18l-7 8v7l-4-2v-5z"/>'),
+    lista: P('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>'), prancheta: P('<path d="M8 5H5v16h14V5h-3"/><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M9 14l2 2 4-4"/>'),
+    ritmo: P('<path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/>'), radar: P('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/>'),
+    peca: P('<path d="M9 4h6v4h5v12H4V8h5z"/><path d="M9 14h6"/>'), livro: ICONS['🧠'], mapa: P('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>'),
+    pausa: P('<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>'), modulos: P('<path d="M15 5l-7 7 7 7"/>'), ponto: P('<circle cx="12" cy="12" r="3"/>')
+  };
+  /* do mais específico para o mais geral: vale a primeira linha que bater */
+  var POR_NOME = [[/hist[oó]rico por data|vis[aã]o do m[eê]s/, 'calendario'], [/hist[oó]rico|rastreab/, 'historico'], [/conta das 3/, 'camadas'], [/vis[aã]o geral|dia em ordem/, 'painel'], [/monitor/, 'monitor'], [/mapa/, 'mapa'],
+    [/mesas|docas/, 'mesa'], [/ao vivo/, 'vivo'], [/operador/, 'pessoas'], [/escala/, 'pessoas'], [/faltante|n[aã]o recebid/, 'caixax'], [/realocar|n[aã]o coube|missort/, 'troca'], [/etiqueta/, 'etiqueta'], [/salvamento/, 'conferido'],
+    [/incorreto|erro/, 'alerta'], [/alerta/, 'sino'], [/devolu|reversa/, 'volta'], [/ritmo \(/, 'ritmo'], [/receb|descarreg|descarga/, 'entra'], [/carregamento/, 'sai'], [/separa/, 'filtro'], [/pend[eê]nc|detalhe/, 'lista'], [/confer[eê]ncia|tratativa/, 'prancheta'],
+    [/radar/, 'radar'], [/reporte|stf/, 'documento'], [/extens/, 'peca'], [/estudo|curso|assistente/, 'livro'], [/parado/, 'pausa'], [/ve[ií]culo|em rota|fm\/lm|viage/, 'caminhao'], [/rota/, 'rota'], [/mobile|endere/, 'pino'], [/xpt/, 'troca'],
+    [/backlog/, 'camadas'], [/coleta/, 'caixa'], [/off/, 'loja'], [/outro hub/, 'predio']];
+  global.GIA_ICONES = { nomes: ABA, svg: function (n) { return ABA[n] || ABA.ponto; }, para: function (rotulo) { var t = String(rotulo || '').toLowerCase(), x = POR_NOME.filter(function (r) { return r[0].test(t); })[0]; return ABA[x ? x[1] : 'ponto']; } };
   var LEAD = /^\s*([\u{1F300}-\u{1FAFF}☀-➿⬀-⯿])️?\s*/u;
   var STRIPPED_DONE = false;
 
@@ -107,7 +133,7 @@
   // Com o menu recolhido, clicar no ícone de um grupo abre a barra de novo.
   doc.addEventListener('click', function (e) {
     var p = e.target && e.target.closest && e.target.closest('.nav-parent'); var s = shell();
-    if (p && s && s.classList.contains('gia-side-min')) setMin(false);
+    if (p && !p.hasAttribute('data-gm') && s && s.classList.contains('gia-side-min')) setMin(false);      // módulo entra direto, com a barra recolhida mesmo (gia-menu-modulo.js)
   }, true);
   function start() {
     init();

@@ -1,6 +1,7 @@
 /* G.ia — acesso por módulos. Cada função já vem com o seu módulo; o Giovani soma extras (módulo inteiro ou aba avulsa).
  *
- * No cadastro (giaProfiles/<chave>/acesso): { v: 1, funcao, modulos: [...], telas: [...] }. "telas" são as abas avulsas.
+ * No cadastro (giaProfiles/<chave>/acesso): { v: 2, funcao, modulos: [...], telas: [...] }. "telas" são as abas avulsas.
+ * v 1 é de antes de a Gestão de Auditoria sair de Produtividade: quem tem Produtividade nele continua com a Auditoria.
  * Cadastro SEM esse campo é de antes dos módulos: abre o que já abria (allowedViews) e mais os módulos, até o Giovani
  * tirar em Permissões (decisão dele, 25/12/2026). O FM só vai para quem é do setor FM (doFM). Vale só para analista, líder e gestor de Campo Grande: ver liberado().
  * Para criar módulo: uma linha em MODULOS e as abas dele em TELAS. Para criar função: uma linha em FUNCOES.
@@ -10,16 +11,16 @@
   if (global.GIA_MODULOS) return;
   const doc = global.document;
 
-  const MODULOS = { INVENTARIO: 'Inventário', PRODUTIVIDADE: 'Produtividade', FM: 'FM (First Mile)' };
+  const MODULOS = { INVENTARIO: 'Inventário', AUDITORIA: 'Gestão de Auditoria', PRODUTIVIDADE: 'Produtividade', FM: 'FM (First Mile)' };
   /* [aba, nome, módulo]. COMUM = todos com acesso por módulo têm. AVULSA = só quando o Giovani marca. */
   const TELAS = [
     ['view-inventario', 'Inventário', 'INVENTARIO'], ['view-erros', 'Erros de Sorting e Etiqueta', 'INVENTARIO'],
     ['view-dashboard', 'Visão Geral do Dia', 'PRODUTIVIDADE'], ['view-rotas', 'Rotas & Gaiolas', 'PRODUTIVIDADE'], ['view-recebimento', 'Recebimento (Meta & Ritmo)', 'PRODUTIVIDADE'],
     ['view-descarga', 'Descarregamento', 'PRODUTIVIDADE'], ['view-xpt', 'XPT expedido', 'PRODUTIVIDADE'], ['view-escalas', 'Escalas & Produção', 'PRODUTIVIDADE'],
     ['view-coleta', 'Coleta de Volumosos', 'PRODUTIVIDADE'], ['view-realocar', 'Realocar (Não Coube)', 'PRODUTIVIDADE'], ['view-salvamento', 'Salvamento / Etiqueta PDF', 'PRODUTIVIDADE'], ['view-mapa', 'Mapa Estilo Circuit', 'PRODUTIVIDADE'],
-    ['view-auditoria', 'Monitor VT e Mesas', 'PRODUTIVIDADE'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo', 'PRODUTIVIDADE'], ['view-auditoria-operadores', 'Operadores & Histórico', 'PRODUTIVIDADE'],
-    ['view-auditoria-alertas', 'Alertas de Tempo & Pacotes', 'PRODUTIVIDADE'], ['view-incorretos', 'Incorretos na conferência', 'PRODUTIVIDADE'], ['view-salvamento-pacotes', 'Salvamento de Pacotes', 'PRODUTIVIDADE'],
-    ['view-logs', 'Histórico & Rastreabilidade', 'PRODUTIVIDADE'], ['view-historico', 'Histórico por Data', 'PRODUTIVIDADE'],
+    ['view-auditoria', 'Gestão de Auditoria', 'AUDITORIA'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo', 'AUDITORIA'], ['view-auditoria-operadores', 'Operadores & Histórico', 'AUDITORIA'],
+    ['view-auditoria-alertas', 'Alertas de Tempo & Pacotes', 'AUDITORIA'], ['view-incorretos', 'Incorretos na conferência', 'AUDITORIA'], ['view-salvamento-pacotes', 'Salvamento de Pacotes', 'AUDITORIA'],
+    ['view-logs', 'Histórico & Rastreabilidade', 'AUDITORIA'], ['view-historico', 'Histórico por Data', 'PRODUTIVIDADE'],
     ['view-fm', 'FM (todas as abas)', 'FM'], ['view-fm-ritmo', 'Ritmo FM', 'FM'], ['view-radar', 'Radar G.ia (alertas)', 'FM'], ['view-reportes-ia', 'Reportes IA', 'FM'], ['view-reporte-diario', 'Reporte Diário', 'FM'], ['view-fm-extensao', 'Extensão & Instruções', 'FM'],
     ['view-romaneio', 'Importar / Exportar Dia', 'COMUM'], ['view-estudos', 'Estudos & Assistente', 'COMUM'], ['view-idioma', 'Idioma', 'COMUM'],
     ['view-config', 'Configurações (raio, capacidade)', 'AVULSA']
@@ -29,6 +30,7 @@
   const FORA_DO_CURSO = ['view-inventario', 'view-erros', 'view-descarga', 'view-xpt', 'view-incorretos', 'view-fm'];
   /* role = perfil que o banco e as telas já conhecem (não criar perfil novo: as regras do Firebase não o conhecem).
    * fixos = módulos que já vêm marcados. solto = o Giovani escolhe tudo. especial = não usa módulo, segue como sempre foi. */
+  /* líder e Parcel vêm só com Produtividade; da Auditoria o Giovani libera o que quiser (decisão dele, 25/12/2026) */
   const FUNCOES = {
     LIDER: { nome: 'Líder', role: 'LIDER', fixos: (ops) => [...(/LM/.test(ops) || !ops ? ['PRODUTIVIDADE'] : []), ...(/FM/.test(ops) ? ['FM'] : [])] },
     PARCEL: { nome: 'Parcel', role: 'ANALISTA', fixos: () => ['PRODUTIVIDADE'], ops: 'LM' },
@@ -55,6 +57,7 @@
   const porCargo = (cargo) => Object.keys(FUNCOES).find((k) => semAcento(FUNCOES[k].nome) === semAcento(cargo)) || '';
   const pessoa = () => { try { return currentUser; } catch (_) { return null; } };
   const porModulo = (u) => Boolean(u && u.acesso && u.acesso.v);
+  const modulosDe = (a) => { const m = lista(a && a.modulos); return a && a.v === 1 && m.includes('PRODUTIVIDADE') && !m.includes('AUDITORIA') ? [...m, 'AUDITORIA'] : m; };
   const perfilAbre = (v, role) => { const r = maius(role); if (r === 'OPERADOR_CURSO' && FORA_DO_CURSO.includes(v)) return false; return !SO_PERFIL[v] || SO_PERFIL[v].includes(r); };
   /* cadastro antigo que recebe todos os módulos. Outro hub, curso, conta técnica e operador ficam de fora */
   const hubCG = (n) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(semAcento(n).replace(/[^a-z0-9]/g, ''));
@@ -66,7 +69,7 @@
 
   /* abas de quem está no acesso por módulo */
   function telas(u) {
-    const a = u.acesso || {}, ms = lista(a.modulos), soltas = lista(a.telas);
+    const a = u.acesso || {}, ms = modulosDe(a), soltas = lista(a.telas);
     return TELAS.filter((t) => (t[2] === 'COMUM' || ms.includes(t[2]) || soltas.includes(t[0])) && perfilAbre(t[0], u.role)).map((t) => t[0]);
   }
   /* abas que a pessoa abre hoje, novo ou antigo: usado para mostrar o que ganha e o que perde na troca */
@@ -81,7 +84,7 @@
     return todas.filter((v) => (tudo || av.includes(v) || SEMPRE_ANTIGO.includes(v) || extra.includes(v)) && perfilAbre(v, r));
   }
   /* o acesso de um cadastro antigo escrito como módulos: abre exatamente as mesmas telas de abre(u) */
-  const atual = (u) => { const ms = modulosGerais(u); return { v: 1, funcao: 'ATUAL', modulos: ms, telas: abre(u).filter((v) => { const m = (TELAS.find((t) => t[0] === v) || [])[2]; return !ms.includes(m) && m !== 'COMUM'; }) }; };
+  const atual = (u) => { const ms = modulosGerais(u); return { v: 2, funcao: 'ATUAL', modulos: ms, telas: abre(u).filter((v) => { const m = (TELAS.find((t) => t[0] === v) || [])[2]; return !ms.includes(m) && m !== 'COMUM'; }) }; };
   const diferenca = (antes, depois) => { const a = abre(antes), d = abre(depois); return { ganha: d.filter((v) => !a.includes(v)).map(nomeTela), perde: a.filter((v) => !d.includes(v)).map(nomeTela) }; };
 
   /* monta o que vai para o cadastro. extras = { modulos, telas } marcados à mão. acesso null = apaga o campo (função especial) */
@@ -91,7 +94,7 @@
     if (f.especial) return { role: f.role, acesso: null, allowedViews: f.role === 'ADMIN' ? ['ALL'] : f.role === 'EXTERNO' ? TELAS_EXTERNO.slice() : f.role === 'EXT' ? ['view-fm'] : ['view-estudos', ...soltas.filter((v) => v !== 'view-estudos')] };
     const modulos = Object.keys(MODULOS).filter((m) => f.fixos(ops || '').includes(m) || lista(ex.modulos).includes(m));
     const dentro = (v) => modulos.includes((TELAS.find((t) => t[0] === v) || [])[2]);
-    const acesso = { v: 1, funcao, modulos, telas: soltas.filter((v) => !dentro(v)) };
+    const acesso = { v: 2, funcao, modulos, telas: soltas.filter((v) => !dentro(v)) };
     if (!modulos.length && !acesso.telas.length) return { erro: 'Marque pelo menos um módulo ou uma aba.' };
     return { role: f.role, acesso, allowedViews: telas({ role: f.role, acesso }) };       // allowedViews: para PC que ainda está com a versão antiga aberta
   }
@@ -99,7 +102,7 @@
   function resumo(u) {
     if (liberado(u)) u = { ...u, acesso: atual(u) };
     if (!porModulo(u)) return '';
-    const ms = lista(u.acesso.modulos).map((m) => MODULOS[m] || m), n = lista(u.acesso.telas).length;
+    const ms = modulosDe(u.acesso).map((m) => MODULOS[m] || m), n = lista(u.acesso.telas).length;
     return [ms.join(' + '), n ? `${n} aba${n > 1 ? 's' : ''} extra` : ''].filter(Boolean).join(' + ');
   }
   const nomeFuncao = (u) => (porModulo(u) && FUNCOES[u.acesso.funcao] && !FUNCOES[u.acesso.funcao].soAntigo ? FUNCOES[u.acesso.funcao].nome : '');
@@ -114,34 +117,26 @@
     if (s.textContent !== css) s.textContent = css;
     grupos();
   }
-  /* nomes dos módulos no menu e o grupo Inventário. Só muda botão de lugar, nunca apaga.
-   * Ordem: FM, Inventário, PRODUTIVIDADE (o que já existia) e GERAL (romaneio e configurações). */
-  function rotulo(id, texto, antes) {
-    let r = doc.getElementById(id); if (!r) { r = doc.createElement('div'); r.id = id; r.textContent = texto; r.style.cssText = 'margin:14px 0 6px;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-muted)'; }
-    if (r.nextElementSibling !== antes) antes.parentNode.insertBefore(r, antes);
-    return r;
-  }
+  /* menu: Produtividade, Inventário, Gestão de Auditoria, FM e Configurações (subir arquivos, idioma e o resto). Só muda botão de lugar, nunca apaga.
+   * As telas de Produtividade são as de sempre; o módulo só reúne os botões. O que entra na página depois (estudos, histórico) é levado para lá aqui. */
+  const DA_PRODUTIVIDADE = ['view-historico', 'view-estudos'];
   function grupos() {
     const menu = doc.querySelector('#mainSidebar .nav-menu'), grupo = (v) => { const b = botao(v); return b && b.closest('.nav-group'); };
-    const gTorre = grupo('view-dashboard'), gDados = grupo('view-romaneio'), gFm = doc.getElementById('fm-nav-group'); if (!menu || !gTorre || !gDados) return;
-    const rProd = rotulo('gia-mod-prod', 'PRODUTIVIDADE', gTorre), rGeral = rotulo('gia-mod-geral', 'GERAL', gDados);
-    const soltos = ['view-inventario', 'view-erros'].map(botao).filter(Boolean);
-    let g = doc.getElementById('gia-mod-inv');
-    if (!g && soltos.length) {
-      g = doc.createElement('div'); g.className = 'nav-group'; g.id = 'gia-mod-inv';
-      g.innerHTML = '<button class="nav-parent" onclick="toggleSub(this)"><span>📦 Inventário</span><span>▾</span></button><div class="nav-sub"></div>';
+    const gProd = grupo('view-dashboard'), gConf = grupo('view-romaneio'), gAud = grupo('view-auditoria'), gFm = doc.getElementById('fm-nav-group'); if (!menu || !gProd || !gConf) return;
+    const doInv = ['view-inventario', 'view-erros'].map(botao).filter(Boolean);
+    let gInv = doc.getElementById('gia-mod-inv');
+    if (!gInv && doInv.length) {
+      gInv = doc.createElement('div'); gInv.className = 'nav-group'; gInv.id = 'gia-mod-inv';
+      gInv.innerHTML = '<button class="nav-parent" onclick="toggleSub(this)"><span>📦 Inventário</span><span>▾</span></button><div class="nav-sub"></div>'; menu.appendChild(gInv);
     }
-    if (g && g.nextElementSibling !== rProd) menu.insertBefore(g, rProd);
-    if (gFm && gFm.nextElementSibling !== (g || rProd)) menu.insertBefore(gFm, g || rProd);
-    if (g) soltos.forEach((b) => { const sub = g.querySelector('.nav-sub'); if (b.parentNode !== sub) sub.appendChild(b); });
-    /* Estudos mora no grupo do FM; para quem é de módulo e não tem o FM, vai para o Geral */
-    const est = botao('view-estudos'), u = pessoa(), casa = est && gFm && (porModulo(u) && !telas(u).includes('view-fm') ? gDados : gFm).querySelector('.nav-sub');
-    if (casa && est.parentNode !== casa) casa.appendChild(est);
+    const leva = (b, g) => { const sub = g.querySelector('.nav-sub'); if (b && b.parentNode !== sub) sub.appendChild(b); };
+    if (gInv) doInv.forEach((b) => leva(b, gInv));
+    DA_PRODUTIVIDADE.forEach((v) => leva(botao(v), gProd));
+    const ordem = [gProd, gInv, gAud, gFm, gConf].filter(Boolean);
+    ordem.forEach((g, i) => { if (i && ordem[i - 1].nextElementSibling !== g) menu.insertBefore(g, ordem[i - 1].nextElementSibling); });
     /* grupo sem nenhum botão visível some; volta quando o módulo coloca o botão dele */
     const visivel = (x) => [...x.querySelectorAll('.nav-item')].some((b) => global.getComputedStyle(b).display !== 'none');
     menu.querySelectorAll('.nav-group').forEach((x) => { const d = visivel(x) ? '' : 'none'; if (x.style.display !== d) x.style.display = d; });
-    const temVisivel = (r, fim) => { for (let x = r.nextElementSibling; x && x !== fim; x = x.nextElementSibling) if (x.style.display !== 'none') return true; return false; };
-    rProd.style.display = temVisivel(rProd, rGeral) ? '' : 'none'; rGeral.style.display = temVisivel(rGeral, null) ? '' : 'none';
   }
   setInterval(() => { try { const s = doc.getElementById('app-shell'); if (s && global.getComputedStyle(s).display !== 'none') grupos(); } catch (_) {} }, 3000);
 
@@ -160,5 +155,5 @@
     tenta();
   }
 
-  global.GIA_MODULOS = { MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, liberado, atual, diferenca, montar, resumo, nomeFuncao, nomeTela, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
+  global.GIA_MODULOS = { MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, liberado, atual, diferenca, montar, resumo, nomeFuncao, nomeTela, modulosDe, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
 })(window);

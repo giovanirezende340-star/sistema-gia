@@ -13,7 +13,7 @@
   const isManager = () => { const u = user(); return !!u && ['ADMIN', 'GESTOR', 'LIDER'].includes(String(u.role || '').toUpperCase()); };
   /* quem acompanha os auxiliares: gestão e Parcel (Parcel não ganha os outros poderes de gestor) */
   const veAlunos = () => isManager() || ((user() || {}).acesso || {}).funcao === 'PARCEL';
-  const S = { kb: null, idx: null, img: {}, boost: {}, tab: 'ask', answer: null, loading: false, err: '', quiz: null, open: null, progress: null, ops: '' };
+  const S = { extra: null, kb: null, idx: null, img: {}, boost: {}, tab: 'ask', answer: null, loading: false, err: '', quiz: null, open: null, progress: null, ops: '' };
 
 
   /* ---------- operação: FM e LM têm SOPs diferentes e nunca se misturam ---------- */
@@ -87,10 +87,12 @@
     return p[b.length];
   }
   const separa = (t) => norm(t).split(/[^a-z0-9]+/).filter((w) => w.length > 1);
-  const ent = { kb: null, linhas: [], df: {}, palavras: new Map() };
-  function preparar() {
-    if (ent.kb === S.kb) return; ent.kb = S.kb; ent.df = {}; ent.palavras = new Map();
-    ent.linhas = S.kb.chunks.filter(inOps).map((c) => {
+  const ent = { kb: null, op: '', extra: null, linhas: [], df: {}, palavras: new Map() };
+  /* respostas que a gestão adicionou (giaKb/respostas): entram na busca junto com o SOP, e a tela diz de quem são */
+  const daGestao = (op) => Object.entries(S.extra || {}).filter(([, x]) => x && x.texto && !x.tirada && x.ops === op).map(([id, x]) => ({ id, doc: '', path: x.q, text: x.texto, img: [], de: { nome: (x.por || {}).nome || '', ops: (x.por || {}).ops || '', at: x.at } }));
+  function preparar(op) {
+    if (ent.kb === S.kb && ent.op === op && ent.extra === S.extra) return; ent.kb = S.kb; ent.op = op; ent.extra = S.extra; ent.df = {}; ent.palavras = new Map();
+    ent.linhas = ((S.kb && S.kb.chunks) || []).filter((c) => docOps(c.doc) === op).concat(daGestao(op)).map((c) => {
       const w = {}; const poe = (t, peso) => separa(t).forEach((x) => { if (VAZIAS.has(x)) return; const r = rad(x); w[r] = Math.max(w[r] || 0, 0) + peso; ent.palavras.set(x, r); });
       poe(c.path, 4); poe(c.text, 1); Object.keys(w).forEach((r) => { ent.df[r] = (ent.df[r] || 0) + 1; }); return { c, w, n: Object.values(w).reduce((a, x) => a + x, 0) };
     });
@@ -110,17 +112,17 @@
     });
     return [...ideias.values()];
   }
-  function responder(q) {
-    preparar(); const ids = interpretar(q), N = ent.linhas.length; if (!ids.length || !N) return { certo: false, trechos: [] };
+  function responder(q, op) {      // op: 'LM' ou 'FM'; sem ela, a operação escolhida em Estudos
+    preparar(op || curOps()); const ids = interpretar(q), N = ent.linhas.length; if (!ids.length || !N) return { certo: false, trechos: [] };
     const media = ent.linhas.reduce((a, l) => a + l.n, 0) / N;
     ids.forEach((i) => { const df = Math.max(0, ...i.formas.map((f) => ent.df[f] || 0)); i.peso = Math.log(1 + (N - df + 0.5) / (df + 0.5)) + 0.15; });
     const total = ids.reduce((a, i) => a + i.peso, 0);
     const res = ent.linhas.map((l) => {
       let sc = 0, cobre = 0;
       ids.forEach((i) => { let v = 0; i.formas.forEach((f) => { const tf = l.w[f]; if (tf) v = Math.max(v, (f === i.r ? 1 : 0.85) * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * l.n / media))); }); if (v) { sc += i.peso * v; cobre += i.peso; } });
-      const velho = Boolean((S.kb.docs[l.c.doc] || {}).obsolete); return { c: l.c, cobre: cobre / total, sc: sc * (0.4 + 0.6 * cobre / total) * (velho ? 0.55 : 1), velho };
+      const velho = Boolean((((S.kb || {}).docs || {})[l.c.doc] || {}).obsolete); return { c: l.c, cobre: cobre / total, sc: sc * (0.4 + 0.6 * cobre / total) * (velho ? 0.55 : 1), velho };
     }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc).slice(0, 2);
-    return { certo: !!res.length && res[0].cobre >= 0.62, trechos: res.map((r) => ({ path: r.c.path, ...passos(r.c.text, ids), img: r.c.img || [], obsoleto: r.velho })) };
+    return { certo: !!res.length && res[0].cobre >= 0.62, trechos: res.map((r) => ({ path: r.c.path, ...passos(r.c.text, ids), img: r.c.img || [], obsoleto: r.velho, de: r.c.de || null })) };
   }
   /* até 5 passos seguidos, começando na linha que mais fala do assunto. O texto é o do SOP, sem mudar nada */
   function passos(texto, ids) {
@@ -204,7 +206,7 @@
   }
   const lmMissing = () => S.kb && !opsAvail().includes('LM');
   const header = () => `<div class="panel-box"><div class="panel-title"><span>${isCourse() ? 'Curso G.ia' : 'Estudos & Assistente G.ia'}</span><span style="font-size:12px;color:var(--text-muted)">${isCourse() ? '' : S.kb ? `${S.kb.chunks.length} seções · ${Object.keys(S.kb.docs).length} documentos · base ${esc(S.kb.version || '')}` : 'base não carregada'}</span></div>
-    <div class="kb-tabs">${opsAvail().length && !isCourse() ? `<select id="kb-ops" class="form-control" style="width:auto" title="SOP da operação">${opsAvail().map((o) => `<option value="${o}" ${curOps() === o ? 'selected' : ''}>SOP ${o === 'FM' ? 'FM (First Mile)' : (o === 'LM' ? 'LM (Last Mile)' : o)}</option>`).join('')}</select>` : ''}${(isCourse() ? [['quiz', 'Meu curso']] : [['ask', 'Pergunte ao G.ia'], ['study', 'SOP (consulta)'], ['quiz', 'Curso']]).concat(global.GIA_DUVIDAS && global.GIA_DUVIDAS.recebe && global.GIA_DUVIDAS.recebe() ? [['duv', 'Dúvidas das mesas']] : []).concat((veAlunos() ? [['rank', 'Quem fez o curso']] : []).concat(isAdmin() ? [['admin', 'Base de conhecimento']] : [])).map(([k, n]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${lmMissing() ? '<div class="kb-card old" style="margin:0 0 10px">O <b>SOP do LM (Last Mile)</b> ainda não foi importado — por enquanto só há o SOP do FM. As respostas do FM nunca se misturam com as do LM.</div>' : ''}<div id="kb-body"></div></div>`;
+    <div class="kb-tabs">${opsAvail().length && !isCourse() ? `<select id="kb-ops" class="form-control" style="width:auto" title="SOP da operação">${opsAvail().map((o) => `<option value="${o}" ${curOps() === o ? 'selected' : ''}>SOP ${o === 'FM' ? 'FM (First Mile)' : (o === 'LM' ? 'LM (Last Mile)' : o)}</option>`).join('')}</select>` : ''}${(isCourse() ? [['quiz', 'Meu curso']] : [['ask', 'Pergunte ao G.ia'], ['study', 'SOP (consulta)'], ['quiz', 'Curso']]).concat(global.GIA_DUVIDAS && global.GIA_DUVIDAS.recebe && global.GIA_DUVIDAS.recebe() ? [['duv', 'Dúvidas das mesas']] : []).concat(isAdmin() && global.GIA_DUVIDAS && global.GIA_DUVIDAS.banco ? [['resp', 'Respostas do G.ia']] : []).concat((veAlunos() ? [['rank', 'Quem fez o curso']] : []).concat(isAdmin() ? [['admin', 'Base de conhecimento']] : [])).map(([k, n]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${lmMissing() ? '<div class="kb-card old" style="margin:0 0 10px">O <b>SOP do LM (Last Mile)</b> ainda não foi importado — por enquanto só há o SOP do FM. As respostas do FM nunca se misturam com as do LM.</div>' : ''}<div id="kb-body"></div></div>`;
   function sourceBadge(d) { const o = d && d.ops ? `<span class="kb-badge ok">${esc(d.ops)}</span>` : ''; return o + (d && d.obsolete ? `<span class="kb-badge">OBSOLETO — consultar SOP V2</span>` : `<span class="kb-badge ok">${esc(d ? d.title.split('—')[0].trim() : '')}</span>`); }
   const paras = (arr) => arr.map((l) => `<p>${esc(l)}</p>`).join('');
   const imgs = (c) => (c.img || []).length ? `<div class="kb-imgs">${[...new Set(c.img)].slice(0, 6).map((k) => `<span class="kb-img"><img data-k="${esc(k)}" alt="foto do procedimento" style="display:none"></span>`).join('')}</div>` : '';
@@ -499,7 +501,7 @@
     const sel = $('kb-ops'); if (sel) sel.onchange = () => { S.ops = sel.value; S.answer = null; S.quiz = null; paint(); };
     const body = $('kb-body');
     if (S.loading) { body.innerHTML = '<p>Carregando a base de conhecimento…</p>'; return; }
-    if (!S.kb && !['admin', 'duv', 'rank'].includes(S.tab) && !isCourse()) { body.innerHTML = `<div class="kb-card old"><b>A base de conhecimento ainda não foi importada.</b><br>${isManager() ? 'Abra a aba "Base de conhecimento" e importe os arquivos kb_text.json e kb_img.json.' : 'Peça ao gestor para importar a base.'}${S.err ? `<br><small>${esc(S.err)}</small>` : ''}</div>`; return; }
+    if (!S.kb && !['admin', 'duv', 'rank', 'resp'].includes(S.tab) && !isCourse()) { body.innerHTML = `<div class="kb-card old"><b>A base de conhecimento ainda não foi importada.</b><br>${isManager() ? 'Abra a aba "Base de conhecimento" e importe os arquivos kb_text.json e kb_img.json.' : 'Peça ao gestor para importar a base.'}${S.err ? `<br><small>${esc(S.err)}</small>` : ''}</div>`; return; }
     if (isCourse()) S.tab = 'quiz';
     doc.body.classList.toggle('gia-course', isCourse());
     if (isCourse()) {
@@ -512,7 +514,7 @@
         return;
       }
     }
-    ({ ask: renderAsk, study: renderStudy, quiz: renderCurso, rank: renderRank, duv: (b) => global.GIA_DUVIDAS.painel(b), admin: renderAdmin }[S.tab] || renderAsk)(body);
+    ({ ask: renderAsk, study: renderStudy, quiz: renderCurso, rank: renderRank, duv: (b) => global.GIA_DUVIDAS.painel(b), resp: (b) => global.GIA_DUVIDAS.banco(b), admin: renderAdmin }[S.tab] || renderAsk)(body);
   }
   async function render() { const root = $('kb-root'); if (!root) return; if (!S.kb && !S.loading && !isCourse()) { await load(); } paint(); }      // quem é só do curso não baixa a base do SOP
   global.GIA_KB = { _C: C, cursoLoad, startSession, finishSession, render, search, responder, toks, norm, buildIndex, _S: S, ask, load, version: '1.0' };
