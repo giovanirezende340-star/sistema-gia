@@ -266,8 +266,10 @@
   }
   /* ---------- encaixe das telas de outros arquivos ---------- */
   function encaixe(id) { return ENCAIXES.filter(function (e) { return e[0] === id || e[2] === id; })[0]; }
+  /* acesso por módulos (gia-fm.js): sem ele publicado, vale só a regra do perfil */
+  function libera(view) { var f = global.GIA_FM; return !(f && f.podeVer && !f.podeVer(view)); }
   /* só vale se a tela existe e o próprio arquivo dela liberou o botão para este login */
-  function encaixado(e) { var b = doc.querySelector(e[3]); return !!($(e[2]) && b && b.style.display !== 'none'); }
+  function encaixado(e) { var b = doc.querySelector(e[3]); return !!(libera(e[2]) && $(e[2]) && b && b.style.display !== 'none'); }
   function grupos() { var l = ENCAIXES.filter(encaixado).map(function (e) { return [e[0], e[1]]; }); return l.length ? [GRUPOS[0], ['Erros', l]].concat(GRUPOS.slice(1)) : GRUPOS; }
   function devolve() { var h = doc.querySelector('.content-scroll'); ENCAIXES.forEach(function (e) { var v = $(e[2]); if (h && v && v.closest('#inv-root')) { v.classList.remove('active'); h.appendChild(v); } }); }
   /* passa pelo openView para a tela ligar e desligar as leituras dela, como se fosse aberta pelo menu */
@@ -311,7 +313,7 @@
     state: S, invViagens: invViagens, recMes: recMes, missMes: missMes, daysOf: daysOf
   };
 
-  function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
+  function canSee() { var u = curUser(); if (!u || isMesa() || !libera('view-inventario')) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
   function inject() {
     if (!$('view-inventario')) { var holder = doc.querySelector('.content-scroll'); if (holder) holder.insertAdjacentHTML('beforeend', '<section id="view-inventario" class="view-section"><div id="inv-root"></div></section>'); }
     var btn = doc.querySelector('[data-inv-nav]'), anchor = doc.querySelector('[data-xpt-nav]') || doc.querySelector('.nav-item[onclick*="view-recebimento"]');
