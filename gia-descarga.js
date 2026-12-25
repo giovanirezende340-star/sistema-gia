@@ -283,7 +283,7 @@
 
   /* ---------- integração (só adiciona seções e botões; não altera o que existe) ---------- */
   function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
-  var VIEWS = [{ id: 'view-descarga', root: 'desc-root', label: 'Descarregamento', title: 'Torre de Controle / Descarregamento', nav: 'data-desc-nav', render: renderDescarga }, { id: 'view-xpt', root: 'xpt-root', label: 'XPT expedido', title: 'Torre de Controle / XPT expedido', nav: 'data-xpt-nav', render: renderXpt }];
+  var VIEWS = [{ id: 'view-descarga', root: 'desc-root', label: 'Descarregamento', title: 'Produtividade / Descarregamento', nav: 'data-desc-nav', render: renderDescarga }, { id: 'view-xpt', root: 'xpt-root', label: 'XPT expedido', title: 'Produtividade / XPT expedido', nav: 'data-xpt-nav', render: renderXpt }];
   function inject() {
     var anchor = doc.querySelector('.nav-item[onclick*="view-recebimento"]'), prev = anchor;
     VIEWS.forEach(function (V) {

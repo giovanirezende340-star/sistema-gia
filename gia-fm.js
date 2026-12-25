@@ -84,16 +84,18 @@
    * Cada pessoa tem uma conta de e-mail/senha derivada do OPS (ops123 -> ops123@gia.local).
    * giaUid/<uid> = chave do OPS; giaProfiles/<chave> = perfil e permissões (só o ADMIN grava);
    * giaLogin/<chave> = {v} versão da conta (sobe quando a senha é redefinida). */
-  const loginEmail = (key, v) => `${key}${v > 1 ? '.' + v : ''}@gia.local`;
+  const loginEmail = (key, v, dominio) => `${key}${v > 1 ? '.' + v : ''}@${dominio || 'gia.local'}`;
+  /* conta feita sozinha pelo auxiliar em curso.html: endereço próprio e cadastro em giaCurso/alunos, nunca em giaProfiles. Só abre o curso */
+  const DOMINIO_CURSO = 'curso.gia.local';
   async function secondaryAuth() {
     let app; try { app = firebase.app('gia-sec'); } catch (_) { app = firebase.initializeApp(GIA_FIREBASE_CONFIG, 'gia-sec'); }
     return app.auth();
   }
   /* cria a conta sem derrubar o login do admin; se o e-mail já existe, sobe a versão */
-  async function createAuthUser(key, startV, password) {
+  async function createAuthUser(key, startV, password, dominio) {
     const a = await secondaryAuth(); let v = startV || 1, last = null;
     for (let i = 0; i < 12; i += 1, v += 1) {
-      try { const cred = await a.createUserWithEmailAndPassword(loginEmail(key, v), password); const uid = cred.user.uid; try { await a.signOut(); } catch (_) {} return { uid, v }; }
+      try { const cred = await a.createUserWithEmailAndPassword(loginEmail(key, v, dominio), password); const uid = cred.user.uid; try { await a.signOut(); } catch (_) {} return { uid, v }; }
       catch (e) { last = e; if (!e || e.code !== 'auth/email-already-in-use') break; }
     }
     throw last || new Error('Falha ao criar a conta');
@@ -139,7 +141,7 @@
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
     return MOD.liberado(u) ? MOD.abre(u) : Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { if (MOD.semFM(user()) && MOD.doModuloFM(v)) return false; if (strictViews() || MOD.porModulo(user())) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
+  const viewAllowed = (alvo) => { const [v, aba] = String(alvo).split('/'); if (aba && !MOD.podeAba(v, aba)) return false; if (MOD.semFM(user()) && MOD.doModuloFM(v)) return false; if (strictViews() || MOD.porModulo(user())) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -466,6 +468,7 @@
     if (!holder) return;
     holder.insertAdjacentHTML('beforeend', sectionHtml());
   }
+  const fmAba = (t) => (FM_TABS.some((x) => x[0] === t) && MOD.podeAba('view-fm', t) ? t : (FM_TABS.find((x) => MOD.podeAba('view-fm', x[0])) || FM_TABS[0])[0]);      // aba pedida ou a primeira que a pessoa tem
   global.giaFmTab = (t) => { try { st.ops.tab = t; } catch (_) {} };
   function injectMenu() {
     if ($('fm-nav-group')) return;
@@ -932,6 +935,7 @@
     return h;
   }
   const FM_TABS = [['geral', 'Visão geral'], ['conta', 'Conta das 3 etapas'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
+  MOD.abas('view-fm', FM_TABS);
   const fbKey = (s) => String(s || '').replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 80);
   const fmHourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
   let fmUid = 0;
@@ -1058,7 +1062,7 @@
     const day = o.date || todayStr(), d = o.data, isToday = day === todayStr();
     const sel = $('fm-ops-station');
     if (sel && document.activeElement === sel) return;
-    const tab = o.tab && FM_TABS.some((t) => t[0] === o.tab) ? o.tab : 'geral';
+    const tab = fmAba(o.tab || 'geral'), inteiro = MOD.podeAba('view-fm', 'geral');      // Modo TV, avisos e fechamento mostram o FM todo: só para quem tem a Visão geral
     try { const nb = document.querySelector('[data-fm-tabnav="pendencias"]'); if (nb) { const n = d ? fmPending(d).filter((x) => !x.v).length : 0; nb.innerHTML = 'Pendências' + (n ? ` <span class="fm-nbadge">${n}</span>` : ''); } } catch (_) {}
     try { const man = $('fm-manual'); if (man) { man.style.display = tab === 'manual' ? '' : 'none'; if (tab === 'manual') man.open = true; } box.style.display = tab === 'manual' ? 'none' : ''; } catch (_) {}
     if (tab === 'manual') return;
@@ -1157,14 +1161,14 @@
     }
     box.innerHTML = fmExtBanner(o, isToday) + `<div class="fm-glass" style="margin-bottom:12px">
       <div class="panel-title"><span>Operação FM no SPX · ${esc(d && d.station ? d.station.name : (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-        <span><button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(d, isToday)} ${opCloseBtn(d, isToday)}</span></div>
+        <span>${inteiro ? '<button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">Modo TV</button>' : ''} ${opStatusHtml(d, isToday)} ${inteiro ? opCloseBtn(d, isToday) : ''}</span></div>
       <div class="fm-row">
         <select id="fm-ops-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
         <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-ops-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label>
         <button class="btn btn-secondary btn-sm" id="fm-ops-today">Hoje</button>
         <small style="color:var(--text-muted)">Cada dia fica salvo por data (não zera no SPX).</small></div></div>
       <div class="fm-main">${body}</div>`;
-    fmNotifyCheck(d, o);
+    if (inteiro) fmNotifyCheck(d, o);
     const s2 = $('fm-ops-station'); if (s2) s2.onchange = () => { o.sel = s2.value; opsBindDay(); };
     const dt = $('fm-ops-date'); if (dt) dt.onchange = () => { o.date = dt.value && dt.value !== todayStr() ? dt.value : ''; o.data = null; opsBindDay(); fmOpsRender(); };
     const bt = $('fm-ops-today'); if (bt) bt.onclick = () => { o.date = ''; o.data = null; opsBindDay(); fmOpsRender(); };
@@ -1240,7 +1244,7 @@
     if (o.sel && !o.unsubDay) opsBindDay();
     const names = Object.entries(o.stations);
     box.innerHTML = fmExtBanner(o, isToday) + `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-      <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
+      <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
       <div class="fm-row"><select id="fm-rt-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
       <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-rt-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label><button class="btn btn-secondary btn-sm" id="fm-rt-today">Hoje</button></div></div>${ritmoHtml(o.data, day, isToday)}`;
     const a = $('fm-rt-station'); if (a) a.onchange = () => { o.sel = a.value; opsBindDay(); };
@@ -1659,7 +1663,7 @@
       </tbody></table></div>
       <div class="panel-title" style="margin-top:14px"><span>Pedidos de nova senha</span>${conta('resets', resets)}</div>
       <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>OPS</th><th>WhatsApp informado</th><th>Status</th><th>Ação</th></tr></thead><tbody>
-      ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">' + vazio('resets', 'Nenhum pedido.') + '</td></tr>'}
+      ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}${x.curso ? '<br><small>curso</small>' : ''}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">' + vazio('resets', 'Nenhum pedido.') + '</td></tr>'}
       </tbody></table></div>
       <div class="fm-row" style="margin-top:10px"><button class="btn btn-secondary btn-sm" id="fm-migrate">Migrar acessos antigos para o login seguro</button><button class="btn btn-secondary btn-sm" id="fm-extacc">Criar conta técnica (extensão / PC de mesa)</button></div><div id="fm-migrate-out"></div>
       <div id="fm-access-users" style="margin-top:14px"></div>`;
@@ -1688,25 +1692,30 @@
   /* Função + módulos. O módulo da função já vem marcado e travado; o resto é extra e nunca vem marcado. */
   function acessoForm(m, funcao, atual, antes) {
     const box = m.querySelector('#fm-acesso'), ops = m.querySelector('#fm-ops'), alcance = m.querySelector('#fm-scope'), a = atual || {};
-    const S = { funcao: funcao || '', modulos: new Set(a.modulos || []), telas: new Set(a.telas || []) };
+    const S = { funcao: funcao || '', modulos: new Set(MOD.modulosDe(a)), telas: new Set() }, solta = (l) => l.forEach((v) => (MOD.ABAS[v] ? MOD.ABAS[v].forEach((x) => S.telas.add(`${v}/${x[0]}`)) : S.telas.add(v)));      // tela com sub-abas aparece aba por aba
+    solta(Object.values(a.telas || []));
     const papel = antes ? antes.role : '', valor = () => MOD.montar(S.funcao, ops.value, { modulos: [...S.modulos], telas: [...S.telas] }, papel);
     const nomes = (l) => l.map(esc).join(', ');
     function desenha() {
-      const f0 = MOD.FUNCOES[S.funcao], f = f0 && f0.soAntigo ? { ...f0, role: papel } : f0, fixos = f && f.fixos ? f.fixos(ops.value) : [], aberto = (box.querySelector('details') || {}).open;
+      const f0 = MOD.FUNCOES[S.funcao], f = f0 && f0.soAntigo ? { ...f0, role: papel } : f0, fixos = f && f.fixos ? f.fixos(ops.value) : [];
       const marcado = (k) => fixos.includes(k) || S.modulos.has(k);
-      const mods = !f || f.especial ? '' : `<label>Módulos</label>${Object.entries(MOD.MODULOS).map(([k, n]) => `<label class="fm-modl ${marcado(k) ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${marcado(k) ? 'checked' : ''} ${fixos.includes(k) ? 'disabled' : ''}><b>${esc(n)}</b><small>${fixos.includes(k) ? 'já vem com a função' : f.soAntigo ? (S.modulos.has(k) ? 'liberado' : 'tirado') : S.modulos.has(k) ? 'extra liberado por você' : 'extra'}</small></label>`).join('')}`;
-      const livres = !f || (f.especial && S.funcao !== 'CURSO') ? [] : MOD.TELAS.filter((t) => t[2] !== 'COMUM' && !marcado(t[2]) && MOD.perfilAbre(t[0], f.role) && $(t[0]));
-      const soltas = livres.length ? `<details ${aberto ? 'open' : ''}><summary>Liberar só uma aba de outro módulo${S.telas.size ? ` (${S.telas.size} marcada${S.telas.size > 1 ? 's' : ''})` : ''}</summary><div class="fm-scroll" style="max-height:220px">${livres.map((t) => `<label class="fm-abal"><input type="checkbox" data-aba="${t[0]}" ${S.telas.has(t[0]) ? 'checked' : ''}> ${esc(t[1])}</label>`).join('')}</div></details>` : '';
+      /* abas que dá para liberar sozinhas, sem o módulo todo: as telas e, nas que têm, as sub-abas */
+      const doModulo = (k) => MOD.TELAS.filter((t) => t[2] === k && MOD.perfilAbre(t[0], f.role) && $(t[0])).flatMap((t) => (MOD.ABAS[t[0]] && !f.especial ? MOD.ABAS[t[0]].map((x) => [`${t[0]}/${x[0]}`, x[1]]) : [[t[0], t[1]]]));
+      const abre1 = (k) => { const e = box.querySelector(`details[data-soltas="${k}"]`); return e && e.open ? 'open' : ''; };
+      const soltas = (k, titulo) => { const l = doModulo(k), n = l.filter((x) => S.telas.has(x[0])).length; return l.length ? `<details data-soltas="${k}" ${abre1(k)}><summary>${titulo}${n ? ` <b>(${n} marcada${n > 1 ? 's' : ''})</b>` : ''}</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:0 10px">${l.map((x) => `<label class="fm-abal"><input type="checkbox" data-aba="${x[0]}" ${S.telas.has(x[0]) ? 'checked' : ''}> ${esc(x[1])}</label>`).join('')}</div></details>` : ''; };
+      const nota = (k) => (fixos.includes(k) ? 'já vem com a função' : f.soAntigo ? (S.modulos.has(k) ? 'liberado' : 'tirado') : S.modulos.has(k) ? 'extra liberado por você' : 'extra');
+      const mods = !f || f.especial ? '' : `<label>Módulos</label>${Object.entries(MOD.MODULOS).map(([k, n]) => `<label class="fm-modl ${marcado(k) ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${marcado(k) ? 'checked' : ''} ${fixos.includes(k) ? 'disabled' : ''}><b>${esc(n)}</b><small>${nota(k)}</small></label>${marcado(k) ? '' : soltas(k, 'Escolher só algumas abas')}`).join('')}${soltas('AVULSA', 'Fora dos módulos')}`;
+      const curso = S.funcao === 'CURSO' ? Object.entries(MOD.MODULOS).map(([k, n]) => soltas(k, `Liberar aba de ${esc(n)}`)).join('') : '';
       const v = valor(); let fim = '';
       if (f && !v.erro) {
-        const novo = { role: v.role, allowedViews: v.allowedViews, acesso: v.acesso }, abas = MOD.abre(novo).map(MOD.nomeTela);
+        const novo = { role: v.role, allowedViews: v.allowedViews, acesso: v.acesso }, abas = MOD.nomes(novo);
         const d = antes ? MOD.diferenca(antes, novo) : null;
         fim = d ? `<div class="fm-muda"><b>O que muda para esta pessoa</b><span class="g">Ganha: ${nomes(d.ganha) || 'nada'}</span><span class="p">Perde: ${nomes(d.perde) || 'nada'}</span></div>` : `<div class="fm-muda"><b>Vai ver ${abas.length} abas</b><span>${nomes(abas)}</span></div>`;
       }
-      box.innerHTML = `<label>Função</label><select id="fm-funcao" class="form-control"><option value="">— escolha a função —</option>${Object.entries(MOD.FUNCOES).filter(([k, x]) => !x.soAntigo || k === funcao).map(([k, x]) => `<option value="${k}" ${k === S.funcao ? 'selected' : ''}>${esc(x.nome)}${x.nota ? ` (${esc(x.nota)})` : ''}</option>`).join('')}</select>${mods}${soltas}${fim}`;
+      box.innerHTML = `<label>Função</label><select id="fm-funcao" class="form-control"><option value="">— escolha a função —</option>${Object.entries(MOD.FUNCOES).filter(([k, x]) => !x.soAntigo || k === funcao).map(([k, x]) => `<option value="${k}" ${k === S.funcao ? 'selected' : ''}>${esc(x.nome)}${x.nota ? ` (${esc(x.nota)})` : ''}</option>`).join('')}</select>${mods}${curso}${fim}`;
       box.querySelector('#fm-funcao').onchange = (e) => {      // outra função: os extras da anterior não passam para ela
         S.funcao = e.target.value; S.modulos.clear(); S.telas.clear(); const n = MOD.FUNCOES[S.funcao] || {};
-        if (n.soAntigo) { (a.modulos || []).forEach((k) => S.modulos.add(k)); (a.telas || []).forEach((k) => S.telas.add(k)); ops.value = ops0; alcance.value = alcance0; desenha(); return; }      // voltou para o que a pessoa já tinha
+        if (n.soAntigo) { (a.modulos || []).forEach((k) => S.modulos.add(k)); solta(Object.values(a.telas || [])); ops.value = ops0; alcance.value = alcance0; desenha(); return; }      // voltou para o que a pessoa já tinha
         if (n.ops) ops.value = n.ops; alcance.value = n.role === 'GESTOR' || n.role === 'ADMIN' ? 'ALL' : 'HUB'; desenha();
       };
       box.querySelectorAll('[data-mod]').forEach((c) => { c.onchange = () => { S.modulos[c.checked ? 'add' : 'delete'](c.dataset.mod); desenha(); }; });
@@ -1718,12 +1727,14 @@
   const opsKindOf = (name) => (/^\s*FM/i.test(name || '') ? 'FM' : (/^\s*LM/i.test(name || '') ? 'LM' : 'LM,FM'));
   const opsSelect = (id, cur, hubName) => { const v = cur || opsKindOf(hubName); return `<label>Operação (qual SOP/curso ele acessa)</label><select id="${id}" class="form-control"><option value="LM" ${v === 'LM' ? 'selected' : ''}>LM (Last Mile)</option><option value="FM" ${v === 'FM' ? 'selected' : ''}>FM (First Mile)</option><option value="LM,FM" ${v === 'LM,FM' ? 'selected' : ''}>LM e FM (os dois)</option></select>`; };
   const guessOps = (r) => r.opsAccess || (/Invent|Parcel/i.test(r.cargo || '') ? 'LM' : /FM/i.test(r.cargo || '') ? 'FM' : '');
-  const msgSenha = (nome, ops, pass, novo) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
+  /* só o curso, sem nenhuma aba avulsa da operação */
+  const soCurso = (p) => p.role === 'OPERADOR_CURSO' && !(Array.isArray(p.allowedViews) ? p.allowedViews : []).some((v) => v !== 'view-estudos');
+  const msgSenha = (nome, ops, pass, novo, curso) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${curso ? location.pathname.replace(/[^/]*$/, 'curso.html') : location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
   /* número de WhatsApp: só dígitos, sem o 55; vazio se não for um telefone com DDD */
   const foneOk = (x) => { let p = String(x || '').replace(/\D/g, '').replace(/^0+/, ''); if (p.length > 11 && p.startsWith('55')) p = p.slice(2); return p.length === 10 || p.length === 11 ? p : ''; };
   const mesmoFone = (a, b) => { a = foneOk(a); b = foneOk(b); return !!a && !!b && a.slice(0, 2) === b.slice(0, 2) && a.slice(-8) === b.slice(-8); };   // com ou sem o 9 na frente
-  function showPass(m, close, nome, phone, ops, pass, novo) {
-    const text = msgSenha(nome, ops, pass, novo);
+  function showPass(m, close, nome, phone, ops, pass, novo, curso) {      // curso: auxiliar entra pela página leve
+    const text = msgSenha(nome, ops, pass, novo, curso);
     m.querySelector('.box').innerHTML = `<h3>${novo ? 'Acesso liberado' : 'Senha redefinida'}</h3><p>Senha provisória (mostrada só agora): <b style="font-size:20px">${esc(pass)}</b></p><div class="fm-pre">${esc(text)}</div>
       ${foneOk(phone) ? `<p style="font-size:13px;color:var(--text-muted)">Vai para o WhatsApp ${novo ? 'do pedido' : 'do cadastro'}, final ${esc(foneOk(phone).slice(-4))}.</p>` : '<p class="fm-msg warn">Sem WhatsApp no cadastro. Entregue a senha pessoalmente e depois cadastre o número em Permissões.</p>'}
       <div class="fm-row">${foneOk(phone) ? `<a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(foneOk(phone), text))}">Enviar por WhatsApp</a>` : ''}<button class="btn btn-secondary" id="fm-ap-copy">Copiar mensagem</button><button class="btn btn-secondary" id="fm-ap-close">Fechar</button></div>`;
@@ -1756,7 +1767,7 @@
           await fbSet(`giaProfiles/${key}`, rec);
           await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' });
           safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name} · ${rec.opsAccess})`);
-          showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true);
+          showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true, soCurso(rec));
         } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Falha ao criar o acesso (' + ((e && e.code) || (e && e.message) || 'erro') + '). Tente de novo.'; const dg = await diagnostico(e); if (dg) msg.textContent = 'O banco recusou. ' + dg; msg.scrollIntoView({ block: 'nearest' }); }
       };
     });
@@ -1813,6 +1824,7 @@
   }
   async function approveReset(id) {
     const r = (st.resets || {})[id]; if (!r) return;
+    if (r.curso) return resetCurso(id, r);
     const key = idKey(r.ops); let prof = null; try { prof = await fbGet(`giaProfiles/${key}`); } catch (e) { const dg = await diagnostico(e); alert('Não consegui ler o cadastro agora. Isso não quer dizer que a pessoa está sem acesso. ' + (dg || 'Confira a internet e tente de novo.')); return; }
     if (!prof) { alert('Esse OPS não tem acesso liberado. Recuse o pedido ou aprove um acesso novo.'); return; }
     const fone = foneOk(prof.phone);              // só o número do cadastro: o do pedido pode ser de qualquer pessoa
@@ -1827,7 +1839,21 @@
       await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
       safeLog('PASSWORD_RESET', r.ops, 'Senha redefinida pelo admin');
     } catch (e) { const dg = await diagnostico(e); alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + '). ' + dg); return; }
-    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, r.ops, pass, false));
+    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, r.ops, pass, false, soCurso(prof)));
+  }
+  /* senha nova de quem se cadastrou sozinho no curso: conta nova no Firebase, com o progresso guardado */
+  async function resetCurso(id, r) {
+    const key = idKey(r.ops), cam = `giaCurso/alunos/${key}`; let a = null;
+    try { a = await fbGet(cam); } catch (_) { alert('Não consegui ler o cadastro do curso agora. Tente de novo.'); return; }
+    if (!a) { alert('Esse OPS ainda não tem cadastro no curso. Recuse o pedido e peça para a pessoa se cadastrar na página do curso.'); return; }
+    if (!confirm(`Gerar senha provisória do curso para ${a.name} (${a.id})? Confirme antes que foi essa pessoa que pediu.`)) return;
+    const pass = tempPassword();
+    try {
+      const { uid, v } = await createAuthUser(key, (a.v || 1) + 1, pass, DOMINIO_CURSO);
+      await fbUpdate(cam, { uid, v, trocar: true });
+      await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
+    } catch (e) { alert('Falha ao gerar a senha (' + ((e && e.code) || (e && e.message) || 'erro') + ').'); return; }
+    modal('<div></div>', (m, close) => showPass(m, close, a.name, '', a.id, pass, false, true));
   }
   /* conta técnica: usada pela extensão G.ia Monitor e por PCs de mesa. Só grava dados do hub dela. */
   function createExtDialog() {

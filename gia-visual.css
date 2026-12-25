@@ -73,3 +73,26 @@
   .view-section .panel-box, .view-section .kpi-card, .view-section .day-panel, .view-section .day-kpi,
   .view-section .day-wave, .view-section .gv-c { border-radius: 16px; }
 }
+
+/* 9. Abas dentro da tela (gia-prod-abas.js), cartão que abre detalhe e título de painel do FM sem ficar apagado */
+.gia-aba-fora { display: none !important; }
+.gia-abas { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; scrollbar-width: none; }
+.gia-abas::-webkit-scrollbar { display: none; }
+.gia-abas button {
+  flex: 0 0 auto; padding: 10px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06);
+  color: inherit; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer;
+}
+.gia-abas button:hover { background: rgba(255,255,255,.12); }
+.gia-abas button.on { background: linear-gradient(135deg, rgba(56,189,248,.28), rgba(167,139,250,.28)); border-color: rgba(125,211,252,.6); }
+.view-section .gia-abre { cursor: pointer; }
+.view-section .gia-abre:hover, .view-section .gia-abre:focus-visible { border-color: var(--vidro-foco); outline: none; }
+.gia-gx { margin: 0 0 16px; }
+.gia-gx:empty { display: none; }
+.view-section .fm-glass:not(.fm-zoomable) > .fm-gt > span { opacity: 1; }
+@media (min-width: 821px) {
+  #view-descarga .fm-gridc2 { grid-template-columns: 1fr 1fr; }
+  #view-xpt .fm-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  #view-recebimento .gia-kpis { grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 820px) { .view-section .fm-glass:not(.fm-zoomable) > .fm-gt { flex-wrap: wrap; } }
+#gia-team-hour td:first-child, #gia-hist-team td:first-child { white-space: nowrap; }
