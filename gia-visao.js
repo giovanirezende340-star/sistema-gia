@@ -21,7 +21,8 @@
   function user() { try { return currentUser; } catch (_) { return null; } }
   function mesa() { try { return !!isMesaMode; } catch (_) { return false; } }
   function canSee() { var u = user(); if (!u || mesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
-  function hora() { return Number(new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).slice(0, 2)) % 24; }
+  function desvio() { try { return global.GIA_CENTRAL.desvioRec() || 0; } catch (_) { return 0; } }          // relógio deste PC errado: ver gia-central.js
+  function hora() { return Number(new Date(Date.now() + desvio()).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).slice(0, 2)) % 24; }
 
   /* ---------- 1. Recebimento: LH bipada (tarefas RT) × LH do romaneio ---------- */
   function rec(m, cs) {
@@ -29,7 +30,7 @@
     if (ks.length) { meta = soma(ks, function (k) { return cs[k].lh; }) || null; if (comRt.length) f = soma(comRt, function (k) { return cs[k].rt; }); } else if (hv) f = hv.total;
     var amanha = soma(ks, function (k) { return cs[k].amanha; }), fora = hv && ks.length ? Math.max(0, hv.total - (f || 0) - amanha) : 0, h = hora();
     var ops = hv ? hv.operators : [], agora = ops.filter(function (o) { return o.h[h] > 0; }).sort(function (a, b) { return b.h[h] - a.h[h]; }), c = global.GIA_CENTRAL.central, at = 0;
-    Object.keys(c.hourly || {}).map(function (k) { return c.hourly[k]; }).concat([c.hourlyLocal]).forEach(function (x) { if (x) at = Math.max(at, Date.parse(x.capturedAt) || 0); });
+    Object.keys(c.hourly || {}).map(function (k) { return c.hourly[k]; }).concat([c.hourlyLocal]).forEach(function (x) { if (x) at = Math.max(at, (Date.parse(x.capturedAt) || 0) - (x.clk ? desvio() : 0)); });
     var lista = !!(hv && hv.lista), semNome = 'o SPX não informa quem bipou nesta leitura'; if (lista) at = Date.parse(hv.at) || 0;
     return { id: 'rec', t: 'Recebimento', un: 'pacotes de LH', feito: f, meta: meta, at: hv ? at : 0, lim: 10, view: 'view-recebimento',
       quem: lista ? semNome : agora.length ? agora.length + ' bipando agora · ' + esc(agora[0].ops + ' ' + agora[0].name) : 'ninguém bipando nesta hora', nota: f == null && ks.length ? 'a onda carregada ainda não começou a bipar' : '',
