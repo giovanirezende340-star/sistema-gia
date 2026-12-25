@@ -1159,7 +1159,7 @@
     }
     box.innerHTML = fmExtBanner(o, isToday) + `<div class="fm-glass" style="margin-bottom:12px">
       <div class="panel-title"><span>Operação FM no SPX · ${esc(d && d.station ? d.station.name : (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-        <span>${inteiro ? '<button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button>' : ''} ${opStatusHtml(d, isToday)} ${inteiro ? opCloseBtn(d, isToday) : ''}</span></div>
+        <span>${inteiro ? '<button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">Modo TV</button>' : ''} ${opStatusHtml(d, isToday)} ${inteiro ? opCloseBtn(d, isToday) : ''}</span></div>
       <div class="fm-row">
         <select id="fm-ops-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
         <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-ops-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label>
@@ -1242,7 +1242,7 @@
     if (o.sel && !o.unsubDay) opsBindDay();
     const names = Object.entries(o.stations);
     box.innerHTML = fmExtBanner(o, isToday) + `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-      <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
+      <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
       <div class="fm-row"><select id="fm-rt-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
       <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-rt-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label><button class="btn btn-secondary btn-sm" id="fm-rt-today">Hoje</button></div></div>${ritmoHtml(o.data, day, isToday)}`;
     const a = $('fm-rt-station'); if (a) a.onchange = () => { o.sel = a.value; opsBindDay(); };
