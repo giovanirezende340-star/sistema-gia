@@ -132,13 +132,13 @@
     var vz = '<p style="color:var(--text-muted);font-size:12px">' + (r ? 'Nenhum insucesso lido hoje.' : 'Sem leitura das entregas de hoje.') + '</p>';
     return origem() + '<div class="fm-kpis">' + kpi('Entregues, mas no piso', v(s.entregue), 'separar e conferir o histórico', 'bad') + kpi('Avaria', v(s.avaria), 'marcados como danificados', 'warn') + kpi('Perdidos achados no piso', v(s.perdido), 'o SPX marca perdido, mas foi bipado', 'warn') + kpi('Rota ou hub errado', v(ls.rotaErrada), 'achados fora do lugar', 'warn') + kpi('Voltaram da rota hoje', r ? nf(r.ins) : '—', r ? 'lido ' + quando(r.at) : 'sem leitura', 'warn') + kpi('Tentativas por BR', '—', 'próxima etapa', '') + '</div>' +
       '<div class="fm-gridc2">' + caixa('De onde vem o insucesso', gl.length ? barras(gl) : vz) + caixa('Motivo do insucesso hoje', ml.length ? barras(ml) : vz) + '</div>' +
-      lista('entregues', 'BRs entregues no SPX, mas no piso') + lista('avaria', 'BRs com avaria') + lista('perdido', 'BRs perdidos achados no piso') + lista('rotaErrada', 'BRs em rota ou hub errado') + lista('excecao', 'Todas as exceções da contagem') + lista('insucesso', 'BRs que voltaram da rota hoje') +
+      lista('entregues', 'BRs entregues no SPX, mas no piso') + lista('avaria', 'BRs com avaria') + lista('perdido', 'BRs perdidos achados no piso') + lista('rotaErrada', 'BRs em rota ou hub errado') + lista('excecao', 'Outras exceções da contagem') + lista('insucesso', 'BRs que voltaram da rota hoje') +
       nota('O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');
   }
   function telaReversa() {
     var l = S.lista, ls = l && l.listas || {}, v = function (k) { return l ? nf(ls[k] || 0) : '—'; };
     return origem() + '<div class="fm-kpis">' + kpi('Voltar ao SoC', v('soc'), 'próxima ação no SPX', 'warn') + kpi('Devolução', v('devolucao'), 'próxima ação no SPX', 'warn') + kpi('Liquidação', v('liquidacao'), 'próxima ação no SPX', 'warn') + '</div>' + lista('soc', 'BRs para voltar ao SoC') + lista('devolucao', 'BRs em devolução') + lista('liquidacao', 'BRs em liquidação') +
-      nota('Reserva e liquidação são pacotes que voltam para o SoC ou para o vendedor. O nome do vendedor nunca é lido nem mostrado.');
+      nota('Reserva e liquidação são pacotes que voltam para o SoC ou para o vendedor. O nome do vendedor não é guardado nem mostrado.');
   }
   function telaSTF() {
     var l = S.lista; return origem() + '<div class="fm-kpis">' + kpi('STF no piso', l ? nf((l.situacao || {}).stf || 0) : '—', 'confiscados pela Receita Federal', '') + '</div>' + lista('stf', 'BRs do STF') + nota('Ficam separados: não entram em parados nem na conta de roteirizar.');

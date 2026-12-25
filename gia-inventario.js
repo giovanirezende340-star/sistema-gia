@@ -270,7 +270,9 @@
     root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Analista de Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div></div><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></div>' +
       '<div class="fm-layout">' + menu + '<div style="min-width:0">' + body + '</div></div></div>';
     if (foco >= 0 && $(campo)) { $(campo).focus(); $(campo).setSelectionRange(foco, foco); }
-    if (rolagem) root.querySelector('.fm-side').scrollLeft = rolagem;
+    /* celular: o menu é uma faixa que rola; mantém a posição e nunca esconde a sub-aba aberta */
+    var faixa = root.querySelector('.fm-side'), on = faixa && faixa.querySelector('.fm-tabbtn.on');
+    if (faixa) { faixa.scrollLeft = rolagem; if (on) { var a = on.getBoundingClientRect(), f = faixa.getBoundingClientRect(); if (a.left < f.left || a.right > f.right) faixa.scrollLeft += a.left - f.left - 12; } }
     if (S.sub !== 'backlog' && CAT[S.sub] || S.sub === 'visao') { try { loadPool(ym); } catch (e) { S.poolBusy = false; } }
     if (S.sub === 'visao' || S.sub === 'missort') { try { loadMiss(ym); } catch (e) { S.missBusy = false; console.warn('[GIA-INV]', e); } }
   }
