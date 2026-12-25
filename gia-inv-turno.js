@@ -4,7 +4,8 @@
  *   giaFm/lmTurno/<dia>/<pc>          TOs para o SoC, Mobile, XPT, rota errada e não bipados (extensão 1.9.56)
  *   giaFm/lmTurnoReporte/<dia>/<turno> o reporte gravado
  * Única gravação: giaFm/lmTurnoReporte/<dia>/<turno>, quando a pessoa toca em Gravar, com quem gravou e a hora do servidor.
- * Ninguém digita número: o que não foi lido sai "—". Pergunta sem resposta sai "Sem resposta", nunca "Sim". */
+ * Cartão que nunca teve leitura fica escondido, na tela e na imagem, e aparece sozinho na primeira leitura válida (guardado neste aparelho).
+ * Ninguém digita número: depois disso, o que não foi lido sai "—". Pergunta sem resposta sai "Sem resposta", nunca "Sim". */
 (function (global) {
   'use strict';
   if (global.GIA_INV_TURNO) return;
@@ -78,6 +79,12 @@
     ];
   }
 
+  var VEIO = 'giaTurnoVeio', veio = {};
+  try { veio = JSON.parse(global.localStorage.getItem(VEIO) || '{}') || {}; } catch (_) { veio = {}; }
+  function visiveis(n) {
+    return cartoes(n).filter(function (c) { if (c[1] != null && !veio[c[0]]) { veio[c[0]] = 1; try { global.localStorage.setItem(VEIO, JSON.stringify(veio)); } catch (_) {} } return veio[c[0]]; });
+  }
+
   /* ---------- tela ---------- */
   var CSS = '#inv-turno label{display:block;font-size:13px;margin-top:12px}#inv-turno input,#inv-turno textarea{width:100%;margin-top:4px;font-size:16px}#inv-turno .it-l{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#inv-turno .it-l .btn{min-height:44px}#inv-turno .on{background:#fb923c;color:#111827;border-color:#fb923c;font-weight:800}#inv-turno .it-p{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.1)}#inv-turno .it-p .btn{min-width:64px}#inv-turno .it-av{padding:10px 12px;border-radius:12px;margin:10px 0;background:rgba(245,158,11,.14);color:#fcd34d;font-size:13px;line-height:1.5}#inv-turno .it-m{font-size:12px;color:var(--text-muted);line-height:1.5}#it-img{position:fixed;inset:0;z-index:9998;background:rgba(3,7,18,.94);display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;overflow:auto}#it-img img{max-width:min(100%,1100px);border-radius:12px}';
   var bot = function (a, v, t, on, cls) { return '<button type="button" class="btn ' + (cls || 'btn-secondary') + (on ? ' on' : '') + '" aria-pressed="' + !!on + '" data-it="' + a + '" data-v="' + v + '">' + t + '</button>'; };
@@ -89,7 +96,7 @@
     var topo = '<div class="fm-glass"><div class="it-l"><b>Dia</b>' + bot('dia', hoje, 'Hoje', S.dia === hoje) + bot('dia', ontem, 'Ontem', S.dia === ontem) + '<b style="margin-left:8px">Turno</b>' + ['T1', 'T2', 'T3'].map(function (t) { return bot('turno', t, t + (S.rep[t] ? ' ✓' : ''), S.turno === t); }).join('') + '</div></div>';
     if (S.erro) topo += av(esc(S.erro)); else if (!S.lido) topo += '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
     if (S.falha) topo += av('A última leitura do SPX falhou em ' + quando(S.falha.at) + ': ' + esc(S.falha.msg) + '. Ficam os últimos números bons.');
-    var num = '<div class="fm-kpis">' + cartoes(n).map(function (x) { return V.kpi(x[0], nf(x[1]), esc(x[2]) + (x[3] ? '<br>lido em ' + quando(x[3]) : ''), x[1] == null ? '' : x[4] ? 'warn' : ''); }).join('') + '</div><div class="it-m">🔒 Estes números vêm do SPX e não podem ser digitados.' + (n.semId ? ' ' + nf(n.semId) + ' BRs do backlog saíram do hub antes da leitura: não dá para dizer se eram do Mobile.' : '') + '</div>' +
+    var vis = visiveis(n), num = !vis.length ? '' : '<div class="fm-kpis">' + vis.map(function (x) { return V.kpi(x[0], nf(x[1]), esc(x[2]) + (x[3] ? '<br>lido em ' + quando(x[3]) : ''), x[1] == null ? '' : x[4] ? 'warn' : ''); }).join('') + '</div><div class="it-m">🔒 Estes números vêm do SPX e não podem ser digitados.' + (n.semId ? ' ' + nf(n.semId) + ' BRs do backlog saíram do hub antes da leitura: não dá para dizer se eram do Mobile.' : '') + '</div>' +
       (mudouLeitura() ? av('O SPX já tem números mais novos do que os gravados neste reporte. ' + bot('novo', 1, 'Usar a leitura nova')) : '');
     if (!S.turno) return '<div id="inv-turno">' + topo + num + av('Escolha o turno para responder as perguntas e gerar a imagem.') + '</div>';
     var perg = '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Perguntas do turno ' + S.turno + '</div>' + PERG.map(function (p) { var v = f.resp[p[0]]; return '<div class="it-p"><span>' + p[1] + (v == null ? ' <small style="color:#94a3b8">sem resposta</small>' : '') + '</span><span class="it-l">' + bot('r', p[0] + ':1', 'Sim', v === 1) + bot('r', p[0] + ':0', 'Não', v === 0) + '</span></div>'; }).join('') + '<div class="it-m" style="margin-top:8px">Tocar de novo na mesma resposta limpa. Sem resposta sai como "Sem resposta" na imagem.</div></div>';
@@ -122,19 +129,22 @@
     var n = numeros(), f = ficha(), g = gravado(), r = S.rasc[chave()], c = doc.createElement('canvas'), x = c.getContext('2d'), F = 'system-ui, "Segoe UI", Roboto, Arial, sans-serif';
     var fonte = function (tam, peso) { x.font = (peso || 400) + ' ' + tam + 'px ' + F; };
     var linhas = function (t, larg, max) { var out = []; String(t).split('\n').forEach(function (par) { var l = ''; par.split(' ').forEach(function (p) { while (x.measureText(p).width > larg) { var i = p.length; while (i > 1 && x.measureText(p.slice(0, i)).width > larg) i--; if (l) { out.push(l); l = ''; } out.push(p.slice(0, i)); p = p.slice(i); } var q = l ? l + ' ' + p : p; if (x.measureText(q).width > larg) { out.push(l); l = p; } else l = q; }); if (l) out.push(l); }); if (max && out.length > max) { out = out.slice(0, max); while (out[max - 1] && x.measureText(out[max - 1] + '…').width > larg) out[max - 1] = out[max - 1].slice(0, -1); out[max - 1] += '…'; } return out; };
-    fonte(26); var pend = f.pend.trim() ? linhas(f.pend.trim(), 620) : ['nenhuma informada'], H = Math.max(925, 690 + 78 + pend.length * 34 + 90);
+    var vis = visiveis(n), sobe = (2 - Math.ceil(vis.length / 4)) * 232;      /* sem cartão escondido, sobe = 0 e a imagem é a de 8 cartões */
+    fonte(26); var pend = f.pend.trim() ? linhas(f.pend.trim(), 620) : ['nenhuma informada'], H = Math.max(925, 690 + 78 + pend.length * 34 + 90) - sobe;
     c.width = 1600; c.height = H; x.fillStyle = '#111827'; x.fillRect(0, 0, 1600, H); x.fillStyle = '#38bdf8'; x.fillRect(0, 0, 1600, 12);
     var T = function (t, px, py, tam, cor, peso, al, larg) { fonte(tam, peso); x.fillStyle = cor; x.textAlign = al || 'left'; x.fillText(larg ? linhas(t, larg, 1)[0] || '' : t, px, py); };
     T('Reversa e Inventário · Turno ' + S.turno, 56, 90, 48, '#fff', 700); T('LM Campo Grande · ' + dbr(S.dia) + ' · Responsável: ' + (f.passa.trim() || '—'), 56, 130, 26, '#cbd5e1', 400, 'left', 1300);
     if (!g || r) { T('RASCUNHO, NÃO GRAVADO', 1544, 90, 26, '#fbbf24', 700, 'right'); }
-    cartoes(n).forEach(function (k, i) {
+    vis.forEach(function (k, i) {
       var px = 56 + (i % 4) * 376, py = 160 + Math.floor(i / 4) * 232, cor = k[1] == null ? '#94a3b8' : k[4] ? '#fb923c' : '#38bdf8';
       x.fillStyle = '#1b2436'; x.strokeStyle = k[4] ? '#fb923c' : '#3b475c'; x.lineWidth = 2; x.beginPath(); if (x.roundRect) x.roundRect(px, py, 360, 214, 18); else x.rect(px, py, 360, 214); x.fill(); x.stroke();
       T(k[0], px + 20, py + 38, 24, '#e2e8f0'); T(nf(k[1]), px + 20, py + 106, 66, cor, 700); fonte(19); linhas(k[2], 324, 2).forEach(function (l, j) { T(l, px + 20, py + 136 + j * 24, 19, '#cbd5e1'); }); if (k[3]) T('lido em ' + quando(k[3]), px + 20, py + 198, 16, '#94a3b8');
     });
+    x.save(); x.translate(0, -sobe);
     T('Respostas do responsável', 56, 668, 26, '#fff', 700); PERG.forEach(function (p, i) { var v = f.resp[p[0]], y = 714 + i * 44; T(p[1], 56, y, 24, '#fff'); T(v === 1 ? 'Sim' : v === 0 ? 'Não' : 'Sem resposta', 830, y, 24, v === 1 ? '#4ade80' : v === 0 ? '#fb923c' : '#94a3b8', 700, 'right'); x.fillStyle = '#334155'; x.fillRect(56, y + 13, 774, 1); });
     T('Troca de turno', 890, 668, 26, '#fff', 700); T('Repasse para: ' + (f.recebe.trim() || '—'), 890, 714, 26, '#e2e8f0', 400, 'left', 654); T('Pendências:', 890, 752, 26, '#fb923c', 700); pend.forEach(function (l, i) { T(l, 890, 786 + i * 34, 26, '#e2e8f0'); });
-    T('Números lidos do SPX pelo G.ia. Respostas e troca de turno: ' + (g && !r ? 'gravadas por ' + (g.por || '—') + ' em ' + quando(g.at) + '.' : 'preenchidas por ' + (nomeMeu() || '—') + '.'), 56, H - 22, 20, '#94a3b8', 400, 'left', 1380); T('G.ia', 1544, H - 22, 30, '#fb923c', 700, 'right');
+    x.restore();
+    T((vis.length ? 'Números lidos do SPX pelo G.ia. ' : '') + 'Respostas e troca de turno: ' + (g && !r ? 'gravadas por ' + (g.por || '—') + ' em ' + quando(g.at) + '.' : 'preenchidas por ' + (nomeMeu() || '—') + '.'), 56, H - 22, 20, '#94a3b8', 400, 'left', 1380); T('G.ia', 1544, H - 22, 30, '#fb923c', 700, 'right');
     return c;
   }
   function imagem() {

@@ -41,7 +41,7 @@ Você atua como a equipe técnica do **G.IA**, sistema logístico do hub (LM e F
 - **Versões:** ao mudar um módulo, subir o `?v=` dele em `gia-central.js` e o `?v=` do `gia-central.js` no `index.html`. Sem isso os PCs continuam com a versão antiga.
 - **Visual:** `gia-visual.css` dá o mesmo estilo (o do FM) às telas do LM. Cor e cartão se mudam ali; ao mudar, subir o `?v=` dele no `index.html`.
 - Testar com Firebase simulado, nunca gravando no banco real.
-- Sem leitura = mostrar "—", nunca zero nem número inventado.
+- Sem leitura = mostrar "—", nunca zero nem número inventado. Cartão ou aba que **nunca** teve leitura não aparece: entra sozinho na primeira leitura válida, e só depois disso uma falha mostra "—".
 - Mostrar OPS e nome de quem fez sempre que o SPX informar.
 - Cada dado em um lugar só, na aba da sua categoria. Mover, não apagar.
 

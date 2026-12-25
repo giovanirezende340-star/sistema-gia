@@ -8,7 +8,7 @@
  *   giaFm/lmTraj/<BR>             trajeto do BR, só quando a pessoa abre o BR
  * Única gravação: giaFm/lmTrajPedido/<BR>, o pedido de consulta que o PC do LM atende e apaga.
  * Romaneio e LHs vêm prontos do GIA_ONDAS (a mesma conta da Visão Geral), nunca recalculados aqui.
- * Sem leitura = "—", nunca zero. Sem dado de cliente nem de vendedor. */
+ * O que nunca teve leitura fica escondido (cartão, linha, lista ou sub-aba) e aparece sozinho na primeira leitura válida; depois disso, sem leitura = "—", nunca zero. Sem dado de cliente nem de vendedor. */
 (function (global) {
   'use strict';
   if (global.GIA_INV_PISO) return;
@@ -58,8 +58,15 @@
     d.ref('giaFm/lmPisoBR/ultima/' + g).once('value').then(function (s) { S.br[g] = { at: Date.now(), v: s.val() || {} }; tela(); }).catch(function () { S.br[g] = { at: Date.now() - 270000, erro: true }; tela(); });
   }
 
+  /* ---------- já veio leitura disto alguma vez? Fica guardado neste aparelho ---------- */
+  var VEIO = 'giaInvVeio', veio = {};
+  try { veio = JSON.parse(global.localStorage.getItem(VEIO) || '{}') || {}; } catch (_) { veio = {}; }
+  function vi(k, leu) { k = String(k).replace(/ em \d\d\/\d\d$/, ''); if (leu && !veio[k]) { veio[k] = 1; try { global.localStorage.setItem(VEIO, JSON.stringify(veio)); } catch (_) {} } return !!veio[k]; }
+  /* sub-aba só entra no menu quando a fonte dela já veio */
+  function mostra(id) { return id === 'resumo' || !!TELA[id] && vi('aba ' + id, id === 'emrota' ? S.rua : id === 'tratativas' ? S.lista || S.rua : S.lista); }
+
   /* ---------- peças ---------- */
-  var kpi = function (t, v, sub, cls, abre) { var h = V().kpi(t, v, sub, cls); return abre ? h.replace('<div ', '<div role="button" tabindex="0" style="cursor:pointer" onclick="GIA_INV_PISO.abre(\'' + abre + '\')" ') : h; };
+  var kpi = function (t, v, sub, cls, abre) { if (!vi(t, v !== '—')) return ''; var h = V().kpi(t, v, sub, cls); return abre ? h.replace('<div ', '<div role="button" tabindex="0" style="cursor:pointer" onclick="GIA_INV_PISO.abre(\'' + abre + '\')" ') : h; };
   var nota = function (t) { return '<div style="margin-top:10px;font-size:12px;line-height:1.6;color:var(--text-muted)">' + t + '</div>'; };
   var aviso = function (t) { return '<div style="padding:10px 12px;border-radius:12px;margin-bottom:12px;background:rgba(245,158,11,.14);color:#fcd34d;font-size:13px;line-height:1.5">' + t + '</div>'; };
   var soma = function (o) { return Object.keys(o || {}).reduce(function (t, k) { return t + (Number(o[k]) || 0); }, 0); };
@@ -68,12 +75,12 @@
     var mx = Math.max.apply(null, l.map(function (x) { return x[1]; }).concat([1]));
     return l.map(function (x) { return '<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span>' + esc(x[0]) + (x[3] ? ' <small style="color:var(--text-muted)">' + esc(x[3]) + '</small>' : '') + '</span><b style="white-space:nowrap">' + nf(x[1]) + '</b></div><div style="height:8px;border-radius:6px;background:rgba(255,255,255,.08);margin-top:4px"><div style="height:8px;border-radius:6px;width:' + Math.max(x[1] ? 1.5 : 0, x[1] / mx * 100) + '%;background:' + x[2] + '"></div></div></div>'; }).join('');
   }
-  var caixa = function (t, h) { return '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">' + esc(t) + '</div>' + h + '</div>'; };
+  var caixa = function (t, h) { return !vi('caixa ' + t, h.indexOf('Sem leitura') < 0) ? '' : '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">' + esc(t) + '</div>' + h + '</div>'; };
   function semLeitura() {
     if (S.erro) return aviso(esc(S.erro));
     if (!S.lido) return '<div style="padding:12px;color:var(--text-muted)">Carregando a leitura do piso…</div>';
     if (S.falha) return aviso('A leitura do SPX falhou ' + quando(S.falha.erroAt) + ': ' + esc(S.falha.msg || 'erro') + '. Os números mostram "—" ou a última leitura boa.');
-    return S.piso || S.lista ? '' : aviso('Ainda sem leitura do piso. Ela vem do PC do LM, com o SPX aberto e a extensão 1.9.54. Até lá os números mostram "—".');
+    return S.piso || S.lista || !mostra('parados') ? '' : aviso('Sem leitura do piso agora. Ela vem do PC do LM, com o SPX aberto e a extensão 1.9.54. Até lá os números mostram "—".');
   }
   function origem() {
     var l = S.lista; if (!l) return '';
@@ -81,6 +88,7 @@
   }
   var quantos = function (g) { var l = S.lista; return g === 'parados' ? (S.fifo ? S.fifo.lista : null) : g === 'alerta' ? (S.fifo && S.fifo.n && (S.fifo.n.alerta || !S.fifo.histFalta && S.fifo.rotasLidas) ? S.fifo.n.alerta || 0 : null) : g === 'insucesso' ? (S.rua ? S.rua.ins : null) : g === 'removidos' ? (S.rem ? S.rem.n : null) : l && l.listas ? (l.listas[g] || 0) : null; };
   function lista(g, titulo) {
+    if (!vi('lista ' + g, quantos(g) != null)) return '';
     return '<div class="fm-glass" style="margin-top:12px"><button type="button" class="btn btn-secondary" style="width:100%;text-align:left;white-space:normal" onclick="GIA_INV_PISO.abre(\'' + g + '\')">▸ ' + esc(titulo) + ' · <b>' + nf(quantos(g)) + '</b></button></div>';
   }
 
@@ -212,6 +220,7 @@
     return { rom: som(on, 'romaneio'), porOnda: on.map(function (o) { return o.id + ' ' + nf(o.romaneio); }).join(' · '), falta: lidas.length ? som(lidas, 'falta') : null, faltaOnda: lidas.map(function (o) { return o.id + ' ' + nf(o.falta); }).join(' · '), sem: sem, bkl: som(on, 'backlogRom') };
   }
   function linha(n, t, por, fazer, clique, cor) {
+    if (!vi(t, n != null || t === 'Roteirizados no romaneio')) return '';
     var tg = clique ? 'button' : 'div';                                             // sem clique = só o número
     return '<' + tg + (clique ? ' type="button" onclick="' + clique + '"' : '') + ' style="box-sizing:border-box;display:grid;grid-template-columns:74px 1fr 14px;gap:12px;align-items:center;width:100%;text-align:left;color:inherit;background:transparent;border:0;border-top:1px solid rgba(255,255,255,.1);padding:12px 2px;' + (clique ? 'cursor:pointer;' : '') + 'font:inherit"><b style="font-size:' + (String(nf(n)).length > 6 ? 20 : 24) + 'px;text-align:right;color:' + (n ? cor : '#94a3b8') + '">' + nf(n) + '</b><span><b style="font-size:14px">' + t + '</b><br><small style="color:var(--text-muted)">' + esc(por) + '</small>' + (fazer ? '<br><small style="color:#fdba74">' + fazer + '</small>' : '') + '</span><span aria-hidden="true" style="color:var(--text-muted);font-size:20px">' + (clique ? '›' : '') + '</span></' + tg + '>';
   }
@@ -251,7 +260,7 @@
       ['4. Removidos da rota ontem', [
         linha(R && R.n, 'Total removido' + (R ? ' em ' + dm(R.dia) : ''), !R ? 'Sem leitura dos removidos de ontem.' : R.n == null ? 'Lendo as rotas: ' + nf(R.rotasLidas) + ' de ' + nf(R.rotas) + '.' : inteiro ? 'Motivo lido de ' + nf(R.lidos) + ' de ' + nf(R.n) + '.' : 'Lendo os motivos: ' + nf(R.lidos) + ' de ' + nf(R.n) + '.', 'Voltam para a fila, do mais antigo para o mais novo.', ab('removidos'), LR)
       ].concat(rems.map(function (k) { return linha(rm[k], REM[k][0], 'Motivo da remoção no histórico do SPX.', '', ab('rem_' + k), REM[k][1]); }))]
-    ].map(function (g, i) { return '<div class="fm-glass"' + (i ? ' style="margin-top:12px"' : '') + '><div class="fm-gt">' + g[0] + '</div>' + g[1].join('') + '</div>'; }).join('');
+    ].filter(function (g) { return g[1].join(''); }).map(function (g, i) { return '<div class="fm-glass"' + (i ? ' style="margin-top:12px"' : '') + '><div class="fm-gt">' + g[0] + '</div>' + g[1].join('') + '</div>'; }).join('');
     var ant = u ? c.slice(1).filter(function (t) { return t.dia < u.dia && bipadas(t); })[0] : null, dif = u && u.pct != null && ant ? u.pct - ant.pct : null;
     var tab = c.slice(0, 10).map(function (t) { return '<tr><td><b>' + dm(t.dia) + '</b> ' + hora(t.ini) + '</td><td>' + (t.st === 5 ? pc(t.pct) : 'em andamento') + '</td><td>' + nf(t.esp) + '</td><td>' + nf(t.lid) + '</td><td>' + nf(t.falta) + '</td><td>' + nf(t.exc) + '</td></tr>'; }).join('');
     return origem() + linhas + (saiu ? nota(nf(saiu) + ' dos parados já saíram para rota depois da contagem.') : '') + nota('Toque numa linha para ver os BRs. Um BR pode estar em mais de uma linha, então não some os números.') +
@@ -296,7 +305,8 @@
   var TELA = { resumo: resumo, parados: telaParados, tratativas: telaTratativas, reversa: telaReversa, stf: telaSTF, emrota: telaRua };
 
   global.GIA_INV_PISO = {
-    tem: function (id) { return !!TELA[id]; },
+    tem: function (id) { return !!TELA[id]; }, veio: vi,
+    mostra: function (id) { if (!S.lido) try { carrega(); } catch (_) { S.busy = false; } return mostra(id); },
     html: function (id) { try { carrega(); } catch (_) { S.busy = false; } return semLeitura() + TELA[id](); },
     aoMudar: function (f) { redesenha = f; },
     abre: function (g) { if (!ABRE[g]) return; S.ab = { g: g }; S.q = ''; tela(); },

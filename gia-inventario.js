@@ -28,7 +28,7 @@
     ['Analista', [['resumo', 'O dia em ordem'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa'], ['stf', 'STF'], ['emrota', 'Em rota'], ['turno', 'Reporte de turno']]],
     ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
-    ['Falta captar', [['semfonte', 'Ainda sem leitura']]]
+    ['Falta captar', [['semfonte', 'Ainda sem leitura']]] /* não vai para o menu enquanto não houver leitura (ver visivel) */
   ];
   /* telas de outros arquivos que moram neste módulo: [sub-aba, nome, tela, botão próprio no menu]. Sem o arquivo publicado, a sub-aba não aparece.
    * Quem não vê o módulo mas tem acesso à tela avulsa continua com o botão próprio dela. */
@@ -60,7 +60,7 @@
   var EXPLICA = {
     backlog: 'Pacotes de backlog que entraram nas ATs de hoje, contados pelo romaneio.',
     erros: 'Bipe o BR e toque no motivo: sorting, etiqueta ou XPT.',
-    resumo: 'Entrada, backlog, erros e removidos de ontem. Toque numa linha para ver os BRs.',
+    resumo: 'O que olhar primeiro hoje. Toque numa linha para abrir.',
     parados: 'Quem está no hub há mais de um dia e qual é a próxima ação.',
     tratativas: 'Avaria, insucesso, entregue mas no piso e pacote no lugar errado.',
     reversa: 'O que volta para o SoC, para o vendedor ou vai para liquidação.',
@@ -275,7 +275,9 @@
   function libera(view) { var f = global.GIA_FM; return !(f && f.podeVer && !f.podeVer(view)); }
   /* só vale se a tela existe e o próprio arquivo dela liberou o botão para este login */
   function encaixado(e) { var b = doc.querySelector(e[3]); return !!(libera(e[2]) && $(e[2]) && b && b.style.display !== 'none'); }
-  function grupos() { var l = ENCAIXES.filter(encaixado).map(function (e) { return [e[0], e[1]]; }); return l.length ? [GRUPOS[0], ['Erros', l]].concat(GRUPOS.slice(1)) : GRUPOS; }
+  /* aba que nunca teve leitura não aparece: decisão do Giovani, 25/12 */
+  function visivel(id) { var P = global.GIA_INV_PISO; if (P && (id === 'devxpt' || id === 'fmlm')) return P.veio('aba ' + id, invViagens(S.ym || nowYm(), id === 'devxpt' ? 'x' : 'f').length); return id === 'semfonte' ? false : P && P.tem(id) ? P.mostra(id) : true; }
+  function grupos() { var base = GRUPOS.map(function (g) { return [g[0], g[1].filter(function (x) { return visivel(x[0]); })]; }).filter(function (g) { return g[1].length; }); var l = ENCAIXES.filter(encaixado).map(function (e) { return [e[0], e[1]]; }); return l.length ? [base[0], ['Erros', l]].concat(base.slice(1)) : base; }
   function devolve() { var h = doc.querySelector('.content-scroll'); ENCAIXES.forEach(function (e) { var v = $(e[2]); if (h && v && v.closest('#inv-root')) { v.classList.remove('active'); h.appendChild(v); } }); }
   /* passa pelo openView para a tela ligar e desligar as leituras dela, como se fosse aberta pelo menu */
   function passa(view) { S.passa = true; try { global.openView(view); } finally { S.passa = false; } }
@@ -291,6 +293,8 @@
     if (enc && $('inv-encaixe') && $('inv-encaixe').firstChild) return; /* a tela encaixada se redesenha sozinha: não mexer, para não perder o que está sendo digitado */
     if (S.sub === 'turno' && global.GIA_INV_TURNO && GIA_INV_TURNO.digitando()) return; /* não apaga o que a pessoa está escrevendo */
     devolve();
+    var P = global.GIA_INV_PISO; if (P) P.aoMudar(render);
+    if (S.sub === 'semfonte' || P && P.state.lido && !visivel(S.sub)) S.sub = 'resumo';
     var ym = S.ym || nowYm();
     var tabs = []; grupos().forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
     var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
