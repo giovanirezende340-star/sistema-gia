@@ -35,8 +35,9 @@
     if (l.length) { n.bkl = l.reduce(function (t, x) { return t + x.bkl; }, 0); n.partes = l.map(function (x) { return nf(x.bkl); }).join(' + '); n.cont = l.length; n.bklAt = c.t; }
     if (tos) { n.tos = tos.v.n; n.pac = tos.v.pac; n.desc = tos.v.desc; n.tosL = [].concat(tos.v.lista || []).filter(Boolean).slice(0, 12).map(function (x) { return [x.q, x.d ? 1 : 0, x.t]; }); n.tosAt = tos.t; }
     if (p) { ['mobN', 'xptN', 'rota', 'falta', 'semId', 'mobDev'].forEach(function (k) { n[k] = p.v[k] == null ? null : p.v[k]; }); n.mob = p.v.mob || {}; n.xpt = p.v.xpt || {}; n.pisoCont = p.v.contagens; n.pisoAt = p.t; }
+    var ult = l.length || !c ? '' : [].concat(c.v).filter(function (x) { return x && x.st === 5 && x.bkl != null && x.dia < d; }).map(function (x) { return x.dia; }).sort().pop() || '';      /* dia sem contagem: qual foi a última */
     var err = null; Object.keys(turno || {}).forEach(function (k) { var v = turno[k]; if (v && v.erroAt && ms(v.erroAt) > (tos ? tos.t : 0) && (!err || v.erroAt > err.erroAt)) err = v; });
-    return { n: JSON.parse(JSON.stringify(n)), erro: err ? { at: err.erroAt, msg: String(err.msg || 'erro') } : null };
+    return { n: JSON.parse(JSON.stringify(n)), ult: ult, erro: err ? { at: err.erroAt, msg: String(err.msg || 'erro') } : null };
   }
   function carrega() {
     var d = db(), hoje = dia(Date.now()); if (!S.dia) S.dia = hoje;
@@ -45,8 +46,8 @@
     var seg = dia(Date.parse(alvo + 'T12:00:00-04:00') + D);      /* a leitura do dia seguinte ainda traz as contagens deste dia */
     Promise.all([le('giaFm/lmPiso/' + alvo), alvo < hoje ? le('giaFm/lmPiso/' + seg) : null, le('giaFm/lmTurno/' + alvo), le('giaFm/lmTurnoReporte/' + alvo)]).then(function (r) {
       S.busy = false; if (alvo !== S.dia) { S.at = 0; carrega(); return; }
-      var m = monta(alvo, [r[0], r[1]], r[2]); S.num = m.n; S.falha = m.erro; S.rep = r[3] || {}; S.erro = ''; S.lido = true; S.at = Date.now(); redesenha();
-    }).catch(function (e) { S.busy = false; S.at = Date.now() - 90000; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'Seu perfil não tem permissão para esta leitura.' : 'Sem conexão com o banco. Tentando de novo.'; redesenha(); });
+      var m = monta(alvo, [r[0], r[1]], r[2]); S.num = m.n; S.ult = m.ult; S.falha = m.erro; S.rep = r[3] || {}; S.erro = ''; S.lido = true; S.at = Date.now(); redesenha();
+    }).catch(function (e) { S.busy = false; S.at = Date.now() - 90000; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco recusou esta leitura. Toque em Sair e entre de novo com a sua senha; se continuar, avise o administrador.' : 'Sem conexão com o banco. Tentando de novo.'; redesenha(); });
   }
 
   /* ---------- rascunho: fica neste aparelho até gravar, por pessoa, dia e turno ---------- */
@@ -96,6 +97,7 @@
     var topo = '<div class="fm-glass"><div class="it-l"><b>Dia</b>' + bot('dia', hoje, 'Hoje', S.dia === hoje) + bot('dia', ontem, 'Ontem', S.dia === ontem) + '<b style="margin-left:8px">Turno</b>' + ['T1', 'T2', 'T3'].map(function (t) { return bot('turno', t, t + (S.rep[t] ? ', gravado' : ''), S.turno === t); }).join('') + '</div></div>';
     if (S.erro) topo += av(esc(S.erro)); else if (!S.lido) topo += '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
     if (S.falha) topo += av('A última leitura do SPX falhou em ' + quando(S.falha.at) + ': ' + esc(S.falha.msg) + '. Ficam os últimos números bons.');
+    if (S.ult && !S.erro) topo += av('Nenhuma contagem do piso de <b>' + dbr(S.dia).slice(0, 5) + '</b> terminou até a última leitura. A mais recente é de <b>' + dbr(S.ult).slice(0, 5) + '</b>. ' + (S.dia === hoje && S.ult === ontem ? bot('dia', ontem, 'Ver o reporte de ontem') : ''));
     var vis = visiveis(n), num = !vis.length ? '' : '<div class="ip-g">' + vis.map(function (x) { return (global.GIA_INV_PISO ? GIA_INV_PISO.peca : V.kpi)(x[0], nf(x[1]), esc(x[2]) + (x[3] ? '<br>lido em ' + quando(x[3]) : ''), x[1] == null ? '' : x[4] ? 'warn' : ''); }).join('') + '</div><div class="it-m">Estes números vêm do SPX e não podem ser digitados.' + (n.semId ? ' ' + nf(n.semId) + ' BRs do backlog saíram do hub antes da leitura: não dá para dizer se eram do Mobile.' : '') + '</div>' +
       (mudouLeitura() ? av('O SPX já tem números mais novos do que os gravados neste reporte. ' + bot('novo', 1, 'Usar a leitura nova')) : '');
     if (!S.turno) return '<div id="inv-turno">' + topo + num + av('Escolha o turno para responder as perguntas e gerar a imagem.') + '</div>';
@@ -162,7 +164,7 @@
   doc.addEventListener('input', function (e) { var k = e.target && e.target.getAttribute && e.target.getAttribute('data-it-c'); if (k) muda(function (r) { r[k] = String(e.target.value).slice(0, CAMPO[k]); }); });
   doc.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('#inv-turno [data-it]'); if (!b) return; var a = b.getAttribute('data-it'), v = b.getAttribute('data-v');
-    if (a === 'dia') { if (v !== S.dia) { S.dia = v; S.at = 0; S.num = null; S.rep = {}; S.falha = null; S.lido = false; S.st = ''; S.conflito = null; } }
+    if (a === 'dia') { if (v !== S.dia) { S.dia = v; S.at = 0; S.num = null; S.ult = ''; S.rep = {}; S.falha = null; S.lido = false; S.st = ''; S.conflito = null; } }
     else if (a === 'turno') { S.turno = v; S.st = ''; S.conflito = null; }
     else if (a === 'r') { var q = v.split(':'), n = Number(q[1]); muda(function (r) { if (r.resp[q[0]] === n) delete r.resp[q[0]]; else r.resp[q[0]] = n; }); }
     else if (a === 'novo') muda(function (r) { r.novo = 1; });
