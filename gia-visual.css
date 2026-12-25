@@ -92,4 +92,7 @@
 @media (min-width: 821px) {
   #view-descarga .fm-gridc2 { grid-template-columns: 1fr 1fr; }
   #view-xpt .fm-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  #view-recebimento .gia-kpis { grid-template-columns: repeat(4, 1fr); }
 }
+@media (max-width: 820px) { .view-section .fm-glass:not(.fm-zoomable) > .fm-gt { flex-wrap: wrap; } }
+#gia-team-hour td:first-child, #gia-hist-team td:first-child { white-space: nowrap; }

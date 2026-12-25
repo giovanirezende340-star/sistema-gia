@@ -189,7 +189,7 @@
     .gia-live-block{border-color:var(--primary);background:linear-gradient(160deg,rgba(56,189,248,.07),var(--bg-card));}
     .gia-live-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;}
     .gia-live-title h2{font-size:22px;font-weight:800;color:var(--primary);}
-    .gia-kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:14px;}
+    .gia-kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;}
     .gia-kpis .day-kpi{padding:12px 14px;}
     .gia-kpis .day-kpi>strong{font-size:23px;margin:6px 0 4px;}
     .gia-rings{display:flex;gap:26px;flex-wrap:wrap;align-items:center;margin-bottom:6px;}
