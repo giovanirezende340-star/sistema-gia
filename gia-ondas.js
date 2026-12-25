@@ -504,7 +504,7 @@
     var ops = {}; linhas.forEach(function (l) { Object.keys(l.ops).forEach(function (k) { ops[k] = (ops[k] || 0) + l.ops[k]; }); });
     var opsL = Object.keys(ops).map(function (k) { return [k, ops[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
     var exT = {}; linhas.forEach(function (l) { Object.keys(l.exps).forEach(function (k) { exT[k] = (exT[k] || 0) + l.exps[k]; }); }); var exL = Object.keys(exT).map(function (k) { return [k, exT[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
-    var ontem = tos.filter(function (t) { return t.c < d0 && (!(t.f > 0) || t.f >= d0); }).reduce(function (a, t) { return a + (t.q || 0); }, 0);
+    var ontem = tos.filter(function (t) { return t.c < d0 && t.f >= d0; }).reduce(function (a, t) { return a + (t.q || 0); }, 0);
     var erros = [];
     Object.keys(XH.prev || {}).forEach(function (day) { if (day >= M.day) return; Object.keys(XH.prev[day] || {}).forEach(function (id) { var p = XH.prev[day][id], r = XH.on && XH.on[day] && XH.on[day][id]; if (p && p.est != null && r && r.excedente != null) erros.push({ day: day, id: id, est: p.est, real: r.excedente, e: r.excedente ? Math.abs(p.est - r.excedente) / r.excedente * 100 : 0 }); }); });
     erros.sort(function (a, b) { return a.day < b.day ? 1 : -1; });
@@ -569,7 +569,7 @@
   }
   /* XPT de hoje (TOs criadas desde 00:00 de Campo Grande) — compara só com o excedente das LHs de hoje */
   function xptHoje() { var day = diaRom(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0, piso = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else if (!(k.f > 0)) piso += k.q || 0; else if (k.f >= ini) o += k.q || 0; }); return { hoje: h, ontem: o, pisoAntes: piso, ini: ini, tos: n, tosFechadas: fech }; }
-  function xptReal() { var r = D() && D().xptReal ? D().xptReal() : null, x = xptHoje(); if (!r) return { v: x.hoje, txt: x.tos + ' TOs de hoje' }; var v = r.saidas != null ? Math.max(r.saidas, r.tos) : r.tos; return { v: v, txt: r.nTos + ' TOs criadas hoje (' + nf(r.tos) + ' pac.)' + (r.saidas != null ? ' · viagens de saída SPX ' + nf(r.saidas) : '') }; }
+  function xptReal() { var r = D() && D().xptReal ? D().xptReal() : null, x = xptHoje(); if (!r) return { v: x.hoje, txt: x.tos + ' TOs de hoje' }; var v = r.saidas != null ? Math.max(r.saidas, r.tos) : r.tos; return { v: v, txt: r.nTos + ' TOs de hoje que já saíram (' + nf(r.tos) + ' pac.)' + (r.saidas != null ? ' · viagens de saída SPX ' + nf(r.saidas) : '') }; }
   function xptLinha(M) { if (M.excTotal == null) return ''; var h = xptHoje().hoje; return '<br>XPT de hoje separado ' + nf(h) + ' · a separar ≈ ' + nf(Math.max(0, M.excTotal - h)); }
   function xptSeparado(M) { var x = D().merged().xpt || []; return x.reduce(function (t, k) { return t + (k.q || 0); }, 0); }
 

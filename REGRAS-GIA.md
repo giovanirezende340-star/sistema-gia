@@ -28,6 +28,7 @@ Repositório público: nada sigiloso aqui.
 16. Os roteirizados do PM que ficam no piso são identificáveis no SPX como **home** e **off**. Cálculo: **XPT = carreta − romaneio − (home + off no pool)**. Sem adivinhar.
 17. XPT tem três números separados: **previsto** (cálculo), **no piso** (pacotes e TOs) e **expedido**. Resultado final ≠ o que está no piso. Se a soma das TOs não fecha com o número, mostrar a diferença e a causa.
 18. Monitorar em tempo real, com **nome e OPS**: quem recebe e quem expede, saída do XPT, carregamento do caminhão do XPT e do Mobile, com média e previsto de tempo.
+    - **O que fica no piso permanece** (25/12/2026): XPT, rota (noshow) ou pendência que sobra de um dia aparece no outro até sair ou ser resolvido. No XPT, o de outros dias soma com o do dia num total só; pode separar as partes. TO fechada (Packed) ainda é piso: só conta como expedida quando o SPX registra a saída.
 
 ## E. Conferência com o SPX
 19. **A cada hora**, leitura direta do SPX (só leitura, só no login do próprio Giovani) comparada com o G.ia, para LM e FM. Diferença acima da tolerância = alerta; a conferência fica registrada. *(A extensão faz a leitura; depende do código dela, que não está neste repositório.)*
