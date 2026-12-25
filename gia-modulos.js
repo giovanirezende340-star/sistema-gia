@@ -16,7 +16,7 @@
     ['view-dashboard', 'Visão Geral do Dia', 'PRODUTIVIDADE'], ['view-rotas', 'Rotas & Gaiolas', 'PRODUTIVIDADE'], ['view-recebimento', 'Recebimento (Meta & Ritmo)', 'PRODUTIVIDADE'],
     ['view-descarga', 'Descarregamento', 'PRODUTIVIDADE'], ['view-xpt', 'XPT expedido', 'PRODUTIVIDADE'], ['view-escalas', 'Escalas & Produção', 'PRODUTIVIDADE'],
     ['view-coleta', 'Coleta de Volumosos', 'PRODUTIVIDADE'], ['view-realocar', 'Realocar (Não Coube)', 'PRODUTIVIDADE'], ['view-salvamento', 'Salvamento / Etiqueta PDF', 'PRODUTIVIDADE'], ['view-mapa', 'Mapa Estilo Circuit', 'PRODUTIVIDADE'],
-    ['view-auditoria', 'Monitor VT e Mesas', 'PRODUTIVIDADE'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo', 'PRODUTIVIDADE'], ['view-auditoria-operadores', 'Operadores & Histórico', 'PRODUTIVIDADE'],
+    ['view-auditoria', 'Gestão de Auditoria', 'PRODUTIVIDADE'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo', 'PRODUTIVIDADE'], ['view-auditoria-operadores', 'Operadores & Histórico', 'PRODUTIVIDADE'],
     ['view-auditoria-alertas', 'Alertas de Tempo & Pacotes', 'PRODUTIVIDADE'], ['view-incorretos', 'Incorretos na conferência', 'PRODUTIVIDADE'], ['view-salvamento-pacotes', 'Salvamento de Pacotes', 'PRODUTIVIDADE'],
     ['view-logs', 'Histórico & Rastreabilidade', 'PRODUTIVIDADE'], ['view-historico', 'Histórico por Data', 'PRODUTIVIDADE'],
     ['view-fm', 'FM (todas as abas)', 'FM'], ['view-fm-ritmo', 'Ritmo FM', 'FM'], ['view-radar', 'Radar G.ia (alertas)', 'FM'], ['view-reportes-ia', 'Reportes IA', 'FM'], ['view-reporte-diario', 'Reporte Diário', 'FM'], ['view-fm-extensao', 'Extensão & Instruções', 'FM'],

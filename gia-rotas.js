@@ -47,7 +47,9 @@
       d.forEach(function (r) { var k = norm(r && r.atTo); if (k) m[k] = r; });
       idx = { d: d, s: sn, m: m };
     }
-    return idx.m[norm(at)] || null;
+    /* leitura nova de todas as conferências do dia (gia-auditoria.js): entra quando a antiga não tem a rota ou só tem o total */
+    var a = idx.m[norm(at)] || null, n = (!a || a.hist) && global.GIA_AUD ? global.GIA_AUD.conf(at) : null;
+    return n || a;
   }
   var bip = function (a) { return a.scanned == null ? '—' : nf(a.scanned); };
   function detalhe(r) {

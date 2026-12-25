@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>G.ia — Gestão Inteligente de Alocação & Operação</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="gia-modulos.js?v=1"></script>
+  <script src="gia-modulos.js?v=2"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -471,7 +471,7 @@
           <span>🛡️ Gestão Auditoria</span><span>▾</span>
         </button>
         <div class="nav-sub">
-          <button class="nav-item" onclick="openView('view-auditoria', 'Auditoria / Status VT Detail', this)">Monitor VT Detail &amp; Mesas</button>
+          <button class="nav-item" onclick="openView('view-auditoria', 'Gestão de Auditoria', this)">Gestão de Auditoria</button>
           <button class="nav-item" onclick="openView('view-auditoria-live', 'Auditoria / Mesas & Rotas ao Vivo', this)">Mesas &amp; Rotas ao Vivo</button>
           <button class="nav-item" onclick="openView('view-auditoria-operadores', 'Auditoria / Operadores & Histórico', this)">Operadores &amp; Histórico</button>
           <button class="nav-item" onclick="openView('view-auditoria-alertas', 'Auditoria / Alertas de Tempo & Pacotes', this)">Alertas de Tempo &amp; Pacotes</button>
@@ -1147,6 +1147,7 @@
 
 <script src="gia-fundo.js?v=1"></script>
 <script defer src="gia-erros.js?v=1"></script>
+<script defer src="gia-auditoria.js?v=1"></script>
 <script>
 /* ================= 1. ANIMAÇÃO REDE NEURAL IA (BRANCO NEON + AZUL CIANO) ================= */
 // a animação do fundo agora está em gia-fundo.js (a mesma do login das mesas)
@@ -5181,7 +5182,7 @@ window.GIA_I18N.hook(function(event) { if (event.reason === 'language' && typeof
 
   function activeViewId() {
     if (isMesaMode) return 'view-mesa-terminal';
-    return document.querySelector('.view-section.active')?.id || 'view-dashboard';
+    return [...document.querySelectorAll('.view-section.active')].pop()?.id || 'view-dashboard';
   }
 
   function isActive(viewId) {
@@ -5994,6 +5995,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=84"></script>
+  <script src="gia-central.js?v=85"></script>
 </body>
 </html>
