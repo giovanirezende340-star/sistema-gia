@@ -397,7 +397,7 @@
     @media(max-width:850px) { .day-wave-grid,.day-difference-grid { grid-template-columns:1fr; } .day-chart-grid { grid-template-columns:1fr; } .day-heading { flex-direction:column; gap:12px; } .day-heading-meta { align-items:flex-start; } .day-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media(max-width:600px) { .content-scroll { padding:12px; } .day-heading h1 { font-size:22px; } .day-kpis { grid-template-columns:1fr; } .day-chart-body { flex-direction:column; } .day-chart-legend { width:100%; } }
   </style>
-  <link rel="stylesheet" href="gia-visual.css?v=1" />
+  <link rel="stylesheet" href="gia-visual.css?v=2" />
   <!-- carregado aqui, antes do gia-central.js; a cópia ?v=4 que ele pede depois não faz nada (GIA_ROMSTASH já existe) -->
   <script src="gia-romstash.js?v=5"></script>
 </head>
@@ -4379,6 +4379,22 @@ window.GIA_I18N_CATALOG={"html":{"pt":"html","en":"html","es":"html","zh":"html"
       es: 'Productividad',
       zh: '生产效率'
     },
+    'Resumo': { pt: 'Resumo', en: 'Summary', es: 'Resumen', zh: '摘要' },
+    'Separação por AT': { pt: 'Separação por AT', en: 'Sorting by AT', es: 'Separación por AT', zh: '按AT分拣' },
+    'Rotas e gaiolas': { pt: 'Rotas e gaiolas', en: 'Routes and cages', es: 'Rutas y jaulas', zh: '路线与笼车' },
+    'Ondas do dia': { pt: 'Ondas do dia', en: 'Waves of the day', es: 'Olas del día', zh: '当日波次' },
+    'Meta e ritmo': { pt: 'Meta e ritmo', en: 'Target and pace', es: 'Meta y ritmo', zh: '目标与节奏' },
+    'Por hora': { pt: 'Por hora', en: 'Per hour', es: 'Por hora', zh: '每小时' },
+    'Por pessoa': { pt: 'Por pessoa', en: 'Per person', es: 'Por persona', zh: '按人员' },
+    'Pessoa por hora': { pt: 'Pessoa por hora', en: 'Person per hour', es: 'Persona por hora', zh: '人员每小时' },
+    'Produção do turno': { pt: 'Produção do turno', en: 'Shift output', es: 'Producción del turno', zh: '班次产量' },
+    'Montar a escala': { pt: 'Montar a escala', en: 'Build the schedule', es: 'Armar la escala', zh: '编排班表' },
+    'No pátio agora': { pt: 'No pátio agora', en: 'In the yard now', es: 'En el patio ahora', zh: '场内车辆' },
+    'Descarregadas': { pt: 'Descarregadas', en: 'Unloaded', es: 'Descargadas', zh: '已卸车' },
+    'Na estrada': { pt: 'Na estrada', en: 'On the road', es: 'En camino', zh: '在途' },
+    'Quem descarregou': { pt: 'Quem descarregou', en: 'Who unloaded', es: 'Quién descargó', zh: '卸车人员' },
+    'Por cidade': { pt: 'Por cidade', en: 'By city', es: 'Por ciudad', zh: '按城市' },
+    'Previsto × feito': { pt: 'Previsto × feito', en: 'Planned × done', es: 'Previsto × hecho', zh: '计划 × 完成' },
     'Torre de Controle': {
       pt: 'Torre de Controlo',
       en: 'Control Tower',
@@ -5985,6 +6001,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=89"></script>
+  <script src="gia-central.js?v=91"></script>
 </body>
 </html>
