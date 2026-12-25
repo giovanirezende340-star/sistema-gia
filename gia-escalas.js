@@ -181,7 +181,7 @@
   function inject() {
     if (!$('view-escalas')) { var holder = doc.querySelector('.content-scroll') || ($('view-auditoria-alertas') && $('view-auditoria-alertas').parentElement); if (holder) holder.insertAdjacentHTML('beforeend', '<section id="view-escalas" class="view-section"><div id="escalas-root" data-gia-no-translate></div></section>'); }
     var anchor = doc.querySelector('.nav-item[onclick*="view-recebimento"]'), btn = doc.querySelector('[data-esc-nav]');
-    if (anchor && !btn) { btn = doc.createElement('button'); btn.className = 'nav-item'; btn.setAttribute('data-esc-nav', '1'); btn.setAttribute('onclick', "openView('view-escalas','Torre de Controle / Escalas & Produção',this)"); btn.textContent = 'Escalas & Produção'; anchor.parentNode.insertBefore(btn, anchor.nextSibling); }
+    if (anchor && !btn) { btn = doc.createElement('button'); btn.className = 'nav-item'; btn.setAttribute('data-esc-nav', '1'); btn.setAttribute('onclick', "openView('view-escalas','Produtividade / Escalas & Produção',this)"); btn.textContent = 'Escalas & Produção'; anchor.parentNode.insertBefore(btn, anchor.nextSibling); }
     if (btn) btn.style.display = pode() ? '' : 'none';
     if (typeof global.openView === 'function' && !global.openView.__esc) {
       var p0 = global.openView, w = function (v) { var r = p0.apply(this, arguments); if (v === 'view-escalas') { try { bind(); render(); } catch (er) { console.warn('[GIA-ESC]', er); } } return r; };

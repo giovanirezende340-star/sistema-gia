@@ -111,34 +111,26 @@
     if (s.textContent !== css) s.textContent = css;
     grupos();
   }
-  /* nomes dos módulos no menu e o grupo Inventário. Só muda botão de lugar, nunca apaga.
-   * Ordem: FM, Inventário, PRODUTIVIDADE (o que já existia) e GERAL (romaneio e configurações). */
-  function rotulo(id, texto, antes) {
-    let r = doc.getElementById(id); if (!r) { r = doc.createElement('div'); r.id = id; r.textContent = texto; r.style.cssText = 'margin:14px 0 6px;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-muted)'; }
-    if (r.nextElementSibling !== antes) antes.parentNode.insertBefore(r, antes);
-    return r;
-  }
+  /* menu: Produtividade, Inventário, Gestão de Auditoria, FM e Configurações (subir arquivos, idioma e o resto). Só muda botão de lugar, nunca apaga.
+   * As telas de Produtividade são as de sempre; o módulo só reúne os botões. O que entra na página depois (estudos, histórico) é levado para lá aqui. */
+  const DA_PRODUTIVIDADE = ['view-historico', 'view-estudos'];
   function grupos() {
     const menu = doc.querySelector('#mainSidebar .nav-menu'), grupo = (v) => { const b = botao(v); return b && b.closest('.nav-group'); };
-    const gTorre = grupo('view-dashboard'), gDados = grupo('view-romaneio'), gFm = doc.getElementById('fm-nav-group'); if (!menu || !gTorre || !gDados) return;
-    const rProd = rotulo('gia-mod-prod', 'PRODUTIVIDADE', gTorre), rGeral = rotulo('gia-mod-geral', 'GERAL', gDados);
-    const soltos = ['view-inventario', 'view-erros'].map(botao).filter(Boolean);
-    let g = doc.getElementById('gia-mod-inv');
-    if (!g && soltos.length) {
-      g = doc.createElement('div'); g.className = 'nav-group'; g.id = 'gia-mod-inv';
-      g.innerHTML = '<button class="nav-parent" onclick="toggleSub(this)"><span>📦 Inventário</span><span>▾</span></button><div class="nav-sub"></div>';
+    const gProd = grupo('view-dashboard'), gConf = grupo('view-romaneio'), gAud = grupo('view-auditoria'), gFm = doc.getElementById('fm-nav-group'); if (!menu || !gProd || !gConf) return;
+    const doInv = ['view-inventario', 'view-erros'].map(botao).filter(Boolean);
+    let gInv = doc.getElementById('gia-mod-inv');
+    if (!gInv && doInv.length) {
+      gInv = doc.createElement('div'); gInv.className = 'nav-group'; gInv.id = 'gia-mod-inv';
+      gInv.innerHTML = '<button class="nav-parent" onclick="toggleSub(this)"><span>📦 Inventário</span><span>▾</span></button><div class="nav-sub"></div>'; menu.appendChild(gInv);
     }
-    if (g && g.nextElementSibling !== rProd) menu.insertBefore(g, rProd);
-    if (gFm && gFm.nextElementSibling !== (g || rProd)) menu.insertBefore(gFm, g || rProd);
-    if (g) soltos.forEach((b) => { const sub = g.querySelector('.nav-sub'); if (b.parentNode !== sub) sub.appendChild(b); });
-    /* Estudos mora no grupo do FM; para quem é de módulo e não tem o FM, vai para o Geral */
-    const est = botao('view-estudos'), u = pessoa(), casa = est && gFm && (porModulo(u) && !telas(u).includes('view-fm') ? gDados : gFm).querySelector('.nav-sub');
-    if (casa && est.parentNode !== casa) casa.appendChild(est);
+    const leva = (b, g) => { const sub = g.querySelector('.nav-sub'); if (b && b.parentNode !== sub) sub.appendChild(b); };
+    if (gInv) doInv.forEach((b) => leva(b, gInv));
+    DA_PRODUTIVIDADE.forEach((v) => leva(botao(v), gProd));
+    const ordem = [gProd, gInv, gAud, gFm, gConf].filter(Boolean);
+    ordem.forEach((g, i) => { if (i && ordem[i - 1].nextElementSibling !== g) menu.insertBefore(g, ordem[i - 1].nextElementSibling); });
     /* grupo sem nenhum botão visível some; volta quando o módulo coloca o botão dele */
     const visivel = (x) => [...x.querySelectorAll('.nav-item')].some((b) => global.getComputedStyle(b).display !== 'none');
     menu.querySelectorAll('.nav-group').forEach((x) => { const d = visivel(x) ? '' : 'none'; if (x.style.display !== d) x.style.display = d; });
-    const temVisivel = (r, fim) => { for (let x = r.nextElementSibling; x && x !== fim; x = x.nextElementSibling) if (x.style.display !== 'none') return true; return false; };
-    rProd.style.display = temVisivel(rProd, rGeral) ? '' : 'none'; rGeral.style.display = temVisivel(rGeral, null) ? '' : 'none';
   }
   setInterval(() => { try { const s = doc.getElementById('app-shell'); if (s && global.getComputedStyle(s).display !== 'none') grupos(); } catch (_) {} }, 3000);
 
