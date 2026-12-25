@@ -1,0 +1,171 @@
+/* G.ia — Reporte de turno do Inventário (LM): números do SPX travados + respostas da pessoa, e a imagem para o grupo.
+ * Módulo separado: o gia-inventario.js apenas chama GIA_INV_TURNO.html(). Lê, só com a sub-aba aberta:
+ *   giaFm/lmPiso/<dia>/<pc>           contagens do piso (extensão 1.9.52 ou mais nova): Total backlog
+ *   giaFm/lmTurno/<dia>/<pc>          TOs para o SoC, Mobile, XPT, rota errada e não bipados (extensão 1.9.56)
+ *   giaFm/lmTurnoReporte/<dia>/<turno> o reporte gravado
+ * Única gravação: giaFm/lmTurnoReporte/<dia>/<turno>, quando a pessoa toca em Gravar, com quem gravou e a hora do servidor.
+ * Ninguém digita número: o que não foi lido sai "—". Pergunta sem resposta sai "Sem resposta", nunca "Sim". */
+(function (global) {
+  'use strict';
+  if (global.GIA_INV_TURNO) return;
+  var TZ = 'America/Campo_Grande', D = 86400000, doc = global.document, redesenha = function () {};
+  var S = { dia: '', turno: '', at: 0, busy: false, lido: false, erro: '', num: null, rep: {}, rasc: {}, st: '', conflito: null, confirma: false };
+  var $ = function (id) { return doc.getElementById(id); };
+  var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var nf = function (n) { return n == null || isNaN(n) ? '—' : Number(n).toLocaleString('pt-BR'); };
+  var db = function () { try { return global.firebase && firebase.apps && firebase.apps.length && firebase.database ? firebase.database() : null; } catch (_) { return null; } };
+  var eu = function () { try { return typeof currentUser !== 'undefined' && currentUser || {}; } catch (_) { return {}; } };
+  var nomeMeu = function () { var u = eu(); return String(u.name || u.id || '').slice(0, 60); };
+  var dia = function (ms) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); };
+  var dbr = function (d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : '—'; };
+  var ms = function (v) { return typeof v === 'number' ? (v < 1e11 ? v * 1000 : v) : Date.parse(v || 0) || 0; };
+  var hora = function (v) { var t = ms(v); return t ? new Date(t).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—'; };
+  var quando = function (v) { var t = ms(v); return t ? dbr(dia(t)).slice(0, 5) + ' às ' + hora(t) : '—'; };
+
+  var PERG = [['eha', 'Endereço errado (EHA) tratado?'], ['avarias', 'Avarias pendentes lançadas?'], ['backlog', 'Backlog tratado física e sistemicamente?'], ['pool', 'Avarias e perdidos retirados do Pool?']];
+  var CAMPO = { passa: 60, recebe: 80, pend: 300 };
+  var CID = [['aquidauana', 'Aquidauana'], ['anastacio', 'Anastácio'], ['miranda', 'Miranda'], ['bodoquena', 'Bodoquena']];
+  var XPT = { AQD: 'Aquidauana', COX: 'Coxim', CSR: 'Costa Rica', SGO: 'São Gabriel', RDR: 'Ribas do Rio Pardo' };
+
+  /* ---------- números: sempre da leitura mais nova que traz o campo ---------- */
+  function recente(l, campo) { var b = null; l.forEach(function (o) { Object.keys(o || {}).forEach(function (k) { var v = o[k], t = v && v[campo] && ms(!Array.isArray(v[campo]) && v[campo].at || v.at); if (t && (!b || t > b.t)) b = { t: t, v: v[campo] }; }); }); return b; }
+  function monta(d, pisos, turno) {
+    var c = recente(pisos, 'contagens'), n = { dia: d }, tos = recente([turno], 'tos'), p = recente([turno], 'piso'), l = c ? [].concat(c.v).filter(function (x) { return x && x.dia === d && x.st === 5 && x.bkl != null; }).sort(function (a, b) { return (a.fim || 0) - (b.fim || 0); }) : [];
+    if (l.length) { n.bkl = l.reduce(function (t, x) { return t + x.bkl; }, 0); n.partes = l.map(function (x) { return nf(x.bkl); }).join(' + '); n.cont = l.length; n.bklAt = c.t; }
+    if (tos) { n.tos = tos.v.n; n.pac = tos.v.pac; n.desc = tos.v.desc; n.tosL = [].concat(tos.v.lista || []).filter(Boolean).slice(0, 12).map(function (x) { return [x.q, x.d ? 1 : 0, x.t]; }); n.tosAt = tos.t; }
+    if (p) { ['mobN', 'xptN', 'rota', 'falta', 'semId', 'mobDev'].forEach(function (k) { n[k] = p.v[k] == null ? null : p.v[k]; }); n.mob = p.v.mob || {}; n.xpt = p.v.xpt || {}; n.pisoCont = p.v.contagens; n.pisoAt = p.t; }
+    var err = null; Object.keys(turno || {}).forEach(function (k) { var v = turno[k]; if (v && v.erroAt && ms(v.erroAt) > (tos ? tos.t : 0) && (!err || v.erroAt > err.erroAt)) err = v; });
+    return { n: JSON.parse(JSON.stringify(n)), erro: err ? { at: err.erroAt, msg: String(err.msg || 'erro') } : null };
+  }
+  function carrega() {
+    var d = db(), hoje = dia(Date.now()); if (!S.dia) S.dia = hoje;
+    if (!d || S.busy || Date.now() - S.at < 120000) return;
+    S.busy = true; var alvo = S.dia, le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); };
+    var seg = dia(Date.parse(alvo + 'T12:00:00-04:00') + D);      /* a leitura do dia seguinte ainda traz as contagens deste dia */
+    Promise.all([le('giaFm/lmPiso/' + alvo), alvo < hoje ? le('giaFm/lmPiso/' + seg) : null, le('giaFm/lmTurno/' + alvo), le('giaFm/lmTurnoReporte/' + alvo)]).then(function (r) {
+      S.busy = false; if (alvo !== S.dia) { S.at = 0; carrega(); return; }
+      var m = monta(alvo, [r[0], r[1]], r[2]); S.num = m.n; S.falha = m.erro; S.rep = r[3] || {}; S.erro = ''; S.lido = true; S.at = Date.now(); redesenha();
+    }).catch(function (e) { S.busy = false; S.at = Date.now() - 90000; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'Seu perfil não tem permissão para esta leitura.' : 'Sem conexão com o banco. Tentando de novo.'; redesenha(); });
+  }
+
+  /* ---------- rascunho: fica neste aparelho até gravar, por pessoa, dia e turno ---------- */
+  var CHAVE = 'giaTurnoRasc', chave = function () { return String(eu().id || 'x') + '|' + S.dia + '|' + S.turno; };
+  try { S.rasc = JSON.parse(global.localStorage.getItem(CHAVE) || '{}') || {}; } catch (_) { S.rasc = {}; }
+  function guarda() { try { var lim = dia(Date.now() - 2 * D); Object.keys(S.rasc).forEach(function (k) { if (k.split('|')[1] < lim) delete S.rasc[k]; }); global.localStorage.setItem(CHAVE, JSON.stringify(S.rasc)); } catch (_) {} }
+  var gravado = function () { return S.turno ? S.rep[S.turno] || null : null; };
+  var resp = function (x) { return { passa: x && x.passa || '', recebe: x && x.recebe || '', pend: x && x.pend || '', resp: Object.assign({}, x && x.resp) }; };
+  function ficha() { var r = S.rasc[chave()], g = gravado(); return r || (g ? resp(g) : Object.assign(resp(null), { passa: nomeMeu() })); }
+  function muda(f) { var k = chave(), g = gravado(), r = S.rasc[k]; if (!r) { r = S.rasc[k] = ficha(); r.base = g ? g.at : 0; } f(r); S.st = ''; S.conflito = null; guarda(); }
+  /* reporte já gravado mostra os números da hora em que foi gravado; a leitura nova só entra se a pessoa pedir */
+  function numeros() { var g = gravado(), r = S.rasc[chave()]; return g && g.num && !(r && r.novo) ? g.num : S.num || {}; }
+  var CONTA = ['bkl', 'tos', 'pac', 'desc', 'mobN', 'xptN', 'rota', 'falta'];
+  function mudouLeitura() { var g = gravado(), r = S.rasc[chave()]; return !!(g && g.num && S.num && !(r && r.novo) && CONTA.some(function (k) { return S.num[k] != null && S.num[k] !== g.num[k]; })); }
+
+  /* cartões: [título, valor, detalhe, hora da leitura, destaque] — os mesmos na tela e na imagem */
+  function cartoes(n) {
+    var x = Object.keys(n.xpt || {}).filter(function (k) { return n.xpt[k]; }).sort(function (a, b) { return n.xpt[b] - n.xpt[a]; }).map(function (k) { return (XPT[k] || (k === 'outro' ? 'Outro' : k)) + ' ' + nf(n.xpt[k]); }).join(' · ');
+    var m = CID.map(function (c) { return c[1] + ' ' + nf((n.mob || {})[c[0]]); }).join(' · '), falta = n.pisoAt && n.cont > (n.pisoCont || 0) ? 'lido em ' + n.pisoCont + ' de ' + n.cont + ' contagens' : '';
+    var sem = 'sem leitura', tl = n.tosL || [], td = tl.filter(function (k) { return k[1]; }).map(function (k) { return nf(k[0]) + ' (' + hora(k[2]) + ')'; }).join(' + ');
+    return [
+      ['Total backlog', n.bkl, n.bkl == null ? sem : n.cont > 1 ? n.partes + ' nas ' + n.cont + ' contagens do piso' : 'uma contagem do piso', n.bklAt, 1],
+      ['Pacotes em TO para o SoC', n.pac, n.pac == null ? sem : 'TOs fechadas no dia, já com o descarte', n.tosAt, 1],
+      ['TOs para o SoC', n.tos, n.tos == null ? sem : !n.tos ? 'nenhuma fechada no dia' : tl.length ? tl.map(function (k) { return nf(k[0]); }).join(' · ') + (n.tos > tl.length ? ' · …' : '') + ' pacotes' : 'fechadas no dia', n.tosAt],
+      ['Em TO de descarte', n.desc, n.desc == null ? sem : !n.desc ? 'nenhuma TO de descarte' : (td ? td + ', ' : '') + 'dentro dos ' + nf(n.pac), n.tosAt],
+      ['XPT no backlog', n.xptN, n.xptN == null ? sem : falta || x || 'nenhum', n.pisoAt],
+      ['Mobile Hub no backlog', n.mobN, n.mobN == null ? sem : falta || m, n.pisoAt],
+      ['Rota ou hub errado', n.rota, n.rota == null ? sem : falta || 'BRs diferentes nas contagens do dia', n.pisoAt],
+      ['Não bipados', n.falta, n.falta == null ? sem : falta || 'esperados e não lidos em nenhuma contagem', n.pisoAt]
+    ];
+  }
+
+  /* ---------- tela ---------- */
+  var CSS = '#inv-turno label{display:block;font-size:13px;margin-top:12px}#inv-turno input,#inv-turno textarea{width:100%;margin-top:4px;font-size:16px}#inv-turno .it-l{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#inv-turno .it-l .btn{min-height:44px}#inv-turno .on{background:#fb923c;color:#111827;border-color:#fb923c;font-weight:800}#inv-turno .it-p{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.1)}#inv-turno .it-p .btn{min-width:64px}#inv-turno .it-av{padding:10px 12px;border-radius:12px;margin:10px 0;background:rgba(245,158,11,.14);color:#fcd34d;font-size:13px;line-height:1.5}#inv-turno .it-m{font-size:12px;color:var(--text-muted);line-height:1.5}#it-img{position:fixed;inset:0;z-index:9998;background:rgba(3,7,18,.94);display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;overflow:auto}#it-img img{max-width:min(100%,1100px);border-radius:12px}';
+  var bot = function (a, v, t, on, cls) { return '<button type="button" class="btn ' + (cls || 'btn-secondary') + (on ? ' on' : '') + '" aria-pressed="' + !!on + '" data-it="' + a + '" data-v="' + v + '">' + t + '</button>'; };
+  var av = function (t) { return '<div class="it-av">' + t + '</div>'; };
+  function html() {
+    try { carrega(); } catch (_) { S.busy = false; }
+    if (!$('it-css')) { var c = doc.createElement('style'); c.id = 'it-css'; c.textContent = CSS; doc.head.appendChild(c); }
+    var hoje = dia(Date.now()), ontem = dia(Date.now() - D), f = ficha(), g = gravado(), n = numeros(), r = S.rasc[chave()], V = global.GIA_VIZ;
+    var topo = '<div class="fm-glass"><div class="it-l"><b>Dia</b>' + bot('dia', hoje, 'Hoje', S.dia === hoje) + bot('dia', ontem, 'Ontem', S.dia === ontem) + '<b style="margin-left:8px">Turno</b>' + ['T1', 'T2', 'T3'].map(function (t) { return bot('turno', t, t + (S.rep[t] ? ' ✓' : ''), S.turno === t); }).join('') + '</div></div>';
+    if (S.erro) topo += av(esc(S.erro)); else if (!S.lido) topo += '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
+    if (S.falha) topo += av('A última leitura do SPX falhou em ' + quando(S.falha.at) + ': ' + esc(S.falha.msg) + '. Ficam os últimos números bons.');
+    var num = '<div class="fm-kpis">' + cartoes(n).map(function (x) { return V.kpi(x[0], nf(x[1]), esc(x[2]) + (x[3] ? '<br>lido em ' + quando(x[3]) : ''), x[1] == null ? '' : x[4] ? 'warn' : ''); }).join('') + '</div><div class="it-m">🔒 Estes números vêm do SPX e não podem ser digitados.' + (n.semId ? ' ' + nf(n.semId) + ' BRs do backlog saíram do hub antes da leitura: não dá para dizer se eram do Mobile.' : '') + '</div>' +
+      (mudouLeitura() ? av('O SPX já tem números mais novos do que os gravados neste reporte. ' + bot('novo', 1, 'Usar a leitura nova')) : '');
+    if (!S.turno) return '<div id="inv-turno">' + topo + num + av('Escolha o turno para responder as perguntas e gerar a imagem.') + '</div>';
+    var perg = '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Perguntas do turno ' + S.turno + '</div>' + PERG.map(function (p) { var v = f.resp[p[0]]; return '<div class="it-p"><span>' + p[1] + (v == null ? ' <small style="color:#94a3b8">sem resposta</small>' : '') + '</span><span class="it-l">' + bot('r', p[0] + ':1', 'Sim', v === 1) + bot('r', p[0] + ':0', 'Não', v === 0) + '</span></div>'; }).join('') + '<div class="it-m" style="margin-top:8px">Tocar de novo na mesma resposta limpa. Sem resposta sai como "Sem resposta" na imagem.</div></div>';
+    var cp = function (k, t, dica) { return '<label>' + t + '<input class="form-control" id="it-' + k + '" data-it-c="' + k + '" maxlength="' + CAMPO[k] + '" autocomplete="off" placeholder="' + dica + '" value="' + esc(f[k]) + '"></label>'; };
+    var troca = '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Troca de turno</div>' + cp('passa', 'Quem passa', 'Nome') + cp('recebe', 'Para quem repassa', 'Nome de quem recebe') + '<label>Pendências<textarea class="form-control" id="it-pend" data-it-c="pend" rows="3" maxlength="300" placeholder="Uma pendência por linha">' + esc(f.pend) + '</textarea></label><div class="it-m" style="margin-top:6px">Não escreva nome, telefone nem endereço de cliente: esta imagem vai para o grupo.</div></div>';
+    var st = { indo: 'Gravando…', ok: 'Gravado.', negado: 'O banco recusou a gravação. O que você preencheu está guardado neste aparelho.', rede: 'Sem conexão. O que você preencheu está guardado neste aparelho; toque em Gravar quando a internet voltar.' }[S.st] || (r && !g ? 'Rascunho, ainda não gravado.' : r ? 'Você mudou o reporte e ainda não gravou.' : '');
+    var pe = '<div class="fm-glass" style="margin-top:12px">' + (S.conflito ? av('<b>' + esc(S.conflito.por || 'Outra pessoa') + '</b> gravou este turno em ' + quando(S.conflito.at) + ', depois que você abriu. ' + '<div class="it-l" style="margin-top:8px">' + bot('dele', 1, 'Ver o que foi gravado') + bot('cima', 1, 'Gravar o meu por cima') + '</div>') : '') +
+      '<div class="it-l">' + bot('grava', 1, g ? 'Gravar mudança' : 'Gravar reporte', false, 'btn-primary') + bot('img', 1, 'Gerar imagem para o grupo') + '</div>' + (st ? '<div style="margin-top:8px" role="status">' + st + '</div>' : '') + (g ? '<div class="it-m" style="margin-top:6px">Gravado por <b>' + esc(g.por || '—') + '</b> em ' + quando(g.at) + '</div>' : '') + '</div>';
+    return '<div id="inv-turno">' + topo + num + perg + troca + pe + '</div>';
+  }
+
+  /* ---------- gravação: não passa por cima do que outra pessoa gravou no meio ---------- */
+  function grava(porCima) {
+    var d = db(), alvo = S.dia, t = S.turno, k = chave(), f = ficha(), g = gravado(), base = porCima ? S.conflito.at : S.rasc[k] ? S.rasc[k].base || 0 : g ? g.at : 0, foi = false;
+    if (S.st === 'indo') return; if (!d || global.navigator && navigator.onLine === false) { S.st = 'rede'; if (!S.rasc[k]) muda(function () {}); S.st = 'rede'; redesenha(); return; }
+    var rs = {}; PERG.forEach(function (p) { if (f.resp[p[0]] === 1 || f.resp[p[0]] === 0) rs[p[0]] = f.resp[p[0]]; });
+    var limpo = function (c) { return String(f[c] || '').replace(/[ \t]+/g, ' ').trim().slice(0, CAMPO[c]); };
+    var novo = { at: firebase.database.ServerValue.TIMESTAMP, por: nomeMeu(), passa: limpo('passa'), recebe: limpo('recebe'), pend: limpo('pend'), resp: rs, num: JSON.parse(JSON.stringify(numeros())) };
+    S.st = 'indo'; S.conflito = null; redesenha();
+    var fim = function (st) { if (foi) return; foi = true; S.st = st; redesenha(); }, prazo = setTimeout(function () { fim('rede'); }, 12000);
+    d.ref('giaFm/lmTurnoReporte/' + alvo + '/' + t).transaction(function (x) { if (foi || x && x.at !== base) return; return novo; }, undefined, false).then(function (r) {
+      clearTimeout(prazo); var v = r.snapshot && r.snapshot.val();
+      if (r.committed) { if (S.dia === alvo) S.rep[t] = v; delete S.rasc[k]; guarda(); S.at = 0; foi = false; fim('ok'); }
+      else if (!foi) { S.conflito = v || { at: 0 }; fim(''); }
+    }).catch(function (e) { clearTimeout(prazo); fim(/permission/i.test(String(e && (e.code || e.message))) ? 'negado' : 'rede'); });
+  }
+
+  /* ---------- imagem ---------- */
+  function desenha() {
+    var n = numeros(), f = ficha(), g = gravado(), r = S.rasc[chave()], c = doc.createElement('canvas'), x = c.getContext('2d'), F = 'system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+    var fonte = function (tam, peso) { x.font = (peso || 400) + ' ' + tam + 'px ' + F; };
+    var linhas = function (t, larg, max) { var out = []; String(t).split('\n').forEach(function (par) { var l = ''; par.split(' ').forEach(function (p) { while (x.measureText(p).width > larg) { var i = p.length; while (i > 1 && x.measureText(p.slice(0, i)).width > larg) i--; if (l) { out.push(l); l = ''; } out.push(p.slice(0, i)); p = p.slice(i); } var q = l ? l + ' ' + p : p; if (x.measureText(q).width > larg) { out.push(l); l = p; } else l = q; }); if (l) out.push(l); }); if (max && out.length > max) { out = out.slice(0, max); while (out[max - 1] && x.measureText(out[max - 1] + '…').width > larg) out[max - 1] = out[max - 1].slice(0, -1); out[max - 1] += '…'; } return out; };
+    fonte(26); var pend = f.pend.trim() ? linhas(f.pend.trim(), 620) : ['nenhuma informada'], H = Math.max(925, 690 + 78 + pend.length * 34 + 90);
+    c.width = 1600; c.height = H; x.fillStyle = '#111827'; x.fillRect(0, 0, 1600, H); x.fillStyle = '#38bdf8'; x.fillRect(0, 0, 1600, 12);
+    var T = function (t, px, py, tam, cor, peso, al, larg) { fonte(tam, peso); x.fillStyle = cor; x.textAlign = al || 'left'; x.fillText(larg ? linhas(t, larg, 1)[0] || '' : t, px, py); };
+    T('Reversa e Inventário · Turno ' + S.turno, 56, 90, 48, '#fff', 700); T('LM Campo Grande · ' + dbr(S.dia) + ' · Responsável: ' + (f.passa.trim() || '—'), 56, 130, 26, '#cbd5e1', 400, 'left', 1300);
+    if (!g || r) { T('RASCUNHO, NÃO GRAVADO', 1544, 90, 26, '#fbbf24', 700, 'right'); }
+    cartoes(n).forEach(function (k, i) {
+      var px = 56 + (i % 4) * 376, py = 160 + Math.floor(i / 4) * 232, cor = k[1] == null ? '#94a3b8' : k[4] ? '#fb923c' : '#38bdf8';
+      x.fillStyle = '#1b2436'; x.strokeStyle = k[4] ? '#fb923c' : '#3b475c'; x.lineWidth = 2; x.beginPath(); if (x.roundRect) x.roundRect(px, py, 360, 214, 18); else x.rect(px, py, 360, 214); x.fill(); x.stroke();
+      T(k[0], px + 20, py + 38, 24, '#e2e8f0'); T(nf(k[1]), px + 20, py + 106, 66, cor, 700); fonte(19); linhas(k[2], 324, 2).forEach(function (l, j) { T(l, px + 20, py + 136 + j * 24, 19, '#cbd5e1'); }); if (k[3]) T('lido em ' + quando(k[3]), px + 20, py + 198, 16, '#94a3b8');
+    });
+    T('Respostas do responsável', 56, 668, 26, '#fff', 700); PERG.forEach(function (p, i) { var v = f.resp[p[0]], y = 714 + i * 44; T(p[1], 56, y, 24, '#fff'); T(v === 1 ? 'Sim' : v === 0 ? 'Não' : 'Sem resposta', 830, y, 24, v === 1 ? '#4ade80' : v === 0 ? '#fb923c' : '#94a3b8', 700, 'right'); x.fillStyle = '#334155'; x.fillRect(56, y + 13, 774, 1); });
+    T('Troca de turno', 890, 668, 26, '#fff', 700); T('Repasse para: ' + (f.recebe.trim() || '—'), 890, 714, 26, '#e2e8f0', 400, 'left', 654); T('Pendências:', 890, 752, 26, '#fb923c', 700); pend.forEach(function (l, i) { T(l, 890, 786 + i * 34, 26, '#e2e8f0'); });
+    T('Números lidos do SPX pelo G.ia. Respostas e troca de turno: ' + (g && !r ? 'gravadas por ' + (g.por || '—') + ' em ' + quando(g.at) + '.' : 'preenchidas por ' + (nomeMeu() || '—') + '.'), 56, H - 22, 20, '#94a3b8', 400, 'left', 1380); T('G.ia', 1544, H - 22, 30, '#fb923c', 700, 'right');
+    return c;
+  }
+  function imagem() {
+    desenha().toBlob(function (b) {
+      if (!b) return; var nome = 'reporte-inventario-' + S.turno.toLowerCase() + '-' + S.dia + '.png', url = URL.createObjectURL(b), f = null, manda = false, d = doc.createElement('div');
+      try { f = new File([b], nome, { type: 'image/png' }); manda = !!(navigator.canShare && navigator.canShare({ files: [f] })); } catch (_) {}
+      d.id = 'it-img'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Imagem do reporte');
+      d.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">' + (manda ? '<button class="btn btn-primary" data-m="1">Escolher o grupo e enviar</button>' : '') + '<a class="btn ' + (manda ? 'btn-secondary' : 'btn-primary') + '" style="text-decoration:none" download="' + nome + '" href="' + url + '">Baixar imagem</a><button class="btn btn-secondary" data-m="0">Fechar</button></div><img alt="Reporte de turno" src="' + url + '">';
+      d.onclick = function (e) { var k = e.target.getAttribute('data-m'); if (k === '1') navigator.share({ files: [f] }).catch(function () {}); if (k === '0') { d.remove(); URL.revokeObjectURL(url); } };
+      doc.body.appendChild(d);
+    }, 'image/png');
+  }
+
+  /* o campo guarda a cada letra; a tela não se redesenha enquanto a pessoa digita (ver digitando) */
+  doc.addEventListener('input', function (e) { var k = e.target && e.target.getAttribute && e.target.getAttribute('data-it-c'); if (k) muda(function (r) { r[k] = String(e.target.value).slice(0, CAMPO[k]); }); });
+  doc.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('#inv-turno [data-it]'); if (!b) return; var a = b.getAttribute('data-it'), v = b.getAttribute('data-v');
+    if (a === 'dia') { if (v !== S.dia) { S.dia = v; S.at = 0; S.num = null; S.rep = {}; S.falha = null; S.lido = false; S.st = ''; S.conflito = null; } }
+    else if (a === 'turno') { S.turno = v; S.st = ''; S.conflito = null; }
+    else if (a === 'r') { var q = v.split(':'), n = Number(q[1]); muda(function (r) { if (r.resp[q[0]] === n) delete r.resp[q[0]]; else r.resp[q[0]] = n; }); }
+    else if (a === 'novo') muda(function (r) { r.novo = 1; });
+    else if (a === 'dele') { S.rep[S.turno] = S.conflito; delete S.rasc[chave()]; guarda(); S.conflito = null; }
+    else if (a === 'cima') { grava(true); return; }
+    else if (a === 'grava') { grava(); return; }
+    else if (a === 'img') { imagem(); return; }
+    redesenha();
+  });
+
+  global.GIA_INV_TURNO = {
+    html: html, aoMudar: function (f) { redesenha = f; },
+    digitando: function () { var a = doc.activeElement; return !!(a && a.getAttribute && a.getAttribute('data-it-c') && a.closest('#inv-turno')); },
+    state: S, monta: monta, desenha: desenha
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

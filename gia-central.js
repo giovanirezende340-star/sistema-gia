@@ -3,7 +3,7 @@
  *  • Visão Geral do Dia  → ondas separadas: "ao vivo" no topo, cartões por onda, resultado do dia.
  *  • Recebimento (Meta e Ritmo) → meta/ritmo por onda; ranking único, do maior para o menor; produção por hora.
  *  • Mapas → OpenStreetMap (a Carto passou a exigir chave) mantendo o visual escuro.
- *  • Romaneio: ADMIN, ANALISTA, LIDER e GESTOR de Campo Grande enviam e recebem sozinhos. Ao Vivo para todos; Histórico por data.
+ *  • Romaneio: qualquer pessoa de Campo Grande com login próprio envia e recebe (ver ROM_PERFIS). Se o dia e a onda já têm arquivo, pergunta antes de trocar. Ao Vivo para todos; Histórico por data.
  *  • Todos os textos novos seguem o idioma escolhido em Configurações → Idioma.
  */
 (function giaCentral(global) {
@@ -19,7 +19,9 @@
   const publishing = {};
   const autoPublished = {};
   const envioFalhou = {};          // onda -> syncPending do envio que o banco recusou (não insiste sozinho até recarregar a página)
+  const ciente = {};               // onda -> versão da nuvem que a pessoa viu e aceitou trocar ('' = não havia nenhuma)
   let recebeRecusado = false;
+  let conectado = false;
   const ui = { open: {} };
   let localAuditAt = 0;
   let renderTimer = null;
@@ -115,7 +117,18 @@
     'Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.': { en: 'No connection to the database: manifest __GIA0__ has not been sent yet. Keep G.ia open.', es: 'Sin conexión con la base: el manifiesto __GIA0__ aún no fue enviado. Deje G.ia abierto.', zh: '无法连接数据库：清单 __GIA0__ 尚未发送，请保持 G.ia 打开。' },
     'Dados de exemplo não são enviados.': { en: 'Sample data is not sent.', es: 'Los datos de ejemplo no se envían.', zh: '示例数据不会发送。' },
     'Nada para enviar: não há romaneio de hoje pendente neste PC.': { en: 'Nothing to send: this PC has no pending manifest for today.', es: 'Nada para enviar: no hay manifiesto de hoy pendiente en este PC.', zh: '没有可发送的内容：此电脑没有今日待发送的清单。' },
-    'Já existe um romaneio __GIA0__ enviado por __GIA1__ às __GIA2__. Trocar pelo deste PC, para todos?': { en: 'There is already a manifest __GIA0__ sent by __GIA1__ at __GIA2__. Replace it with the one on this PC, for everyone?', es: 'Ya existe un manifiesto __GIA0__ enviado por __GIA1__ a las __GIA2__. ¿Cambiarlo por el de este PC, para todos?', zh: '已有清单 __GIA0__，由 __GIA1__ 于 __GIA2__ 发送。是否用此电脑上的清单替换，并对所有人生效？' },
+    'Romaneio já carregado': { en: 'Manifest already loaded', es: 'Manifiesto ya cargado', zh: '清单已加载' },
+    'O arquivo do dia __GIA0__, __GIA1__, já foi carregado às __GIA2__ por __GIA3__.': { en: 'The file for __GIA0__, __GIA1__, was already loaded at __GIA2__ by __GIA3__.', es: 'El archivo del día __GIA0__, __GIA1__, ya fue cargado a las __GIA2__ por __GIA3__.', zh: '__GIA0__ __GIA1__ 的文件已于 __GIA2__ 由 __GIA3__ 加载。' },
+    'Quer carregar de novo?': { en: 'Do you want to load it again?', es: '¿Quiere cargarlo de nuevo?', zh: '是否重新加载？' },
+    'Ele tem __GIA0__ BRs. Se carregar de novo, o arquivo novo entra no lugar dele para todos. Se não, nada muda.': { en: 'It has __GIA0__ BRs. If you load again, the new file replaces it for everyone. If not, nothing changes.', es: 'Tiene __GIA0__ BR. Si carga de nuevo, el archivo nuevo lo reemplaza para todos. Si no, nada cambia.', zh: '该文件有 __GIA0__ 个 BR。重新加载将为所有人替换它；否则不做任何更改。' },
+    'Ele tem __GIA0__ BRs e está só neste PC. Se carregar de novo, o arquivo novo entra no lugar dele. Se não, nada muda.': { en: 'It has __GIA0__ BRs and is only on this PC. If you load again, the new file replaces it. If not, nothing changes.', es: 'Tiene __GIA0__ BR y está solo en este PC. Si carga de nuevo, el archivo nuevo lo reemplaza. Si no, nada cambia.', zh: '该文件有 __GIA0__ 个 BR，仅在此电脑上。重新加载将替换它；否则不做任何更改。' },
+    'Ele tem __GIA0__ BRs e este PC tem outro arquivo, com __GIA1__ BRs. Quer trocar pelo deste PC, para todos?': { en: 'It has __GIA0__ BRs and this PC has a different file with __GIA1__ BRs. Replace it with the one on this PC, for everyone?', es: 'Tiene __GIA0__ BR y este PC tiene otro archivo, con __GIA1__ BR. ¿Cambiarlo por el de este PC, para todos?', zh: '该文件有 __GIA0__ 个 BR，此电脑上的另一个文件有 __GIA1__ 个 BR。是否用此电脑上的文件替换，并对所有人生效？' },
+    'Não, deixar como está': { en: 'No, leave it as it is', es: 'No, dejar como está', zh: '否，保持不变' },
+    'Sim, carregar de novo': { en: 'Yes, load again', es: 'Sí, cargar de nuevo', zh: '是，重新加载' },
+    'Sim, trocar para todos': { en: 'Yes, replace for everyone', es: 'Sí, cambiar para todos', zh: '是，为所有人替换' },
+    'Conferindo se já existe romaneio desta onda…': { en: 'Checking whether this wave already has a manifest…', es: 'Comprobando si ya existe manifiesto de esta ola…', zh: '正在检查此波次是否已有清单…' },
+    '__GIA0__ está carregando o __GIA1__ agora. Esperando terminar…': { en: '__GIA0__ is loading __GIA1__ right now. Waiting for it to finish…', es: '__GIA0__ está cargando el __GIA1__ ahora. Esperando que termine…', zh: '__GIA0__ 正在加载 __GIA1__，等待完成…' },
+    '__GIA0__ ainda está carregando o __GIA1__. Nada mudou; tente de novo em alguns instantes.': { en: '__GIA0__ is still loading __GIA1__. Nothing changed; try again in a moment.', es: '__GIA0__ todavía está cargando el __GIA1__. Nada cambió; intente de nuevo en unos instantes.', zh: '__GIA0__ 仍在加载 __GIA1__。没有更改，请稍后重试。' },
     'Falha ao enviar o romaneio __GIA0__: __GIA1__': { en: 'Failed to send manifest __GIA0__: __GIA1__', es: 'Error al enviar el manifiesto __GIA0__: __GIA1__', zh: '发送清单 __GIA0__ 失败：__GIA1__' },
     'A receber o romaneio __GIA0__… __GIA1__/__GIA2__': { en: 'Receiving manifest __GIA0__… __GIA1__/__GIA2__', es: 'Recibiendo el manifiesto __GIA0__… __GIA1__/__GIA2__', zh: '正在接收清单 __GIA0__… __GIA1__/__GIA2__' },
     'Romaneio __GIA0__ recebido da nuvem: __GIA1__ BRs, __GIA2__ rotas.': { en: 'Manifest __GIA0__ received from the cloud: __GIA1__ BRs, __GIA2__ routes.', es: 'Manifiesto __GIA0__ recibido de la nube: __GIA1__ BR, __GIA2__ rutas.', zh: '已从云端收到清单 __GIA0__：__GIA1__ 个 BR，__GIA2__ 条路线。' },
@@ -143,7 +156,8 @@
   const ref = (path) => firebase.database().ref(`giaLive/${path}`);
   const hasSession = () => { try { return Boolean(global.firebase && firebase.apps?.length && firebase.auth().currentUser); } catch (_) { return false; } };
   const isAdmin = () => Boolean(currentUser && currentUser.role === 'ADMIN' && !isMesaMode);
-  /* Romaneio: quem envia e quem recebe. Aqui é só a tela; quem protege de verdade são as regras do Firebase.
+  /* Parcel, Analista e Auxiliar de Inventário são gravados com role ANALISTA (a função fica à parte no cadastro), então já entram aqui.
+   * Romaneio: quem envia e quem recebe. Aqui é só a tela; quem protege de verdade são as regras do Firebase.
    * Fora do ADMIN, vale só para login da nuvem (OPS próprio) e dos hubs de Campo Grande: EXTERNO, curso, conta técnica e mesa ficam de fora. */
   const ROM_PERFIS = ['ADMIN', 'ANALISTA', 'LIDER', 'GESTOR'];
   const hubCG = (nome) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(String(nome || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''));
@@ -254,20 +268,26 @@
   const romExemplo = (turn) => turn?.pacotes?.[0]?.lhTrip === 'LH exemplo';
   const quemSou = () => ({ id: String(currentUser?.id || ''), name: String(currentUser?.name || '') });
   const motivoErro = (error) => (/permission.?denied/i.test(`${error?.code || ''} ${error?.message || ''}`) ? T('o banco recusou por falta de permissão. Avise o administrador.') : (error?.message || String(error)));
-  async function publishRomaneio(shift) {
+  /* trava = a que a importação já pegou; sem ela, o envio pega a sua. Devolve true só se o banco gravou. */
+  async function publishRomaneio(shift, trava) {
     const turn = db.turnos?.[shift];
-    if (!podeEnviar() || !turn?.pacotes?.length) return;
-    if (romExemplo(turn)) { setNote(T('Dados de exemplo não são enviados.')); return; }
-    if (turn.deOutroHub) { setNote(T('Este romaneio foi carregado por um login de outro hub e não é enviado.'), true); return; }
-    if (!hasSession()) { setNote(T('Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.', shift), true); return; }
+    if (!podeEnviar() || !turn?.pacotes?.length) return false;
+    if (romExemplo(turn)) { setNote(T('Dados de exemplo não são enviados.')); return false; }
+    if (turn.deOutroHub) { setNote(T('Este romaneio foi carregado por um login de outro hub e não é enviado.'), true); return false; }
+    // sem ligação não grava nem deixa na fila do Firebase: a fila entraria depois por cima do arquivo de outra pessoa, sem perguntar
+    if (!hasSession() || !conectado) { setNote(T('Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.', shift), true); return false; }
     const day = turn.operationDay || giaDayKey();
     const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const antes = central.metas[shift]; let meta = null;
+    let antes = null, meta = null, enviado = false;
     const quem = (turn.syncPending && turn.syncBy) || quemSou();          // reenvio depois de queda: vale quem carregou o arquivo
     const demora = setTimeout(() => { if (publishing[shift] === version) setNote(T('Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.', shift), true); }, 30000);
     envioFalhou[shift] = '';
     publishing[shift] = version;                  // enquanto envia, este PC não baixa a versão anterior por cima da que está enviando
     try {
+      if (!trava) trava = await travar(shift, day);
+      if (trava.semRede || trava.ocupado) { setNote(trava.ocupado ? T('__GIA0__ ainda está carregando o __GIA1__. Nada mudou; tente de novo em alguns instantes.', trava.ocupado, shift) : T('Sem ligação com o banco: o romaneio __GIA0__ ainda não foi enviado. Deixe o G.ia aberto.', shift), true); return false; }
+      antes = central.metas[shift];
+      if (day === giaDayKey() && antes && !podeTrocar(turn, antes)) return false;          // entrou arquivo que esta pessoa não viu: quem decide é o finally, perguntando
       setNote(T('A enviar o romaneio __GIA0__ para todos…', shift));
       autoPublished[shift + day] = true;
       turn.syncVersion = ''; turn.syncPending = turn.syncPending || new Date().toISOString();          // se a página fechar no meio, o envio é refeito ao abrir
@@ -279,20 +299,24 @@
       }
       meta = { version, day, shift, uploadedAt: new Date().toISOString(), uploadedBy: quem.id, uploadedByName: quem.name,
         packages: turn.pacotes.length, routes: turn.rotas.length, chunks: total, routesJson: JSON.stringify(turn.rotas), importStats: resumoStats(turn.importStats) };
+      if (turn.syncGuardado) meta.guardadoEm = turn.syncPending;          // arquivo guardado de véspera: vale pela hora em que foi guardado
       if (day === giaDayKey()) central.metas[shift] = meta;
       await ref(`romaneio/${day}/${shift}`).set({ chunks, meta });
-      turn.syncVersion = version; turn.syncPending = '';
+      enviado = true; turn.syncVersion = version; turn.syncPending = ''; turn.syncSobre = ''; turn.syncGuardado = false;
       saveDB(false);
       setNote(T('Romaneio __GIA0__ enviado: __GIA1__ BRs disponíveis para todos.', shift, num(turn.pacotes.length)));
+      if (turn.dashPendente) { turn.dashPendente = false; saveDB(false); enviarDash(day, shift); }
     } catch (error) { if (meta && central.metas[shift] === meta) central.metas[shift] = antes; envioFalhou[shift] = turn.syncPending || 'sim'; setNote(T('Falha ao enviar o romaneio __GIA0__: __GIA1__', shift, motivoErro(error)), true); }
     finally {
       clearTimeout(demora);
+      if (trava?.solta) trava.solta();
       if (publishing[shift] === version) {
         publishing[shift] = '';
         const last = central.metas[shift];        // outro PC enviou logo depois: vale o último da nuvem
         if (last && last.version !== version) onMetaValue(shift, last);
       }
     }
+    return enviado;
   }
   async function applyRomaneio(shift, meta) {
     if (!podeReceber() || applying[shift] || publishing[shift]) return;
@@ -313,7 +337,7 @@
       const now = db.turnos?.[shift] || {};
       const rotas = JSON.parse(meta.routesJson || '[]').map((r) => ({ ...r, turno: shift }));
       let importStats = {}; try { importStats = JSON.parse(meta.importStats || '{}'); } catch (_) {}
-      db.turnos[shift] = { ...now, operationDay: day, rotas, pacotes, received: Number(now.received || 0), finalized: Boolean(now.finalized), finalizedAt: now.finalizedAt || '', importStats, syncVersion: meta.version, syncPending: '', deOutroHub: false };
+      db.turnos[shift] = { ...now, operationDay: day, rotas, pacotes, received: Number(now.received || 0), finalized: Boolean(now.finalized), finalizedAt: now.finalizedAt || '', importStats, syncVersion: meta.version, syncPending: '', syncSobre: '', syncGuardado: false, dashPendente: false, deOutroHub: false };
       rebuildConsolidatedRomaneio();
       try { giaStorageFingerprint = ''; } catch (_) {}          // mesmo total de BRs que o anterior também precisa ser guardado
       saveDB(false);
@@ -334,15 +358,190 @@
     const hoje = turn?.pacotes?.length && (turn.operationDay || today) === today;
     if (meta) {
       // importado neste PC depois do que está na nuvem e ainda não enviado (caiu a internet ou fechou a página): envia em vez de perder
-      const pendente = hoje && turn.syncPending && String(turn.syncPending) > String(meta.uploadedAt || '');
+      const pendente = hoje && turn.syncPending && String(turn.syncPending) > valeDesde(meta);
       if (!pendente) { applyRomaneio(shift, meta); return; }
+      if (!podeTrocar(turn, meta)) { perguntarPendente(shift); return; }          // alguém carregou esta onda enquanto este PC estava sem internet
     }
     if (envioFalhou[shift] && envioFalhou[shift] === turn?.syncPending) return;          // o banco já recusou este arquivo: não fica tentando sem parar
     // fora do ADMIN só vai sozinho o que a pessoa carregou agora e não terminou de enviar; cópia parada no PC espera o botão
     if (!isAdmin() && !(turn?.syncPending && turn.operationDay === today)) return;
     // só envia sozinho o que nunca veio da nuvem nem foi enviado; cópia recebida de outro PC nunca volta para lá
-    if (hoje && !turn.syncVersion && !autoPublished[shift + today]) publishRomaneio(shift);
+    if (hoje && !turn.syncVersion && (turn.syncPending || !autoPublished[shift + today])) publishRomaneio(shift);
   }
+  /* ---- "já foi carregado, quer carregar de novo?" ----
+   * Vale para todas as ondas e para qualquer pessoa, inclusive quem enviou o arquivo que está lá. "Não" = nada muda.
+   * Duas pessoas ao mesmo tempo: quem começa primeiro segura a onda em romaneio/<dia>/<onda>/trava até terminar o envio; a outra espera e só então
+   * recebe a pergunta, já com o nome e a hora de quem acabou de carregar. A trava some junto com a gravação do romaneio. */
+  const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const nadaMudou = (texto) => Object.assign(new Error(texto), { nadaMudou: true });
+  const valeDesde = (meta) => String(meta.guardadoEm || meta.uploadedAt || '');
+  const podeTrocar = (turn, meta) => (turn.syncGuardado ? String(turn.syncPending || '') > valeDesde(meta) : turn.syncSobre === meta.version);
+  const diaBR = (day) => String(day || '').split('-').reverse().slice(0, 2).join('/');
+  const nomeOps = (q) => quemEnviou({ uploadedBy: q?.id, uploadedByName: q?.name });
+  /* hora do envio; se foi em outro dia (arquivo guardado de véspera), mostra também a data */
+  const quandoCG = (iso, day) => { const d = new Date(iso || ''); if (Number.isNaN(d.getTime())) return '—'; const dia = d.toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' }); return horaCG(iso) + (dia !== day ? ` (${diaBR(dia)})` : ''); };
+  const jaFoi = (shift, day, em, quem) => T('O arquivo do dia __GIA0__, __GIA1__, já foi carregado às __GIA2__ por __GIA3__.', diaBR(day), shift, quandoCG(em, day), quem);
+
+  /* janela própria em vez do confirm(): o confirm congela a página inteira, e esta pergunta pode aparecer sozinha quando a internet volta */
+  let fila = Promise.resolve();
+  function perguntar(monta) {
+    const vez = fila.then(() => new Promise((responde) => {
+      const c = monta();
+      if (!c) { responde(true); return; }          // enquanto esperava a vez, deixou de ter o que perguntar
+      const antes = document.activeElement, m = document.createElement('div');
+      m.id = 'gia-rom-pergunta'; m.setAttribute('data-gia-no-translate', '');
+      m.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(3,7,18,.78);';
+      m.innerHTML = `<div role="alertdialog" aria-modal="true" aria-labelledby="gia-rp-t" aria-describedby="gia-rp-x" style="width:460px;max-width:100%;max-height:90vh;overflow:auto;background:#111827;color:#fff;border:1px solid #f97316;border-radius:14px;padding:22px;">
+        <div id="gia-rp-t" style="font-size:19px;font-weight:800;color:#fb923c;margin-bottom:12px;">${esc(T('Romaneio já carregado'))}</div>
+        <div id="gia-rp-x"><p style="font-size:17px;line-height:1.5;margin:0 0 10px;">${esc(c.fato)}</p>${c.pergunta ? `<p style="font-size:17px;font-weight:700;margin:0 0 10px;">${esc(c.pergunta)}</p>` : ''}<p style="font-size:14px;line-height:1.5;margin:0 0 18px;color:#cbd5e1;">${esc(c.detalhe)}</p></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;"><button type="button" class="btn btn-primary" data-r="0" style="flex:1 1 180px;min-height:46px;justify-content:center;">${esc(T('Não, deixar como está'))}</button><button type="button" class="btn btn-secondary" data-r="1" style="flex:1 1 180px;min-height:46px;justify-content:center;border-color:#f97316;">${esc(c.sim)}</button></div></div>`;
+      const teclas = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecha(false); }
+        else if (e.key === 'Tab') { e.preventDefault(); const b = [...m.querySelectorAll('button')]; b[document.activeElement === b[0] ? 1 : 0].focus(); }
+      };
+      const fecha = (r) => { document.removeEventListener('keydown', teclas, true); m.remove(); try { antes?.focus?.(); } catch (_) {} responde(r); };
+      m.querySelectorAll('button').forEach((b) => { b.onclick = () => fecha(b.dataset.r === '1'); });
+      document.addEventListener('keydown', teclas, true);
+      document.body.appendChild(m); m.querySelector('button').focus();          // Enter sem ler = "não"
+    }));
+    fila = vez.catch(() => {});
+    return vez;
+  }
+
+  /* repete enquanto entrar arquivo mais novo com a pergunta aberta: a pessoa sempre responde sobre o que está valendo */
+  async function perguntarNuvem(shift, monta) {
+    for (;;) {
+      const meta = central.metas[shift];
+      if (!meta || ciente[shift] === meta.version) { ciente[shift] = meta?.version || ''; return true; }
+      if (!(await perguntar(() => monta(meta)))) return false;
+      ciente[shift] = meta.version;
+    }
+  }
+  const perguntarCarga = (shift) => perguntarNuvem(shift, (meta) => ({ fato: jaFoi(shift, meta.day || giaDayKey(), meta.guardadoEm || meta.uploadedAt, quemEnviou(meta)), pergunta: T('Quer carregar de novo?'),
+    detalhe: T('Ele tem __GIA0__ BRs. Se carregar de novo, o arquivo novo entra no lugar dele para todos. Se não, nada muda.', num(meta.packages)), sim: T('Sim, carregar de novo') }));
+  /* este PC já tem um arquivo carregado que não foi para todos: a pergunta é qual dos dois vale */
+  async function perguntarTroca(shift, turn) {
+    delete ciente[shift];
+    const sim = await perguntarNuvem(shift, (meta) => ({ fato: jaFoi(shift, meta.day || giaDayKey(), meta.guardadoEm || meta.uploadedAt, quemEnviou(meta)),
+      detalhe: T('Ele tem __GIA0__ BRs e este PC tem outro arquivo, com __GIA1__ BRs. Quer trocar pelo deste PC, para todos?', num(meta.packages), num(turn.pacotes.length)), sim: T('Sim, trocar para todos') }));
+    delete ciente[shift];
+    return sim;
+  }
+
+  /* chamado no clique de "Carregar Arquivo", antes de ler a planilha */
+  async function confereJaCarregado(shift) {
+    delete ciente[shift];
+    if (podeReceber() && conectado && central.metas[shift] === undefined && !recebeRecusado) {          // a página acabou de abrir: espera a leitura
+      setNote(T('Conferindo se já existe romaneio desta onda…'));
+      for (let i = 0; i < 40 && conectado && central.metas[shift] === undefined && !recebeRecusado; i += 1) await espera(200);
+      setNote('');
+    }
+    const turn = db.turnos?.[shift];
+    let ok;
+    if (podeReceber() && central.metas[shift]) ok = await perguntarCarga(shift);
+    else if (turn?.pacotes?.length && turn.operationDay === giaDayKey() && !romExemplo(turn)) {          // não está na nuvem, mas este PC já tem
+      ok = await perguntar(() => ({ fato: jaFoi(shift, turn.operationDay, turn.importStats?.importedAt, nomeOps(turn.syncBy)), pergunta: T('Quer carregar de novo?'),
+        detalhe: T('Ele tem __GIA0__ BRs e está só neste PC. Se carregar de novo, o arquivo novo entra no lugar dele. Se não, nada muda.', num(turn.pacotes.length)), sim: T('Sim, carregar de novo') }));
+    } else ok = true;
+    if (!ok) setNote(T('Nada mudou: continua valendo o romaneio __GIA0__ que já estava.', shift));
+    return ok;
+  }
+
+  /* transação com prazo: sem resposta do banco, desiste e desfaz se ela entrar depois */
+  function transacao(r, fn, desfaz) {
+    return new Promise((ok) => {
+      let fim = false;
+      const t = setTimeout(() => { fim = true; ok({ semRede: true }); }, 12000);
+      r.transaction((v) => (fim ? undefined : fn(v)), undefined, false).then(
+        (x) => { if (fim) { if (x.committed && desfaz) desfaz(); return; } clearTimeout(t); ok({ entrou: x.committed, valor: x.snapshot?.val?.() }); },
+        () => { if (fim) return; clearTimeout(t); ok({ erro: true }); });
+    });
+  }
+  async function travar(shift, day) {
+    if (!conectado || !hasSession()) return { semRede: true };
+    const r = ref(`romaneio/${day}/${shift}/trava`), v = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), eu = quemSou();
+    // a 1ª volta da transação vem com null (este PC ainda não leu): devolver null, e não undefined, obriga o Firebase a conferir no servidor
+    const larga = () => { r.transaction((x) => (!x || x.v === v ? null : undefined), undefined, false).catch(() => {}); };
+    let vista = '', desde = Date.now(), dono = '';
+    const inicio = Date.now();
+    for (;;) {
+      const x = await transacao(r, (at) => {
+        // trava parada há 45 s = PC que fechou ou travou no meio: pode assumir. Conta no relógio deste PC, sem comparar com o do outro
+        if (at && at.v !== v && !(`${at.v}|${at.n}` === vista && Date.now() - desde > 45000)) return undefined;
+        return { v, n: 0, id: eu.id, name: eu.name };
+      }, larga);
+      if (x.semRede) return { semRede: true };
+      if (x.erro) return { semTrava: true };          // o banco não aceita a trava: segue só com a conferência da versão
+      if (x.entrou) break;
+      const chave = `${x.valor?.v}|${x.valor?.n}`;
+      if (chave !== vista) { vista = chave; desde = Date.now(); }
+      dono = nomeOps(x.valor);
+      if (Date.now() - inicio > 240000) return { ocupado: dono };
+      setNote(T('__GIA0__ está carregando o __GIA1__ agora. Esperando terminar…', dono, shift));
+      await espera(2000);
+    }
+    const cai = r.onDisconnect(); cai.remove().catch(() => {});          // fechou a página no meio: o banco solta a onda
+    const vivo = setInterval(() => { r.transaction((x) => (!x ? null : x.v === v ? { ...x, n: Number(x.n || 0) + 1 } : undefined), undefined, false).catch(() => {}); }, 15000);
+    let solto = false;
+    return { solta: () => { if (solto) return; solto = true; clearInterval(vivo); cai.cancel().catch(() => {}); larga(); } };
+  }
+  /* segura a onda e confere outra vez, já com o arquivo lido: outra pessoa pode ter carregado nesse meio tempo */
+  async function liberarOnda(shift) {
+    if (!podeEnviar()) return null;
+    for (;;) {
+      const trava = await travar(shift, giaDayKey());
+      if (trava.ocupado) throw nadaMudou(T('__GIA0__ ainda está carregando o __GIA1__. Nada mudou; tente de novo em alguns instantes.', trava.ocupado, shift));
+      const meta = central.metas[shift];
+      if (!meta || ciente[shift] === meta.version) { ciente[shift] = meta?.version || ''; return trava; }
+      trava.solta?.();          // não segura a onda enquanto a pessoa pensa
+      if (!(await perguntarCarga(shift))) throw nadaMudou(T('Nada mudou: continua valendo o romaneio __GIA0__ que já estava.', shift));
+    }
+  }
+  /* a internet voltou e a onda já tem o arquivo de outra pessoa: nada vai para todos sem resposta */
+  const perguntando = {};
+  async function perguntarPendente(shift) {
+    if (perguntando[shift]) return;
+    perguntando[shift] = true;
+    try {
+      const turn = db.turnos[shift], sim = await perguntarTroca(shift, turn);
+      if (db.turnos[shift] !== turn || !turn.syncPending) return;
+      if (sim) { turn.syncSobre = central.metas[shift]?.version || ''; saveDB(false); }
+      else {
+        const day = turn.operationDay;
+        turn.syncPending = ''; turn.dashPendente = false; saveDB(false);
+        try {          // os números da dashboard deste arquivo também saem: valem os de todos
+          localStorage.removeItem(`giaRomDash_${day}_${shift}`);
+          const d = (await firebase.database().ref(`giaFm/romDash/${day}/${shift}`).once('value')).val();
+          const S = global.GIA_ONDAS?.state; if (S?.dash) { if (d) S.dash[`${day}_${shift}`] = d; else delete S.dash[`${day}_${shift}`]; }
+        } catch (_) {}
+      }
+    } finally {
+      perguntando[shift] = false;
+      if (central.metas[shift]) onMetaValue(shift, central.metas[shift]);
+    }
+  }
+  /* carregado sem internet: os números da dashboard ficaram só neste PC e vão junto com o romaneio. Nunca por cima de um mais novo. */
+  async function enviarDash(day, shift) {
+    try {
+      const d = JSON.parse(localStorage.getItem(`giaRomDash_${day}_${shift}`) || 'null'); if (!d) return;
+      const r = firebase.database().ref(`giaFm/romDash/${day}/${shift}`), la = (await r.once('value')).val();
+      if (!la || String(la.at || '') < String(d.at || '')) await r.set(d);
+    } catch (_) {}
+  }
+  /* arquivo de outro dia fica guardado no PC de quem carregou (gia-romstash.js); aqui só o aviso de que ele existe, para os outros saberem */
+  const refGuardado = (shift, day) => ref(`romaneio/${day}/${shift}/guardado`);
+  async function confereGuardado(shift, day, local) {
+    let g = null;
+    if (podeReceber() && conectado) g = await Promise.race([refGuardado(shift, day).once('value').then((s) => s.val(), () => null), espera(8000).then(() => null)]);
+    if (local && String(local.em || '') >= String(g?.em || '')) g = local;
+    if (!g) return true;
+    const ok = await perguntar(() => ({ fato: jaFoi(shift, day, g.em, nomeOps(g.quem)), pergunta: T('Quer carregar de novo?'),
+      detalhe: T('Ele tem __GIA0__ BRs. Se carregar de novo, o arquivo novo entra no lugar dele para todos. Se não, nada muda.', num(g.n)), sim: T('Sim, carregar de novo') }));
+    if (!ok) setNote(T('Nada mudou: continua valendo o romaneio __GIA0__ que já estava.', shift));
+    return ok;
+  }
+  function marcarGuardado(shift, day, n) { if (podeEnviar() && conectado) refGuardado(shift, day).set({ quem: quemSou(), em: new Date().toISOString(), n }).catch(() => {}); }
+
   /* ---- quadro por onda na tela do romaneio: quem enviou, que horas e se este PC tem o mesmo arquivo ---- */
   const metaImportado = (meta) => { try { return JSON.parse(meta.importStats || '{}').importedAt || ''; } catch (_) { return ''; } };
   const mesmoArquivo = (turn, meta) => Boolean(turn?.syncVersion && meta && turn.syncVersion === meta.version && (turn.importStats?.importedAt || '') === metaImportado(meta));
@@ -383,7 +582,8 @@
       const turn = db.turnos?.[s], meta = central.metas[s];
       if (!temHoje(turn) || publishing[s] || applying[s] || mesmoArquivo(turn, meta)) continue;
       viu = true;
-      if (meta && !confirm(T('Já existe um romaneio __GIA0__ enviado por __GIA1__ às __GIA2__. Trocar pelo deste PC, para todos?', s, quemEnviou(meta), horaCG(meta.uploadedAt)))) continue;
+      if (meta && !(await perguntarTroca(s, turn))) continue;
+      turn.syncSobre = central.metas[s]?.version || ''; turn.syncPending = new Date().toISOString();
       enviou = true; await publishRomaneio(s);
     }
     if (!enviou && !viu) setNote(T('Nada para enviar: não há romaneio de hoje pendente neste PC.'));
@@ -998,7 +1198,7 @@
     }, 350);
   }
   function bindDay() {
-    const solta = () => { bound.refs.forEach(([r, l]) => r.off('value', l)); bound.refs = []; bound.key = ''; };
+    const solta = () => { bound.refs.forEach(([r, l]) => r.off('value', l)); bound.refs = []; bound.key = ''; conectado = false; };
     if (!hasSession()) { if (bound.key) solta(); return; }          // saiu do login: ao entrar de novo, liga outra vez
     const day = giaDayKey();
     const key = `${day}|${isAdmin()}|${podeReceber()}|${firebase.auth().currentUser.uid}`;
@@ -1006,6 +1206,13 @@
     solta();
     bound.key = key; central.metas = {}; recebeRecusado = false;
     const listen = (path, fn, recusou) => { const r = ref(path); const l = (snap) => fn(snap); r.on('value', l, recusou || (() => {})); bound.refs.push([r, l]); };
+    const rc = firebase.database().ref('.info/connected');
+    const lc = (s) => {
+      const antes = conectado; conectado = s.val() === true;
+      // voltou a internet: envia o que ficou pendente (o envio confere antes se outra pessoa já carregou a onda)
+      if (conectado && !antes) SHIFTS.forEach((x) => { if (central.metas[x] !== undefined) onMetaValue(x, central.metas[x]); });
+    };
+    rc.on('value', lc, () => {}); bound.refs.push([rc, lc]);
     listen(`hourly/${day}`, (s) => { central.hourly = s.val() || {}; scheduleRender(); });
     listen(`liveActive/${day}`, (s) => { central.liveActive = s.val() || {}; applyLive(); });
     listen(`liveAll/${day}`, (s) => { central.liveAll = s.val() || {}; applyLive(); });
@@ -1037,12 +1244,8 @@
   if (typeof originalParse === 'function') {
     global.parseRowsToDB = async function giaParseAndShare(rows, shift, options) {
       const onda = shift || 'AM1', guardado = options && options.guardado;          // guardado = arquivo de outro dia que entrou sozinho hoje
-      // carregar por cima do que outra pessoa já enviou hoje troca o arquivo de todos: pergunta antes de mexer em qualquer coisa
-      const ja = central.metas[onda];
-      if (!guardado && podeEnviar() && ja && ja.uploadedBy !== quemSou().id && (!options?.day || options.day === giaDayKey())
-        && !confirm(T('Já existe um romaneio __GIA0__ enviado por __GIA1__ às __GIA2__. Trocar pelo deste PC, para todos?', onda, quemEnviou(ja), horaCG(ja.uploadedAt)))) {
-        throw new Error(T('Nada mudou: continua valendo o romaneio __GIA0__ que já estava.', onda));
-      }
+      const hoje = !options?.day || options.day === giaDayKey();
+      const trava = !guardado && hoje ? await liberarOnda(onda) : null;          // pergunta e segura a onda ANTES de mexer em qualquer coisa
       publishing[onda] = 'importando';            // o que vier da nuvem no meio da importação espera ela acabar
       let ok = false;
       try {
@@ -1052,13 +1255,15 @@
         if (t) {          // carregado agora: marca quem foi e que falta enviar (se cair a internet, vai quando voltar)
           // o guardado vale pela hora em que foi guardado: se alguém já enviou um mais novo, fica o da nuvem
           t.syncBy = guardado?.por?.id ? guardado.por : quemSou(); t.deOutroHub = guardado?.por?.id ? Boolean(guardado.por.outroHub) : outroHub(); t.syncPending = podeEnviar() && !t.deOutroHub ? (guardado?.em || new Date().toISOString()) : ''; t.syncVersion = ''; envioFalhou[onda] = '';
+          t.syncSobre = ciente[onda] || ''; t.syncGuardado = Boolean(guardado); t.dashPendente = Boolean(guardado) || !conectado;
           saveDB(false);
         }
         return result;
       } finally {
-        publishing[onda] = '';
+        publishing[onda] = ''; delete ciente[onda];
+        if (trava?.solta && !(ok && podeEnviar())) trava.solta();
         if (ok && guardado) { if (central.metas[onda] !== undefined) onMetaValue(onda, central.metas[onda]); }          // nuvem ainda não lida: decide quando a leitura chegar
-        else if (ok && podeEnviar()) publishRomaneio(onda);
+        else if (ok && podeEnviar()) publishRomaneio(onda, trava?.solta || trava?.semTrava ? trava : null).finally(() => trava?.solta?.());
         else if (ok) setNote(porQueNaoEnvia(), true);
         else if (central.metas[onda]) onMetaValue(onda, central.metas[onda]);
       }
@@ -1110,7 +1315,7 @@
     if (activeView() === 'view-dashboard') ovRender();          // ritmo/hora e frescor mudam com o tempo
     if (activeView() === 'view-recebimento') recebimentoRender();
   }, 1500);
-  global.GIA_CENTRAL = { podeEnviarRomaneio: podeEnviar, outroHub, hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender, normalizeAuditTaskId };
+  global.GIA_CENTRAL = { podeEnviarRomaneio: () => podeEnviar() && conectado, confereJaCarregado, guardados: { confere: confereGuardado, marca: marcarGuardado }, outroHub, hourlyModel, overviewModel, attribute, publishRomaneio, applyRomaneio, encodeChunk, decodeChunk, central, T, ovRender, recebimentoRender, normalizeAuditTaskId };
 })(window);
 
 /* Carrega o módulo FM (separado): se o arquivo não existir, o G.ia segue normal. */
@@ -1122,5 +1327,5 @@
     if (firebase.apps && firebase.apps.length) patchAuth(); return true; };
   if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 600) clearInterval(t); }, 10); }
 } catch(e){} })();
-(function(){ try { var ct=document.createElement('script'); ct.src='gia-fm-conta.js?v=2'; ct.async=false; ct.onerror=function(){}; document.head.appendChild(ct); var s=document.createElement('script'); s.src='gia-fm.js?v=39'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=3'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=3'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=5'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=8'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=48'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=2'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=4'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=7'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=2'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=4'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
+(function(){ try { var ct=document.createElement('script'); ct.src='gia-fm-conta.js?v=2'; ct.async=false; ct.onerror=function(){}; document.head.appendChild(ct); var s=document.createElement('script'); s.src='gia-fm.js?v=41'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); var k=document.createElement('script'); k.src='gia-estudos.js?v=9'; k.async=false; k.onerror=function(){}; document.head.appendChild(k); var ic=document.createElement('script'); ic.src='gia-icons.js?v=2'; ic.async=false; ic.onerror=function(){}; document.head.appendChild(ic); var rt=document.createElement('script'); rt.src='gia-rotas.js?v=3'; rt.async=false; rt.onerror=function(){}; document.head.appendChild(rt); var vs=document.createElement('script'); vs.src='gia-visao.js?v=3'; vs.async=false; vs.onerror=function(){}; document.head.appendChild(vs); var pv=document.createElement('script'); pv.src='gia-privacidade.js?v=1'; pv.async=false; pv.onerror=function(){}; document.head.appendChild(pv); var rd=document.createElement('script'); rd.src='gia-radar.js?v=5'; rd.async=false; rd.onerror=function(){}; document.head.appendChild(rd); var rp=document.createElement('script'); rp.src='gia-reportes.js?v=1'; rp.async=false; rp.onerror=function(){}; document.head.appendChild(rp); var viz=document.createElement('script'); viz.src='gia-lmviz.js?v=1'; viz.async=false; viz.onerror=function(){}; document.head.appendChild(viz); var dsc=document.createElement('script'); dsc.src='gia-descarga.js?v=8'; dsc.async=false; dsc.onerror=function(){}; document.head.appendChild(dsc); var ond=document.createElement('script'); ond.src='gia-ondas.js?v=48'; ond.async=false; ond.onerror=function(){}; document.head.appendChild(ond); var esx=document.createElement('script'); esx.src='gia-escalas.js?v=2'; esx.async=false; esx.onerror=function(){}; document.head.appendChild(esx); var rs=document.createElement('script'); rs.src='gia-romstash.js?v=4'; rs.async=false; rs.onerror=function(){}; document.head.appendChild(rs); var ip=document.createElement('script'); ip.src='gia-inv-piso.js?v=1'; ip.async=false; ip.onerror=function(){}; document.head.appendChild(ip); var it=document.createElement('script'); it.src='gia-inv-turno.js?v=1'; it.async=false; it.onerror=function(){}; document.head.appendChild(it); var inv=document.createElement('script'); inv.src='gia-inventario.js?v=9'; inv.async=false; inv.onerror=function(){}; document.head.appendChild(inv); var inc=document.createElement('script'); inc.src='gia-incorretos.js?v=2'; inc.async=false; inc.onerror=function(){}; document.head.appendChild(inc); var mob=document.createElement('script'); mob.src='gia-mobile.js?v=5'; mob.async=false; mob.onerror=function(){}; document.head.appendChild(mob); } catch(e){} })();
 (function(){ try { var s=document.createElement('script'); s.src='gia-conferencia.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();

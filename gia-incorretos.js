@@ -2,7 +2,8 @@
  * SOMA ao sistema: não altera nada existente. Só LÊ o que a extensão grava (somente leitura do SPX) e escreve avisos/ações dentro do G.ia.
  * Dados no Firebase (giaFm/...):
  *   incorretos/<dia>/<VT>__<BR>  extensão: br, achadoEm, ops, nome, detectado, rotaCertaSpx, resultado{BUSCADO|NAO_BUSCADO_PROVISORIO}
- *                                G.ia: rotaCerta (romaneio), foraRomaneio, peguei{by,at}, salvamento{by,at}
+ *                                extensão ou G.ia: rotaCerta e rotaCertaAt (romaneio), foraRomaneio, outraOnda, mesmaRota (valem até aparecer a rota certa)
+ *                                G.ia: peguei{by,at}, salvamento{by,at}
  *   vtRotas/<dia>/<pc>           extensão: rotas da VT [rota, AT, status, ops, nome, fim]
  *   incorretosDiag/<dia>/<pc>    extensão: rotas em conferência e quantos incorretos cada uma tem
  *   lmApiEstado/<dia>/<pc>       extensão: saúde da leitura (sessão do SPX)
@@ -12,7 +13,7 @@
   'use strict';
   if (global.GIA_INC) return;
   var doc = document, TZ = 'America/Campo_Grande', VIEW = 'view-incorretos';
-  var S = { day: '', recs: {}, mesaOps: {}, vtRotas: {}, diag: {}, lmApi: {}, started: false, unsubs: [], f: { sit: '', rota: '', mesa: '', ops: '' }, openDiag: false, romMap: null, romLen: -1, notified: {} };
+  var S = { day: '', recs: {}, mesaOps: {}, vtRotas: {}, diag: {}, lmApi: {}, started: false, unsubs: [], f: { sit: '', rota: '', mesa: '', ops: '' }, openDiag: false, romSig: '', notified: {} };
   var $ = function (id) { return doc.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var normOps = function (v) { return String(v || '').toLowerCase().replace(/^\s*ops\s*/, '').replace(/\s+/g, ''); };
@@ -62,37 +63,46 @@
   }
 
   /* ---------- rota certa pelo romaneio (só nome da rota vai ao Firebase, nunca endereço) ---------- */
-  function romaneioMap() {
-    var d = gdb(); var list = d && Array.isArray(d.pacotes) ? d.pacotes : null;
-    if (!list || !list.length) return null;
-    if (S.romMap && S.romLen === list.length) return S.romMap;
-    var m = new Map();
-    list.forEach(function (p) { var br = String(p.spxTn || '').toUpperCase().replace(/\s/g, ''); var r = String(p.cageOriginal || p.rotaAtual || '').trim(); if (br && r) m.set(br, r); });
-    S.romMap = m; S.romLen = list.length; return m;
-  }
+  /* A extensão já faz isso sozinha (1.9.54). Aqui é a reserva, para quando ela não consegue ler o romaneio.
+   * "Fora do romaneio" nunca é definitivo: o romaneio da onda pode chegar depois da bipagem. */
+  var ONDAS = ['AM1', 'AM2', 'PM'];
+  function atsDaVt() { var v = vtAtual(), m = {}; ((v && v.rotas) || []).forEach(function (x) { m[String(x[1]).toUpperCase()] = x[0]; }); return m; }
   function resolveRotas() {
-    if (isMesa()) return;
+    if (isMesa() || !fbdb()) return;
     /* romaneio de outro hub não serve para dizer a rota certa de Campo Grande */
-    var c = global.GIA_CENTRAL, t = (gdb() || {}).turnos || {};
+    var c = global.GIA_CENTRAL, t = (gdb() || {}).turnos || {}, dia = S.boundDay || dayKey();
     if ((c && c.outroHub && c.outroHub()) || Object.keys(t).some(function (k) { return t[k] && t[k].deOutroHub && (t[k].pacotes || []).length; })) return;
-    var m = romaneioMap(); if (!m || !fbdb()) return;
-    var upd = {}, n = 0;
-    Object.keys(S.recs).forEach(function (k) {
-      var r = S.recs[k]; if (!r || r.rotaCerta || r.foraRomaneio || n > 80) return;
-      var rc = m.get(String(r.br || '').toUpperCase());
-      if (rc) { upd[k + '/rotaCerta'] = rc; upd[k + '/rotaCertaFonte'] = 'romaneio'; n++; }
-      else if (!r.rotaCertaSpx) { upd[k + '/foraRomaneio'] = true; n++; }
+    var ondas = ONDAS.filter(function (o) { return t[o] && (t[o].pacotes || []).length && (t[o].operationDay || dia) === dia; });
+    var falta = Object.keys(S.recs).filter(function (k) { var r = S.recs[k]; return r && r.br && !r.rotaCerta && !r.rotaCertaSpx && !r.resultado && !r.salvamento; }).slice(0, 80);
+    if (!ondas.length || !falta.length) return;
+    var ats = atsDaVt(), sig = falta.join() + '|' + ondas.map(function (o) { return o + (t[o].syncVersion || '') + t[o].pacotes.length; }).join() + '|' + Object.keys(ats).join();
+    if (S.romSig === sig) return; S.romSig = sig;                                             // nada mudou: não percorre o romaneio de novo
+    var quero = {}, bate = {}, upd = {}; falta.forEach(function (k) { quero[String(S.recs[k].br).toUpperCase()] = []; });
+    ondas.forEach(function (o) { t[o].pacotes.forEach(function (p) {
+      var at = String(p.at || '').trim().toUpperCase(); if (at && ats[at]) bate[o] = 1;
+      var l = quero[String(p.spxTn || '').toUpperCase().replace(/\s/g, '')], rota = String(p.cageOriginal || p.rotaAtual || '').trim(); if (l && rota) l.push({ o: o, rota: rota, at: at });
+    }); });
+    falta.forEach(function (k) {
+      var r = S.recs[k], l = quero[String(r.br).toUpperCase()], a = l.filter(function (x) { return x.at && ats[x.at]; })[0], v = l.filter(function (x) { return bate[x.o]; }), u = v.pop() || l[l.length - 1], n = {};
+      if (a) { if (a.at === String(r.at || '').toUpperCase()) n.mesmaRota = true; else { n.rotaCerta = ats[a.at] || a.rota; n.rotaCertaAt = a.at; } }
+      else if (u && !bate[u.o] && /^AT/.test(u.at)) n.outraOnda = u.o + ' · ' + u.rota;                                  // mesma gaiola em outra onda: não avisar a mesa errada
+      else if (u) n.rotaCerta = u.rota;
+      else n.foraRomaneio = true;
+      if (n.rotaCerta) { n.rotaCertaFonte = 'romaneio'; n.foraRomaneio = n.outraOnda = n.mesmaRota = null; }
+      else if (r.outraOnda || r.mesmaRota) return;                                             // a extensão já sabe mais
+      Object.keys(n).forEach(function (f) { if ((r[f] == null ? null : r[f]) !== n[f]) upd[k + '/' + f] = n[f]; });
     });
-    if (n) fbdb().ref(base()).update(upd).catch(function () {});
+    if (Object.keys(upd).length) fbdb().ref(base()).update(upd).catch(function () { S.romSig = ''; });
   }
 
   /* ---------- estado derivado de cada incorreto ---------- */
-  function rotaInfo(rota) {
+  function vtAtual() { var b = null; Object.keys(S.vtRotas).forEach(function (pc) { var v = S.vtRotas[pc]; if (v && Array.isArray(v.rotas) && (!b || Date.parse(v.at || 0) > Date.parse(b.at || 0))) b = v; }); return b; }
+  function rotaInfo(rota, at) {
     var best = null;
     Object.keys(S.vtRotas).forEach(function (pc) {
       var v = S.vtRotas[pc]; if (!v || !Array.isArray(v.rotas)) return;
       if (best && Number(best.t) >= Date.parse(v.at || 0)) return;
-      var hit = v.rotas.filter(function (x) { return x[0] === rota; })[0];
+      var hit = v.rotas.filter(function (x) { return at ? String(x[1]).toUpperCase() === at : x[0] === rota; })[0];
       if (hit) best = { t: Date.parse(v.at || 0), at: hit[1], status: hit[2], ops: hit[3], nome: hit[4], fim: hit[5] };
     });
     return best;
@@ -103,11 +113,11 @@
     return e;
   }
   function derive(key, r) {
-    var certa = r.rotaCerta || r.rotaCertaSpx || '';
-    var rc = certa ? rotaInfo(certa) : null;
+    var certa = r.rotaCertaSpx || r.rotaCerta || '';
+    var rc = certa ? rotaInfo(certa, r.rotaCertaSpx ? '' : r.rotaCertaAt) : null;
     var onde = mesaDe(r.ops);
     var o = { key: key, r: r, certa: certa, rc: rc, ondeMesa: onde && onde.mesa, quem: '', destMesa: null, destOps: '', tipo: '' };
-    if (!certa) { o.tipo = 'FORA'; o.quem = 'Fora do romaneio'; }
+    if (!certa) { o.tipo = 'FORA'; o.quem = r.outraOnda ? 'É de outra onda: ' + r.outraOnda : r.mesmaRota ? 'O romaneio diz que é desta mesma rota: conferir' : r.foraRomaneio ? 'Fora do romaneio de hoje (até agora)' : 'Procurando a rota certa'; }
     else if (!rc || rc.status === 1 || rc.status === 0) { o.tipo = 'AGUARDA'; o.quem = 'Aguardando conferência (avisa a mesa quando abrir)'; }
     else if (rc.status === 4) { o.tipo = 'FINAL'; o.quem = 'Rota finalizada ' + hhmm((rc.fim || 0) * 1000) + ' — já saiu'; }
     else {
@@ -120,8 +130,8 @@
     // rota certa já tinha fechado quando o pacote foi achado: não há mais como buscar antes de finalizar (decidido aqui, sem esperar a extensão)
     o.jaSaiu = o.tipo === 'FINAL' && rc.fim > 0 && rc.fim * 1000 <= o.det;
     o.sit = r.salvamento ? 'Levado ao salvamento' : res === 'BUSCADO' ? 'Resolvido (saiu na rota certa)' : r.peguei ? 'Peguei'
-      : o.jaSaiu ? 'Rota já saiu (tratar)' : res === 'NAO_BUSCADO_PROVISORIO' || o.tipo === 'FINAL' ? 'Não buscado' : o.tipo === 'FORA' ? 'Fora do romaneio' : 'Pendente';
-    o.aberto = o.sit === 'Pendente' || o.sit === 'Fora do romaneio' || o.sit === 'Rota já saiu (tratar)';
+      : o.jaSaiu ? 'Rota já saiu (tratar)' : res === 'NAO_BUSCADO_PROVISORIO' || o.tipo === 'FINAL' ? 'Não buscado' : o.tipo === 'FORA' ? 'Sem rota certa' : 'Pendente';
+    o.aberto = o.sit === 'Pendente' || o.sit === 'Sem rota certa' || o.sit === 'Rota já saiu (tratar)';
     o.fimMs = r.salvamento ? r.salvamento.at : r.peguei ? r.peguei.at : (r.resultado && Date.parse(r.resultado.em || 0)) || 0;
     return o;
   }
@@ -133,14 +143,14 @@
   global.giaIncFilter = function (k, v) { S.f[k] = v; renderLeader(); };
   global.giaIncExport = function () {
     var rows = [['BR', 'Achado na rota', 'OPS', 'Nome', 'Mesa onde foi achado', 'Rota certa', 'Quem está com a rota certa', 'Situação', 'Detectado', 'Resolvido/Peguei']];
-    all().forEach(function (o) { rows.push([o.r.br, o.r.achadoEm, o.r.ops, o.r.nome, o.ondeMesa || '', o.certa || 'Fora do romaneio', o.quem, o.sit, o.det ? new Date(o.det).toLocaleString('pt-BR', { timeZone: TZ }) : '', o.fimMs ? new Date(o.fimMs).toLocaleString('pt-BR', { timeZone: TZ }) : '']); });
+    all().forEach(function (o) { rows.push([o.r.br, o.r.achadoEm, o.r.ops, o.r.nome, o.ondeMesa || '', o.certa || 'Sem rota certa', o.quem, o.sit, o.det ? new Date(o.det).toLocaleString('pt-BR', { timeZone: TZ }) : '', o.fimMs ? new Date(o.fimMs).toLocaleString('pt-BR', { timeZone: TZ }) : '']); });
     var csv = '\ufeff' + rows.map(function (r) { return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');
     var a = doc.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'incorretos-' + (S.boundDay || dayKey()) + '.csv'; doc.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 500);
   };
   global.giaIncDay = function (v) { if (v) { S.day = v; S.recs = {}; bind(); renderAll(); } };
 
   /* ---------- tela do líder / inventário ---------- */
-  var COLORS = { 'Pendente': '#f59e0b', 'Rota já saiu (tratar)': '#f97316', 'Peguei': '#38bdf8', 'Levado ao salvamento': '#a78bfa', 'Resolvido (saiu na rota certa)': '#22c55e', 'Não buscado': '#ef4444', 'Fora do romaneio': '#94a3b8' };
+  var COLORS = { 'Pendente': '#f59e0b', 'Rota já saiu (tratar)': '#f97316', 'Peguei': '#38bdf8', 'Levado ao salvamento': '#a78bfa', 'Resolvido (saiu na rota certa)': '#22c55e', 'Não buscado': '#ef4444', 'Sem rota certa': '#94a3b8' };
   function health() {
     var best = null; Object.keys(S.lmApi).forEach(function (k) { var v = S.lmApi[k]; if (v && v.at && (!best || Date.parse(v.at) > Date.parse(best.at))) best = v; });
     if (!best) return { ok: false, msg: 'Sem sinal da extensão do LM (nenhum PC enviou leitura).' };
@@ -169,6 +179,12 @@
       return '<tr><td>' + esc(r.k) + '</td><td>' + r.n + '</td>' + extra + '</tr>'; }).join('') + '</tbody></table>' : '<div style="color:var(--text-muted)">Sem dados.</div>') + '</div>';
   }
 
+  /* a extensão precisa ler o romaneio para achar a rota certa sozinha: se não consegue, o líder fica sabendo */
+  function romAviso() {
+    var b = null; Object.keys(S.diag).forEach(function (pc) { var d = S.diag[pc]; if (d && d.rom && (!b || String(d.at) > String(b.at))) b = d; });
+    var o = b && b.rom.ondas ? Object.keys(b.rom.ondas) : [], t = !b ? '' : b.rom.erro ? 'A extensão não conseguiu ler o romaneio: ' + b.rom.erro + '. Enquanto isso, deixe um G.ia aberto com o romaneio.' : !o.length ? 'Romaneio de hoje ainda não está na nuvem. Sem ele, a mesa só é avisada quando o SPX disser a rota certa.' : '';
+    return t ? '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:rgba(245,158,11,.12);color:#fcd34d">' + esc(t) + '</div>' : '';
+  }
   function vtPanel() {
     var v = vtSummary(); if (!v) return '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:rgba(148,163,184,.12)">Rotas da VT: sem leitura ainda.</div>';
     var age = Math.max(0, Math.round((Date.now() - v.at) / 1000)), stale = age > 90;
@@ -188,15 +204,15 @@
     var diagRows = []; Object.keys(S.diag).forEach(function (pc) { var d = S.diag[pc]; if (d && Array.isArray(d.emConferencia)) d.emConferencia.forEach(function (r) { diagRows.push([r.rota, r.nome ? '[ops' + r.ops + '] ' + r.nome : '—', r.incorretos || 0, r.inicio ? hhmm(r.inicio * 1000) : '—', (mesaDe(r.ops) || {}).mesa || 'sem mesa no G.ia']); }); });
     var rowsHtml = shown.map(function (o) {
       var age = o.aberto ? Date.now() - o.det : (o.fimMs ? o.fimMs - o.det : 0), bar = !o.aberto ? 'transparent' : age > 30 * 60000 ? '#ef4444' : age > 10 * 60000 ? '#f59e0b' : '#22c55e';
-      var btn = o.sit === 'Pendente' || o.sit === 'Não buscado' || o.sit === 'Fora do romaneio' || o.sit === 'Rota já saiu (tratar)' ? '<button class="btn btn-secondary btn-sm" onclick="giaIncAct(\'' + esc(o.key) + '\',\'peguei\')">Peguei</button> <button class="btn btn-secondary btn-sm" onclick="giaIncAct(\'' + esc(o.key) + '\',\'salvamento\')">Levado ao salvamento</button>' : '';
-      return '<tr style="border-left:3px solid ' + bar + '"><td><strong>' + esc(o.r.br) + '</strong></td><td>' + esc(o.r.achadoEm) + ' · ' + esc(o.ondeMesa || 'sem mesa') + '<br><small>[ops' + esc(o.r.ops) + '] ' + esc(o.r.nome) + '</small></td><td>' + esc(o.certa || 'Fora do romaneio') + '</td><td>' + esc(o.quem) + '</td><td><span style="color:' + (COLORS[o.sit] || '#fff') + ';font-weight:600">' + esc(o.sit) + '</span></td><td><small>detectado ' + hhmm(o.det) + (o.fimMs ? '<br>fechou ' + hhmm(o.fimMs) : '') + '<br>' + (o.aberto ? 'aberto há ' + dur(age) : (o.sit === 'Não buscado' ? 'rota fechou sem ele' : 'levou ' + dur(age))) + '</small></td><td>' + btn + '</td></tr>';
+      var btn = o.sit === 'Pendente' || o.sit === 'Não buscado' || o.sit === 'Sem rota certa' || o.sit === 'Rota já saiu (tratar)' ? '<button class="btn btn-secondary btn-sm" onclick="giaIncAct(\'' + esc(o.key) + '\',\'peguei\')">Peguei</button> <button class="btn btn-secondary btn-sm" onclick="giaIncAct(\'' + esc(o.key) + '\',\'salvamento\')">Levado ao salvamento</button>' : '';
+      return '<tr style="border-left:3px solid ' + bar + '"><td><strong>' + esc(o.r.br) + '</strong></td><td>' + esc(o.r.achadoEm) + ' · ' + esc(o.ondeMesa || 'sem mesa') + '<br><small>[ops' + esc(o.r.ops) + '] ' + esc(o.r.nome) + '</small></td><td>' + esc(o.certa || '—') + '</td><td>' + esc(o.quem) + '</td><td><span style="color:' + (COLORS[o.sit] || '#fff') + ';font-weight:600">' + esc(o.sit) + '</span></td><td><small>detectado ' + hhmm(o.det) + (o.fimMs ? '<br>fechou ' + hhmm(o.fimMs) : '') + '<br>' + (o.aberto ? 'aberto há ' + dur(age) : (o.sit === 'Não buscado' ? 'rota fechou sem ele' : 'levou ' + dur(age))) + '</small></td><td>' + btn + '</td></tr>';
     }).join('');
     root.innerHTML =
       '<div class="panel-box"><div class="panel-title"><span>Incorretos na conferência</span><span style="display:flex;gap:8px;align-items:center"><input type="date" value="' + esc(S.boundDay || dayKey()) + '" onchange="giaIncDay(this.value)" class="form-control" style="width:auto"><button class="btn btn-secondary btn-sm" onclick="giaIncExport()">Exportar CSV</button></span></div>' +
       '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:' + (h.ok ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.16)') + ';color:' + (h.ok ? '#86efac' : '#fca5a5') + '">' + esc(h.msg) + '</div>' +
-      vtPanel() +
+      romAviso() + vtPanel() +
       '<div style="padding:6px 12px;border-radius:10px;margin-bottom:10px;background:rgba(245,158,11,.12);color:#fcd34d">Relatório <strong>provisório</strong> — o resultado de quem não buscou só fecha depois da confirmação do piso (Parcel Sweeper ou backlog do dia seguinte).</div>' +
-      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">' + card(st.det, 'Detectados') + card(st.buscados, 'Buscados', '#22c55e') + card(st.nao, 'Não buscados / rota já saiu', '#ef4444') + card(st.pend, 'Pendentes', '#f59e0b') + card(st.aguarda, 'Aguardando conferência') + card(st.semmesa, 'Operador sem mesa') + card(st.fora, 'Fora do romaneio', '#94a3b8') + card(st.pegos + st.salv, 'Peguei / salvamento') + '</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">' + card(st.det, 'Detectados') + card(st.buscados, 'Buscados', '#22c55e') + card(st.nao, 'Não buscados / rota já saiu', '#ef4444') + card(st.pend, 'Pendentes', '#f59e0b') + card(st.aguarda, 'Aguardando conferência') + card(st.semmesa, 'Operador sem mesa') + card(st.fora, 'Sem rota certa', '#94a3b8') + card(st.pegos + st.salv, 'Peguei / salvamento') + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><select class="form-control" style="width:auto" onchange="giaIncFilter(\'sit\',this.value)"><option value="">Todas as situações</option>' + sits.map(function (s) { return '<option' + (f.sit === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select>' +
       '<input class="form-control" style="width:130px" placeholder="Rota" value="' + esc(f.rota) + '" onchange="giaIncFilter(\'rota\',this.value)"><input class="form-control" style="width:130px" placeholder="Mesa" value="' + esc(f.mesa) + '" onchange="giaIncFilter(\'mesa\',this.value)"><input class="form-control" style="width:130px" placeholder="OPS" value="' + esc(f.ops) + '" onchange="giaIncFilter(\'ops\',this.value)"></div>' +
       '<div style="overflow:auto"><table><thead><tr><th>BR</th><th>Onde foi achado</th><th>Rota certa</th><th>Quem está com a rota certa</th><th>Situação</th><th>Horários</th><th></th></tr></thead><tbody>' + (rowsHtml || '<tr><td colspan="7" style="color:var(--text-muted)">Nenhum incorreto detectado neste dia.</td></tr>') + '</tbody></table></div></div>' +

@@ -55,9 +55,21 @@
   var NAV = [
     { t: 'Visão Geral', i: '📊', view: 'view-dashboard', txt: 'Visão Geral do Dia' },
     { t: 'Recebimento', i: '📥', view: 'view-recebimento', txt: 'Recebimento (Meta & Ritmo)' },
-    { t: 'Descarga', i: '🚚', txt: 'Descarregamento' },
-    { t: 'Rotas', i: '🧭', txt: 'Rotas & Gaiolas (P-XX)' }
+    { t: 'Descarga', i: '🚚', view: 'view-descarga', txt: 'Descarregamento' },
+    { t: 'Rotas', i: '🧭', view: 'view-rotas', txt: 'Rotas & Gaiolas (P-XX)' }
   ];
+  /* quem não tem uma das quatro telas acima ganha, no lugar, o atalho de uma tela que ele abre */
+  var RESERVA = [
+    { t: 'Inventário', i: '📦', view: 'view-inventario', txt: 'Inventário' },
+    { t: 'Erros', i: '🏷️', view: 'view-erros', txt: 'Erros de Sorting e Etiqueta' },
+    { t: 'Ritmo FM', i: '🚚', view: 'view-fm-ritmo', txt: 'Ritmo (Recebimento & Carregamento)' },
+    { t: 'Romaneio', i: '📁', view: 'view-romaneio', txt: 'Importar / Exportar Dia' },
+    { t: 'Estudos', i: '🧠', view: 'view-estudos', txt: 'Estudos & Assistente' }
+  ];
+  function atalhos() {
+    var F = global.GIA_FM, pode = function (x) { return !F || !F.podeVer || F.podeVer(x.view); }, a = NAV.filter(pode);
+    return a.length === NAV.length ? NAV : a.concat(RESERVA.filter(function (x) { return pode(x) && $(x.view); })).slice(0, 4);
+  }
   function shell() { return $('app-shell'); }
   function navItem(txt) { var all = doc.querySelectorAll('#mainSidebar .nav-item'); for (var i = 0; i < all.length; i++) if (all[i].textContent.trim() === txt) return all[i]; return null; }
   function setOpen(v) { var s = shell(); if (s) s.classList.toggle('gia-mob-open', !!v); }
@@ -71,17 +83,19 @@
       b.addEventListener('click', function () { setOpen(!s.classList.contains('gia-mob-open')); });
       top.insertBefore(b, top.firstChild);
     }
+    var lista = atalhos(), chave = lista.map(function (x) { return x.view; }).join(), velho = $('gia-mob-nav');
+    if (velho && velho.getAttribute('data-k') !== chave) velho.remove();      // outra pessoa entrou neste aparelho, ou a tela dela acabou de carregar
     if (!$('gia-mob-nav') && !s.classList.contains('mesa-only')) {
-      var n = doc.createElement('nav'); n.id = 'gia-mob-nav';
-      n.innerHTML = NAV.map(function (x, i) { return '<button type="button" data-i="' + i + '"><i>' + x.i + '</i>' + esc(x.t) + '</button>'; }).join('');
-      n.addEventListener('click', function (e) { var bt = e.target.closest('button'); if (!bt) return; var it = navItem(NAV[+bt.getAttribute('data-i')].txt); if (it) it.click(); setOpen(false); });
+      var n = doc.createElement('nav'); n.id = 'gia-mob-nav'; n.setAttribute('data-k', chave);
+      n.innerHTML = lista.map(function (x, i) { return '<button type="button" data-i="' + i + '"><i>' + x.i + '</i>' + esc(x.t) + '</button>'; }).join('');
+      n.addEventListener('click', function (e) { var bt = e.target.closest('button'); if (!bt) return; var it = navItem(lista[+bt.getAttribute('data-i')].txt); if (it) it.click(); setOpen(false); });
       doc.body.appendChild(n);
     }
     var nav = $('gia-mob-nav');
     if (nav) {
       nav.style.visibility = s.classList.contains('mesa-only') || getComputedStyle(s).display === 'none' ? 'hidden' : '';
       var act = doc.querySelector('#mainSidebar .nav-item.active'), at = act ? act.textContent.trim() : '';
-      nav.querySelectorAll('button').forEach(function (bt) { bt.classList.toggle('on', NAV[+bt.getAttribute('data-i')].txt === at); });
+      nav.querySelectorAll('button').forEach(function (bt) { bt.classList.toggle('on', lista[+bt.getAttribute('data-i')].txt === at); });
     }
   }
   /* fecha a gaveta ao escolher uma tela */

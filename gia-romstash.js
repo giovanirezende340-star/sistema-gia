@@ -89,13 +89,17 @@
       var shift = ($('romaneio-turno') || {}).value || 'AM1', file = $('file-romaneio') && $('file-romaneio').files && $('file-romaneio').files[0];
       if (!file) { alert('Selecione o arquivo do romaneio primeiro.'); return null; }
       if (!global.GIA_FAST_IMPORT || !global.GIA_FAST_IMPORT.prepare) { alert('O leitor de romaneio ainda está carregando. Tente de novo em alguns segundos.'); return null; }
-      var btn = $('gia-import-button'); if (btn) btn.disabled = true;
+      var btn = $('gia-import-button'), nuvem = global.GIA_CENTRAL && GIA_CENTRAL.guardados; if (btn) btn.disabled = true;
       try {
+        /* já guardaram este dia e esta onda (aqui ou em outro PC): pergunta antes. "Não" = nada muda */
+        var meu = await get(KEY(alvo, shift)).catch(function () { return null; });
+        if (nuvem && !(await nuvem.confere(shift, alvo, meu ? { quem: meu.savedBy, em: meu.savedAt, n: meu.rows && meu.rows.length } : null))) return null;
         aviso('Lendo o arquivo para guardar…', 'ok');
         var prep = await global.GIA_FAST_IMPORT.prepare(file, shift);
         if (!prep.rows || !prep.rows.length) throw new Error('Arquivo sem linhas válidas.');
         await put(KEY(alvo, shift), { day: alvo, shift: prep.shift || shift, rows: prep.rows, importStats: prep.importStats || null, fileName: String(file.name || '').slice(0, 80), savedAt: new Date().toISOString(), savedBy: quem() });
         try { global.GIA_ONDAS.gravarDash(file, shift, alvo); } catch (_) {}
+        if (nuvem) nuvem.marca(shift, alvo, prep.rows.length);
         aviso('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado (' + prep.rows.length.toLocaleString('pt-BR') + ' linhas). Entra sozinho em ' + br(alvo) + ' às 00h. O de hoje continua igual.', 'ok');
         alert('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado.\n\nEle entra sozinho no dia ' + br(alvo) + ' à meia-noite (com o G.ia aberto) ou quando você abrir o G.ia nesse dia.\nO romaneio de hoje NÃO mudou.');
         return { stashed: true, day: alvo, shift: shift, rows: prep.rows.length };
