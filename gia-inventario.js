@@ -1,5 +1,6 @@
 /* G.ia (LM) — aba "Inventário" (somente leitura do que a extensão grava).
  * As telas do analista (o que está errado, parados, tratativas, reversa, STF, em rota) ficam em gia-inv-piso.js; aqui ficam o menu e as leituras de pool, mês e viagens.
+ * É o módulo Inventário: um botão só no menu. Tela de outro arquivo que faz parte dele entra em ENCAIXES: o código e o dado continuam lá, aqui só se abre a tela no lugar da sub-aba.
  * Regras: BRs únicos como número principal (ocorrências à parte); sem dado ≠ zero; uma sub-aba nunca soma outra; horário de Campo Grande. */
 (function (global) {
   'use strict';
@@ -29,6 +30,9 @@
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
     ['Falta captar', [['semfonte', 'Ainda sem leitura']]]
   ];
+  /* telas de outros arquivos que moram neste módulo: [sub-aba, nome, tela, botão próprio no menu]. Sem o arquivo publicado, a sub-aba não aparece.
+   * Quem não vê o módulo mas tem acesso à tela avulsa continua com o botão próprio dela. */
+  var ENCAIXES = [['erros', 'Sorting e etiqueta', 'view-erros', '[data-err-nav]']];
   /* nomes antigos que hoje moram dentro das telas novas: um atalho antigo continua abrindo no lugar certo */
   var MUDOU = { bipe: 'parados', sweeper: 'resumo', avarias: 'tratativas', trat: 'tratativas', lost: 'tratativas', liquidez: 'reversa', retorno: 'emrota', reemb: 'semfonte', dupl: 'semfonte', descarte: 'semfonte', espera: 'tratativas', coube: 'resumo', autoadd: 'semfonte' };
   var SEMFONTE = [['reemb', 'Reembalados'], ['dupl', 'Duplicados'], ['descarte', 'Descarte'], ['autoadd', 'Auto-add']];
@@ -55,6 +59,7 @@
   };
   var EXPLICA = {
     backlog: 'Pacotes de backlog que entraram nas ATs de hoje, contados pelo romaneio.',
+    erros: 'Bipe o BR e toque no motivo: sorting, etiqueta ou XPT.',
     resumo: 'Entrada, backlog, erros e removidos de ontem. Toque numa linha para ver os BRs.',
     parados: 'Quem está no hub há mais de um dia e qual é a próxima ação.',
     tratativas: 'Avaria, insucesso, entregue mas no piso e pacote no lugar errado.',
@@ -259,16 +264,33 @@
     var P = global.GIA_INV_PISO; if (!P) return '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
     P.aoMudar(render); return P.html(P.tem(id) ? id : 'resumo');
   }
-  function nomeSub(id) { var n = id; GRUPOS.forEach(function (g) { g[1].forEach(function (s) { if (s[0] === id) n = s[1]; }); }); return n; }
+  /* ---------- encaixe das telas de outros arquivos ---------- */
+  function encaixe(id) { return ENCAIXES.filter(function (e) { return e[0] === id || e[2] === id; })[0]; }
+  /* só vale se a tela existe e o próprio arquivo dela liberou o botão para este login */
+  function encaixado(e) { var b = doc.querySelector(e[3]); return !!($(e[2]) && b && b.style.display !== 'none'); }
+  function grupos() { var l = ENCAIXES.filter(encaixado).map(function (e) { return [e[0], e[1]]; }); return l.length ? [GRUPOS[0], ['Erros', l]].concat(GRUPOS.slice(1)) : GRUPOS; }
+  function devolve() { var h = doc.querySelector('.content-scroll'); ENCAIXES.forEach(function (e) { var v = $(e[2]); if (h && v && v.closest('#inv-root')) { v.classList.remove('active'); h.appendChild(v); } }); }
+  /* passa pelo openView para a tela ligar e desligar as leituras dela, como se fosse aberta pelo menu */
+  function passa(view) { S.passa = true; try { global.openView(view); } finally { S.passa = false; } }
+  function monta(e) {
+    var vaga = $('inv-encaixe'), v = $(e[2]), casa = $('view-inventario'); if (!vaga || !v) return;
+    vaga.appendChild(v); passa(e[2]); casa.classList.add('active');
+    if (!v.classList.contains('active')) vaga.innerHTML = '<div class="fm-glass">Esta tela não abriu para o seu acesso.</div>';
+  }
+  function nomeSub(id) { var n = id; grupos().forEach(function (g) { g[1].forEach(function (s) { if (s[0] === id) n = s[1]; }); }); return n; }
   function render() {
     var root = $('inv-root'), v = $('view-inventario'); if (!root || !v || !v.classList.contains('active')) return;
+    var enc = encaixe(S.sub); if (enc && !encaixado(enc)) { S.sub = 'resumo'; enc = null; }
+    if (enc && $('inv-encaixe') && $('inv-encaixe').firstChild) return; /* a tela encaixada se redesenha sozinha: não mexer, para não perder o que está sendo digitado */
+    devolve();
     var ym = S.ym || nowYm();
-    var tabs = []; GRUPOS.forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
+    var tabs = []; grupos().forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
     var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
     var campo = doc.activeElement && /^inv-(bt|piso)-q$/.test(doc.activeElement.id) ? doc.activeElement.id : '', foco = campo ? doc.activeElement.selectionStart : -1, rolagem = (root.querySelector('.fm-side') || {}).scrollLeft || 0;
-    var body = S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : piso(S.sub);
-    root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Analista de Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + ' · ' + esc(ymLabel(ym)) + '</div></div><label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label></div>' +
+    var body = enc ? '<div id="inv-encaixe"></div>' : S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : piso(S.sub);
+    root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Analista de Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + (enc ? '' : ' · ' + esc(ymLabel(ym))) + '</div></div>' + (enc ? '' : '<label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label>') + '</div>' +
       '<div class="fm-layout">' + menu + '<div style="min-width:0">' + body + '</div></div></div>';
+    if (enc) setTimeout(function () { try { if (S.sub === enc[0] && v.classList.contains('active')) monta(enc); } catch (er) { console.warn('[GIA-INV]', er); } }, 0); /* depois do openView em curso, senão a tela desliga as leituras logo em seguida */
     if (foco >= 0 && $(campo)) { $(campo).focus(); $(campo).setSelectionRange(foco, foco); }
     /* celular: o menu é uma faixa que rola; mantém a posição e nunca esconde a sub-aba aberta */
     var faixa = root.querySelector('.fm-side'), on = faixa && faixa.querySelector('.fm-tabbtn.on');
@@ -277,7 +299,11 @@
     if (S.sub === 'visao' || S.sub === 'missort') { try { loadMiss(ym); } catch (e) { S.missBusy = false; console.warn('[GIA-INV]', e); } }
   }
   global.GIA_INV = {
-    sub: function (id) { S.sub = MUDOU[id] || id; render(); },
+    sub: function (id) {
+      var antes = encaixe(S.sub), v = $('view-inventario'); S.sub = MUDOU[id] || id;
+      if (antes && S.sub !== antes[0] && v && v.classList.contains('active')) { devolve(); passa('view-inventario'); }
+      render();
+    },
     dia: function (v) { if (v) { S.dia = v; render(); } },
     at: function (k) { S.btAt = S.btAt === k ? '' : k; render(); },
     brq: function (v) { S.brq = v; clearTimeout(S.brqT); S.brqT = setTimeout(render, 300); },
@@ -291,8 +317,15 @@
     var btn = doc.querySelector('[data-inv-nav]'), anchor = doc.querySelector('[data-xpt-nav]') || doc.querySelector('.nav-item[onclick*="view-recebimento"]');
     if (anchor && !btn) { btn = doc.createElement('button'); btn.className = 'nav-item'; btn.setAttribute('data-inv-nav', '1'); btn.setAttribute('onclick', "openView('view-inventario','Inventário',this)"); btn.textContent = 'Inventário'; anchor.parentNode.insertBefore(btn, anchor.nextSibling); }
     if (btn) btn.style.display = canSee() ? '' : 'none';
+    if (!$('inv-css')) { var css = doc.createElement('style'); css.id = 'inv-css'; css.textContent = ENCAIXES.map(function (e) { return 'body.gia-inv-modulo ' + e[3]; }).join(',') + '{display:none!important}'; doc.head.appendChild(css); }
+    doc.body.classList.toggle('gia-inv-modulo', canSee());
     if (typeof global.openView === 'function' && !global.openView.__inv) {
-      var p0 = global.openView, w = function (v) { var r = p0.apply(this, arguments); if (v === 'view-inventario') { try { bind(); render(); } catch (e) { console.warn('[GIA-INV]', e); } } return r; };
+      var p0 = global.openView, w = function (v) {
+        if (S.passa) return p0.apply(this, arguments);
+        var e = canSee() && encaixe(v); /* atalho para a tela encaixada abre o módulo já nela */
+        if (e && encaixado(e)) { S.sub = e[0]; return global.openView('view-inventario', 'Inventário', doc.querySelector('[data-inv-nav]')); }
+        devolve();
+        var r = p0.apply(this, arguments); if (v === 'view-inventario') { try { bind(); render(); } catch (e) { console.warn('[GIA-INV]', e); } } return r; };
       w.__inv = true; Object.keys(p0).forEach(function (k) { try { w[k] = p0[k]; } catch (_) {} }); global.openView = w;
     }
   }
