@@ -24,14 +24,14 @@
   /* ---------- sub-abas ---------- */
   /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
   var GRUPOS = [
-    ['Analista', [['resumo', 'O que está errado'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa'], ['stf', 'STF'], ['emrota', 'Em rota']]],
+    ['Analista', [['resumo', 'O dia em ordem'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa'], ['stf', 'STF'], ['emrota', 'Em rota']]],
     ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
     ['Falta captar', [['semfonte', 'Ainda sem leitura']]]
   ];
   /* nomes antigos que hoje moram dentro das telas novas: um atalho antigo continua abrindo no lugar certo */
-  var MUDOU = { bipe: 'parados', sweeper: 'resumo', avarias: 'tratativas', trat: 'tratativas', lost: 'tratativas', liquidez: 'reversa', retorno: 'emrota', reemb: 'semfonte', dupl: 'semfonte', descarte: 'semfonte', espera: 'semfonte', coube: 'semfonte', autoadd: 'semfonte' };
-  var SEMFONTE = [['espera', 'Tentativas de entrega por BR (próxima etapa)'], ['reemb', 'Reembalados'], ['dupl', 'Duplicados'], ['descarte', 'Descarte'], ['coube', 'Não coube no veículo'], ['autoadd', 'Auto-add']];
+  var MUDOU = { bipe: 'parados', sweeper: 'resumo', avarias: 'tratativas', trat: 'tratativas', lost: 'tratativas', liquidez: 'reversa', retorno: 'emrota', reemb: 'semfonte', dupl: 'semfonte', descarte: 'semfonte', espera: 'tratativas', coube: 'resumo', autoadd: 'semfonte' };
+  var SEMFONTE = [['reemb', 'Reembalados'], ['dupl', 'Duplicados'], ['descarte', 'Descarte'], ['autoadd', 'Auto-add']];
   var FONTE = {
     atrasados: ['F2 Rastreio de pedidos + F4 Detalhes de ocorrências', 'Pedidos › Rastreio de pedidos (#/orderTracking), Station Atual = LM Campo Grande'],
     backlog: ['F5 Parcel Sweeper Report + F9 bipes vermelhos', 'Parcel Sweeper › Report (#/parcelSweeperManagement/parcelSweeperReport)'],
@@ -55,7 +55,7 @@
   };
   var EXPLICA = {
     backlog: 'Pacotes de backlog que entraram nas ATs de hoje, contados pelo romaneio.',
-    resumo: 'Começa pelo mais urgente. Toque numa linha para abrir.',
+    resumo: 'Entrada, backlog, erros e removidos de ontem. Toque numa linha para ver os BRs.',
     parados: 'Quem está no hub há mais de um dia e qual é a próxima ação.',
     tratativas: 'Avaria, insucesso, entregue mas no piso e pacote no lugar errado.',
     reversa: 'O que volta para o SoC, para o vendedor ou vai para liquidação.',
