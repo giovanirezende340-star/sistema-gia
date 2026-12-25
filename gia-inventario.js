@@ -25,7 +25,7 @@
   /* ---------- sub-abas ---------- */
   /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
   var GRUPOS = [
-    ['Analista', [['resumo', 'O dia em ordem'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa'], ['stf', 'STF'], ['emrota', 'Em rota']]],
+    ['Analista', [['resumo', 'O dia em ordem'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa'], ['stf', 'STF'], ['emrota', 'Em rota'], ['turno', 'Reporte de turno']]],
     ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
     ['Falta captar', [['semfonte', 'Ainda sem leitura']]]
@@ -66,6 +66,7 @@
     reversa: 'O que volta para o SoC, para o vendedor ou vai para liquidação.',
     stf: 'Pacotes confiscados pela Receita Federal.',
     emrota: 'O que saiu hoje, o que foi entregue e o que voltou.',
+    turno: 'Números do SPX, respostas do responsável e troca de turno. Gera a imagem para o grupo.',
     semfonte: 'O que ainda falta o SPX entregar ao G.ia.',
     visao: 'Resumo do mês corrente (dia 1 até hoje), só LM 5838. Cada cartão conta o seu próprio número; nada é somado entre si.',
     devxpt: 'Viagens que os XPTs do interior mandam de volta ao hub (TOs/sacas com pacotes não entregues). Nível viagem; detalhe por TO/BR aguardando captura.',
@@ -264,6 +265,10 @@
     var P = global.GIA_INV_PISO; if (!P) return '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
     P.aoMudar(render); return P.html(P.tem(id) ? id : 'resumo');
   }
+  function turno() {
+    var T = global.GIA_INV_TURNO; if (!T) return '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
+    T.aoMudar(render); return T.html();
+  }
   /* ---------- encaixe das telas de outros arquivos ---------- */
   function encaixe(id) { return ENCAIXES.filter(function (e) { return e[0] === id || e[2] === id; })[0]; }
   /* acesso por módulos (gia-fm.js): sem ele publicado, vale só a regra do perfil */
@@ -284,12 +289,13 @@
     var root = $('inv-root'), v = $('view-inventario'); if (!root || !v || !v.classList.contains('active')) return;
     var enc = encaixe(S.sub); if (enc && !encaixado(enc)) { S.sub = 'resumo'; enc = null; }
     if (enc && $('inv-encaixe') && $('inv-encaixe').firstChild) return; /* a tela encaixada se redesenha sozinha: não mexer, para não perder o que está sendo digitado */
+    if (S.sub === 'turno' && global.GIA_INV_TURNO && GIA_INV_TURNO.digitando()) return; /* não apaga o que a pessoa está escrevendo */
     devolve();
     var ym = S.ym || nowYm();
     var tabs = []; grupos().forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
     var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
     var campo = doc.activeElement && /^inv-(bt|piso)-q$/.test(doc.activeElement.id) ? doc.activeElement.id : '', foco = campo ? doc.activeElement.selectionStart : -1, rolagem = (root.querySelector('.fm-side') || {}).scrollLeft || 0;
-    var body = enc ? '<div id="inv-encaixe"></div>' : S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : piso(S.sub);
+    var body = enc ? '<div id="inv-encaixe"></div>' : S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : S.sub === 'turno' ? turno() : piso(S.sub);
     root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">Analista de Inventário</div><div style="font-size:12px;color:var(--text-muted)"><b>' + esc(nomeSub(S.sub)) + '</b> — ' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + (enc ? '' : ' · ' + esc(ymLabel(ym))) + '</div></div>' + (enc ? '' : '<label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label>') + '</div>' +
       '<div class="fm-layout">' + menu + '<div style="min-width:0">' + body + '</div></div></div>';
     if (enc) setTimeout(function () { try { if (S.sub === enc[0] && v.classList.contains('active')) monta(enc); } catch (er) { console.warn('[GIA-INV]', er); } }, 0); /* depois do openView em curso, senão a tela desliga as leituras logo em seguida */
