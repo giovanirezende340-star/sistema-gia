@@ -5,9 +5,15 @@
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  // PC fraco (2 GB): metade dos quadros e resolução simples; o desenho é o mesmo
+  // PC fraco (2 GB): o fundo é desenhado uma vez e fica parado, e o cartão perde o desfoque.
+  // Medido num PC desses em 25/12: a animação com o desfoque deixava o login em 3 a 4 quadros por segundo.
   const leve = (navigator.deviceMemory || 8) <= 2;
-  let rodando = false, par = false;
+  let rodando = false;
+  if (leve) {
+    const st = document.createElement('style');
+    st.textContent = '#login-screen *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
+    document.head.appendChild(st);
+  }
   let width = 0;
   let height = 0;
   let roads = [];
@@ -26,6 +32,7 @@
     canvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     buildCityStyleRoads();
+    if (leve) drawBackground(0);
   }
 
   function sampleSmoothCurve(controlPts, stepsPerSeg = 14) {
@@ -167,7 +174,7 @@
       const wk = walkers[i];
       const road = roads[wk.roadIdx];
       if (!road) continue;
-      wk.u += wk.dir * wk.speed * (leve ? 0.032 : 0.016);
+      wk.u += wk.dir * wk.speed * 0.016;
       if (wk.u > 1.02 || wk.u < -0.02) {
         walkers.splice(i, 1);
         continue;
@@ -207,7 +214,7 @@
         pulses.splice(i, 1);
         continue;
       }
-      p.u += p.dir * p.speed * (leve ? 0.032 : 0.016);
+      p.u += p.dir * p.speed * 0.016;
       if (p.u > 1.05 || p.u < -0.05) {
         pulses.splice(i, 1);
         continue;
@@ -241,12 +248,15 @@
     const loginScreen = document.getElementById('login-screen');
     if (loginScreen && getComputedStyle(loginScreen).display === 'none') { rodando = false; return; }
     requestAnimationFrame(loop);
-    if (leve && (par = !par)) return;
     if (!width || !height) resizeCanvas();
     if (now - lastPulseSpawn > 650) { spawnPulse(now); lastPulseSpawn = now; }
     drawBackground(now);
   }
-  function iniciar() { if (rodando) return; rodando = true; resizeCanvas(); requestAnimationFrame(loop); }
+  function iniciar() {
+    if (leve) { resizeCanvas(); return; }
+    if (rodando) return;
+    rodando = true; resizeCanvas(); requestAnimationFrame(loop);
+  }
 
   window.addEventListener('resize', resizeCanvas);
   window.GIA_FUNDO = { iniciar };
