@@ -315,12 +315,12 @@
     if (pode('noshow') && pode('rotas') && (n || perdeu)) l.push(kpi('total', 'Total de rotas', perdeu ? '—' : nf(n), perdeu ? 'falta a leitura do noshow' : [nns ? nf(nns) + ' de noshow' : '', n - nns ? nf(n - nns) + (M.hoje ? ' de hoje' : ' do dia') : ''].filter(Boolean).join(' + ') + ' · sem o XPT'));
     return l;
   }
-  /* conferência das rotas de noshow: a leitura de hoje ou a do dia da rota, lida uma vez por abertura e no máximo de dois dias: lmAud/<dia>/r e, sem ela, a leitura antiga giaLive/liveAll/<dia>
+  /* conferência das rotas de noshow: a de hoje, a que vem na própria rota (cf, cq, ct, co, cn, extensão 1.9.68) ou, sem elas, a do dia da rota, lida uma vez por abertura e no máximo de dois dias: lmAud/<dia>/r e, sem ela, a leitura antiga giaLive/liveAll/<dia>
    * (só a última VT do dia). Rota sem leitura não vira "a conferir": é dita à parte, em cinza no gráfico; a porcentagem é só do que está confirmado. */
-  function confNs(M, r) { var a = M.por[r.at], b = (S.ant[r.dia] || {})[r.at]; return a && a.s === 4 ? a : b && b.s ? b : a && a.s ? a : null; }
+  function confNs(M, r) { var a = M.por[r.at], b = (S.ant[r.dia] || {})[r.at]; return a && a.s === 4 ? a : r.cf === 1 ? { s: 4, f: r.cq, t1: r.ct, o: r.co, n: r.cn } : b && b.s === 4 ? b : r.cf === 0 ? { s: 1 } : b && b.s ? b : a && a.s ? a : null; }
   function conferidaNs(M, r) { var c = confNs(M, r); return c ? (c.s === 4 ? 1 : 0) : null; }
   function pedeDiasNs(N) {
-    var d = {}; N.ns.forEach(function (r) { d[r.dia] = 1; }); Object.keys(d).sort().slice(-2).forEach(function (k) {
+    var d = {}; N.ns.forEach(function (r) { if (r.cf == null) d[r.dia] = 1; }); Object.keys(d).sort().slice(-2).forEach(function (k) {
       if (S.ant[k] !== undefined || !fbdb()) return; S.ant[k] = null; var le = function (c) { return fbdb().ref(c).once('value').then(function (s) { return s.val(); }); };
       le('giaFm/lmAud/' + k + '/r').then(function (v) {
         if (v) return v;
@@ -329,7 +329,7 @@
     });
   }
   /* a quantidade de agora diferente da que saiu da conferência = mexeram na rota depois */
-  var textoConf = function (r) { var c = S.M ? confNs(S.M, r) : null; return !c ? '—' : c.s !== 4 ? 'a conferir' : 'conferida' + (c.f != null && Number(c.f) !== r.q ? '<br><small>' + nf(c.f) + ' na conferência, agora ' + nf(r.q) + '</small>' : ''); };
+  var textoConf = function (r) { var c = S.M ? confNs(S.M, r) : null; return !c ? '—' : c.s !== 4 ? 'a conferir' : 'conferida' + (c.f != null && Number(c.f) !== r.q ? '<br><small>' + nf(c.f) + ' na conferência, agora ' + nf(r.q) + '</small>' : '') + (c.t1 || c.o || c.n ? '<br><small>' + [c.t1 ? quando(c.t1) : '', c.o || c.n ? esc(quem(c)) : ''].filter(Boolean).join(' · ') + '</small>' : ''); };
   /* três gráficos embaixo dos quadradinhos: a porcentagem no meio, Campo Grande e Mobile separados por cor */
   function roscaPct(t, partes, pct, legenda) { return GIA_VIZ.rosca(t, partes, legenda, pct + '%'); }
   function graficosVivo(M) {
