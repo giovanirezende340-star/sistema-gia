@@ -89,7 +89,7 @@
   const separa = (t) => norm(t).split(/[^a-z0-9]+/).filter((w) => w.length > 1);
   const ent = { kb: null, op: '', extra: null, linhas: [], df: {}, palavras: new Map() };
   /* respostas que a gestão adicionou (giaKb/respostas): entram na busca junto com o SOP, e a tela diz de quem são */
-  const daGestao = (op) => Object.entries(S.extra || {}).filter(([, x]) => x && x.texto && !x.tirada && x.ops === op).map(([id, x]) => ({ id, doc: '', path: x.q, text: x.texto, img: [], de: { nome: (x.por || {}).nome || '', ops: (x.por || {}).ops || '', at: x.at } }));
+  const daGestao = (op) => Object.entries(S.extra || {}).filter(([, x]) => x && x.texto && !x.tirada && !x.contra && x.ops === op).map(([id, x]) => ({ id, doc: '', path: x.q, text: x.texto, img: [], de: { nome: (x.por || {}).nome || '', ops: (x.por || {}).ops || '', at: x.at, modulo: x.modulo || '', editada: x.editada || null, aprovada: x.aprovada || null, id } }));
   function preparar(op) {
     if (ent.kb === S.kb && ent.op === op && ent.extra === S.extra) return; ent.kb = S.kb; ent.op = op; ent.extra = S.extra; ent.df = {}; ent.palavras = new Map();
     ent.linhas = ((S.kb && S.kb.chunks) || []).filter((c) => docOps(c.doc) === op).concat(daGestao(op)).map((c) => {
@@ -112,7 +112,7 @@
     });
     return [...ideias.values()];
   }
-  function responder(q, op) {      // op: 'LM' ou 'FM'; sem ela, a operação escolhida em Estudos
+  function responder(q, op, modulo) {      // op: 'LM' ou 'FM'; sem ela, a operação escolhida em Estudos
     preparar(op || curOps()); const ids = interpretar(q), N = ent.linhas.length; if (!ids.length || !N) return { certo: false, trechos: [] };
     const media = ent.linhas.reduce((a, l) => a + l.n, 0) / N;
     ids.forEach((i) => { const df = Math.max(0, ...i.formas.map((f) => ent.df[f] || 0)); i.peso = Math.log(1 + (N - df + 0.5) / (df + 0.5)) + 0.15; });
@@ -121,12 +121,37 @@
       let sc = 0, cobre = 0;
       ids.forEach((i) => { let v = 0; i.formas.forEach((f) => { const tf = l.w[f]; if (tf) v = Math.max(v, (f === i.r ? 1 : 0.85) * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * l.n / media))); }); if (v) { sc += i.peso * v; cobre += i.peso; } });
       const velho = Boolean((((S.kb || {}).docs || {})[l.c.doc] || {}).obsolete); return { c: l.c, cobre: cobre / total, sc: sc * (0.4 + 0.6 * cobre / total) * (velho ? 0.55 : 1), velho };
-    }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc).slice(0, 2);
-    return { certo: !!res.length && res[0].cobre >= 0.62, trechos: res.map((r) => ({ path: r.c.path, ...passos(r.c.text, ids), img: r.c.img || [], obsoleto: r.velho, de: r.c.de || null })) };
+    }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc);
+    /* ordem da busca (decisão do Giovani, 26/12/2026): 1) SOP; 2) textos da equipe, primeiro os do módulo aberto. Nada sai do G.ia.
+     * Se o SOP e a equipe falam do assunto, vai o SOP na frente e o texto da equipe junto. */
+    const trecho = (r) => { const p = passos(r.c.text, ids); return { path: r.c.path, linhas: r.c.de ? p.todas : p.linhas, todas: p.todas, img: r.c.img || [], obsoleto: r.velho, de: r.c.de || null }; };
+    const bons = res.filter((x) => x.cobre >= 0.62), sop = bons.find((x) => !x.c.de), daEquipe = bons.filter((x) => x.c.de);
+    const equipe = daEquipe.find((x) => x.c.de.modulo === modulo && x.sc >= 0.6 * daEquipe[0].sc) || daEquipe[0], topo = sop || equipe;
+    return { certo: !!topo, trechos: (topo ? [topo] : res.slice(0, 1)).map(trecho), sop: sop ? trecho(sop) : null, equipe: equipe ? trecho(equipe) : null };
   }
+  /* ---------- regras: o que não pode ser ensinado ----------
+   * Sem IA: cada regra tem as frases erradas; o texto é barrado quando uma linha tem as palavras de uma delas, em qualquer forma
+   * (receber, recebimento, receba). "Não receber em massa" passa. O que não estiver cadastrado o G.ia não percebe. */
+  const REGRAS = { massa: { ops: 'LM', errado: 'receber em massa\nreceber em lote\nreceber tudo de uma vez\nreceber todos de uma vez', certo: 'Receba um por um: bipe cada pacote no recebimento.', motivo: 'Recebendo em massa, o pacote que faltar fica por conta do hub.', fonte: 'SOP LM, item 4.6 (recebimento unitário)' } };
+  const NEGA = new Set('nao nunca jamais proibido proibida evite evitar sem'.split(' '));
+  const raizes = (t) => norm(t).split(/[^a-z0-9]+/).filter(Boolean).map((w) => ({ w, r: som(rad(w)) }));
+  const vigentes = (op) => Object.values({ ...REGRAS, ...(S.regras || {}) }).filter((r) => r && !r.tirada && r.ops === op && r.errado);
+  function achaRegra(t, op, pergunta) {
+    const ws = raizes(t);
+    return vigentes(op).find((g) => String(g.errado).split(/\n+/).some((f) => {
+      const alvo = raizes(f).filter((x) => x.w.length > 2 && x.w !== 'uma' && x.w !== 'com'); if (!alvo.length) return false;
+      const pos = alvo.map((x) => ws.findIndex((y) => y.r === x.r)); if (pos.some((i) => i < 0)) return false;
+      const ini = Math.min(...pos); return pergunta || !ws.slice(Math.max(0, ini - 4), ini).some((x) => NEGA.has(x.w));
+    })) || null;
+  }
+  function contraRegra(titulo, texto, op) {      // devolve { regra, linha } da primeira linha errada, ou null
+    for (const l of [titulo, ...String(texto || '').split(/\n+/)]) { const g = l && (achaRegra(l, op) || (l !== titulo && !raizes(l).some((x) => NEGA.has(x.w)) && !raizes(titulo).some((x) => NEGA.has(x.w)) && achaRegra(`${titulo} ${l}`, op))); if (g) return { regra: g, linha: l.trim() }; }
+    return null;
+  }
+
   /* até 5 passos seguidos, começando na linha que mais fala do assunto. O texto é o do SOP, sem mudar nada */
   function passos(texto, ids) {
-    const ls = String(texto).split(/\n+/).map((l) => l.replace(/^\s*(?:\d+[.)ºª-]|[-•*–])\s*/, '').trim()).filter(Boolean); if (ls.length <= 6) return { linhas: ls, todas: ls };
+    const ls = String(texto).replace(/[;.]?\s+(?=\d{1,2}\)\s*[A-ZÀ-Ú\[])/g, '\n').split(/\n+/).map((l) => l.replace(/^\s*(?:\d+[.)ºª-]|[-•*–])\s*/, '').trim()).filter(Boolean); if (ls.length <= 6) return { linhas: ls, todas: ls };
     const nota = ls.map((l) => { const w = new Set(separa(l).map(rad)); return ids.filter((i) => i.formas.some((f) => w.has(f))).length; });
     let ini = 0, melhor = -1; for (let i = 0; i + 5 <= ls.length; i++) { const n = nota[i] * 1.5 + nota.slice(i, i + 5).reduce((a, x) => a + x, 0); if (n > melhor) { melhor = n; ini = i; } }
     return { linhas: ls.slice(ini, ini + 5), todas: ls };
@@ -517,5 +542,5 @@
     ({ ask: renderAsk, study: renderStudy, quiz: renderCurso, rank: renderRank, duv: (b) => global.GIA_DUVIDAS.painel(b), resp: (b) => global.GIA_DUVIDAS.banco(b), admin: renderAdmin }[S.tab] || renderAsk)(body);
   }
   async function render() { const root = $('kb-root'); if (!root) return; if (!S.kb && !S.loading && !isCourse()) { await load(); } paint(); }      // quem é só do curso não baixa a base do SOP
-  global.GIA_KB = { _C: C, cursoLoad, startSession, finishSession, render, search, responder, toks, norm, buildIndex, _S: S, ask, load, version: '1.0' };
+  global.GIA_KB = { _C: C, cursoLoad, startSession, finishSession, render, search, responder, achaRegra, contraRegra, REGRAS, toks, norm, buildIndex, _S: S, ask, load, version: '1.0' };
 })(window);
