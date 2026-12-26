@@ -165,7 +165,7 @@
     return abrirCurso();
   }
   async function abrirCurso() {
-    if (!window.GIA_KB) await new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'gia-estudos.js?v=11'; s.onload = ok; s.onerror = () => { s.remove(); erro(Object.assign(new Error(SEM_NET), { code: 'sem-internet' })); }; document.head.appendChild(s); });
+    if (!window.GIA_KB) await new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'gia-estudos.js?v=12'; s.onload = ok; s.onerror = () => { s.remove(); erro(Object.assign(new Error(SEM_NET), { code: 'sem-internet' })); }; document.head.appendChild(s); });
     window.currentUser = { id: perfil.id, name: perfil.name, role: 'OPERADOR_CURSO', hubName: perfil.hubName, opsAccess: perfil.opsAccess || '', allowedViews: ['view-estudos'] };
     $('t-nome').textContent = perfil.name || perfil.id; $('t-ops').textContent = perfil.id;
     $('entrada').hidden = true; $('dentro').hidden = false; window.GIA_KB.render(); return '';
