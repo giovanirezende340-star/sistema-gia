@@ -39,13 +39,13 @@
       if (down) s += `<text x="${pts[i][0]}" y="${pts[i][1] - 11}" text-anchor="middle" fill="#fb7185" font-size="10" font-weight="800">▼ ${Math.abs(Math.round((v / prev - 1) * 100))}%</text>`; });
     return s + '</svg>';
   }
-  function fmDonut(parts, centerLabel) {
+  function fmDonut(parts, centerLabel, meio) {
     const tot = parts.reduce((s, p) => s + (Number(p.v) || 0), 0);
     if (!tot) return '<p style="color:var(--text-muted);font-size:12px">Sem dados ainda.</p>';
     const cx = 150, cy = 118, r = 82, w = 28; let a = -Math.PI / 2, s = `<svg viewBox="0 0 300 ${Math.max(250, 230 + parts.length * 22)}" class="fm-svg" role="img"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${w}"/>`;
     parts.filter((p) => p.v > 0).forEach((p) => { const sweep = p.v / tot * 2 * Math.PI, gap = Math.min(sweep / 2, parts.filter((x) => x.v > 0).length > 1 ? 0.07 : 0.001), a2 = a + sweep - gap, x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a), x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
       s += `<path d="M${x1},${y1} A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${x2},${y2}" fill="none" stroke="${p.c}" stroke-width="${w}" stroke-linecap="round"><title>${esc(p.l)}: ${num(p.v)}</title></path>`; a += sweep; });
-    s += `<text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#fff" font-size="34" font-weight="800">${num(tot)}</text><text x="${cx}" y="${cy + 26}" text-anchor="middle" fill="#9fb3d1" font-size="11">${esc(centerLabel || '')}</text>`;
+    s += `<text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#fff" font-size="34" font-weight="800">${meio == null ? num(tot) : esc(meio)}</text><text x="${cx}" y="${cy + 26}" text-anchor="middle" fill="#9fb3d1" font-size="11">${esc(centerLabel || '')}</text>`;
     parts.forEach((p, i) => { const y = 240 + i * 22; s += `<rect x="60" y="${y - 10}" width="12" height="12" rx="3" fill="${p.c}"/><text x="80" y="${y}" fill="#dbeafe" font-size="12">${esc(p.l)} · ${num(p.v)}</text>`; });
     return s + '</svg>';
   }
@@ -98,7 +98,8 @@
   const cartao = (id, t, v, sub, cls) => `<button type="button" class="fm-kpi gx-c ${cls || ''}" data-gx="${esc(id)}"><small>${t}</small><b>${v}</b><span>${sub || ''}</span></button>`;
   const barras = (t, l, cor, un) => { const i = comLeitura(l); return i.length ? fmChart(t, fmBars(i, cor, un)) : ''; };
   const linha = (t, l, cor, un, meta) => { const i = comLeitura(l); return i.length ? fmChart(t, fmLine(i, cor, un, meta)) : ''; };
-  const rosca = (t, l, centro) => { const i = comLeitura(l).filter((x) => x.v > 0); return i.length ? fmChart(t, fmDonut(i, centro)) : ''; };
+  /* meio: texto no lugar do total, por exemplo a porcentagem */
+  const rosca = (t, l, centro, meio) => { const i = comLeitura(l).filter((x) => x.v > 0); return i.length ? fmChart(t, fmDonut(i, centro, meio)) : ''; };
   /* barras deitadas: para nome de pessoa, cidade ou rota, que não cabe embaixo de barra em pé. Item: {l, v, tx texto do valor, de total da barra, c cor} */
   const deitadas = (t, l, cor) => { const i = comLeitura(l), mx = Math.max(1, ...i.map((x) => Number(x.v))); return i.length ? `<div class="fm-glass"><div class="fm-gt">${esc(t)}</div><div class="gx-d">${i.map((x) => `<div><span>${esc(x.l)}</span><b>${esc(x.tx == null ? num(x.v) : x.tx)}</b><i><u style="width:${Math.min(100, Math.max(1, x.v / (x.de || mx) * 100))}%;background:${x.c || cor || '#38bdf8'}"></u></i></div>`).join('')}</div></div>` : ''; };
   const graficos = (l) => { const g = l.filter(Boolean); return g.length ? `<div class="gx-g">${g.join('')}</div>` : ''; };

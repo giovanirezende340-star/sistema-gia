@@ -16,7 +16,7 @@
   if (global.GIA_AUD) return;
   var doc = document, TZ = 'America/Campo_Grande', CASA = 'view-auditoria';
   var POUCOS = 39, PARADA = 5 * 60, SEM_SAIR = 20 * 60, VELHO = 4 * 60, VELHO_CALMO = 13 * 60;
-  var S = { sub: 'vivo', dia: '', bound: '', r: null, est: null, m: null, fila: null, unsubs: [], unsubsM: [], unsubsP: [], np: null, npEst: null, nsf: '', br: {}, ab: '', op: '', q: '', onda: '', sit: '', lim: 80, html: '', negado: false, cart: {}, M: null };
+  var S = { sub: 'vivo', dia: '', bound: '', r: null, est: null, m: null, fila: null, unsubs: [], unsubsM: [], unsubsP: [], np: null, npEst: null, npErro: false, ant: {}, nsf: '', br: {}, ab: '', op: '', q: '', onda: '', sit: '', lim: 80, html: '', negado: false, cart: {}, M: null };
   var $ = function (id) { return doc.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var nf = function (n) { return n == null ? '—' : Number(n).toLocaleString('pt-BR'); };
@@ -77,7 +77,7 @@
     }
     if (aberta() && !S.unsubsM.length) { ouve('unsubsM', b + '/m', function (v) { S.m = v; }); ouve('unsubsM', b + '/fila', function (v) { S.fila = v; }); }   // mesas só com o módulo aberto
     else if (!aberta() && S.unsubsM.length) solta('unsubsM');
-    if (aberta() && !S.unsubsP.length) [['np', 'rotas'], ['npEst', 'est']].forEach(function (x) { var r = fbdb().ref('giaFm/lmNoPiso/' + x[1]), h = r.on('value', function (s) { S[x[0]] = s.val(); agenda(); }, function () {}); S.unsubsP.push(function () { r.off('value', h); }); });
+    if (aberta() && !S.unsubsP.length) [['np', 'rotas'], ['npEst', 'est']].forEach(function (x) { var r = fbdb().ref('giaFm/lmNoPiso/' + x[1]), h = r.on('value', function (s) { S[x[0]] = s.val(); S.npErro = false; agenda(); }, function () { S.npErro = true; agenda(); }); S.unsubsP.push(function () { r.off('value', h); }); });
     else if (!aberta() && S.unsubsP.length) solta('unsubsP');
   }
   function abreBR(at) {
@@ -98,9 +98,9 @@
     return { r: o, at: seg(live.lastSeenAt) };
   }
   function modelo() {
-    var d = S.bound || hoje(), eHoje = d === hoje(), novo = !!(S.est && S.est.at), ant = !novo && eHoje ? antiga() : null, R = novo ? S.r || {} : ant ? ant.r : null, rom = eHoje ? romaneio() : {}, ag = agora();
+    var d = S.bound || hoje(), eHoje = d === hoje(), novo = !!(S.est && S.est.at), ant = !novo && eHoje ? antiga() : null, R = novo ? S.r || {} : ant ? ant.r : null, rom = eHoje ? romaneio() : {}, cidNp = {}, ag = agora(); if (eHoje) [].concat((S.np || {}).l || []).forEach(function (r) { if (r && r.at) cidNp[r.at] = r.cid; });
     var M = { dia: d, hoje: eHoje, novo: novo, at: novo ? seg(S.est.at) : ant ? ant.at : 0, l: [], tem: !!R };
-    Object.keys(R || {}).forEach(function (at) { var r = R[at]; if (!r || !r.s) return; var x = Object.assign({ at: at }, r), p = rom[norm(at)]; x.onda = p ? p.onda : ''; x.cid = x.c || (p ? p.cidAud : ''); x.g = x.g || (p ? p.cage : '—');
+    Object.keys(R || {}).forEach(function (at) { var r = R[at]; if (!r || !r.s) return; var x = Object.assign({ at: at }, r), p = rom[norm(at)]; x.onda = p ? p.onda : ''; x.cid = x.c || (p ? p.cidAud : '') || cidNp[at] || ''; x.g = x.g || (p ? p.cage : '—');
       x.tot = x.s === 4 && x.f != null ? Number(x.f) : Number(x.i) || 0; x.dt = x.s === 4 && x.t0 && x.t1 >= x.t0 ? x.t1 - x.t0 : null; x.mob = MOB.indexOf(semAcento(x.cid)) >= 0; M.l.push(x); });
     M.fim = M.l.filter(function (r) { return r.s === 4; }); M.and = M.l.filter(function (r) { return r.s === 2; }); M.pend = M.l.filter(function (r) { return r.s !== 4 && r.s !== 2 && !r.vf; }); M.semConf = M.l.filter(function (r) { return r.vf; });
     var calmo = !M.and.length && !M.pend.length;
@@ -161,9 +161,7 @@
     var ps = poucas(M), av = avisos(M), v = function (x) { return M.vivo ? nf(x) : '—'; }, ocup = M.mesas.filter(function (m) { return m.a && m.o; }).length, ativ = M.mesas.filter(function (m) { return m.a; }).length, conf = {}, log = 0;
     M.and.forEach(function (r) { if (r.o || r.n) conf[r.o || r.n] = 1; }); try { Object.values(global.GIA_INC.state.mesaOps || {}).forEach(function (e) { if (e && e.at && Date.now() - Number(e.at) < 45 * 60000) log++; }); } catch (_) {}
     var tot = M.l.length - M.semConf.length, saiu = M.fim.filter(function (r) { return r.a >= 3; }).length;
-    var N = M.hoje ? noPiso() : null;
-    return kpis([
-      N && pode('noshow') ? cartaoNs(N) : '',
+    return kpis(quadradinhos(M).concat([
       kpi('mesas', 'Mesas ocupadas no SPX', M.mesasOk ? (ativ ? ocup + ' de ' + ativ : '0') : '—', (M.mesasOk ? (ativ ? '' : 'mesas desativadas no SPX agora · ') : (M.novo ? ultima(M.mesasEm) : 'depende da extensão 1.9.58') + ' · ') + v(Object.keys(conf).length) + ' conferentes agora' + (M.hoje && log ? ' · ' + log + ' com login no G.ia' : '')),
       kpi('pend', 'Rotas a conferir', nf(M.pend.length), 'de ' + nf(tot) + ' do dia' + (M.semConf.length ? ' · ' + nf(M.semConf.length) + (M.semConf.length === 1 ? ' ficou' : ' ficaram') + ' sem conferir' : ''), M.pend.length ? 'warn' : 'ok'),
       kpi('and', 'Conferindo agora', v(M.and.length), M.vivo ? 'rotas abertas nas mesas' : ultima(M.at)),
@@ -175,7 +173,7 @@
       kpi('nc', 'Não coube no veículo', M.novo ? nf(soma(M.fim, function (r) { return r.nc; })) : '—', M.novo ? 'pacotes tirados · ' + nf(M.fim.filter(function (r) { return r.nc == null; }).length) + ' rotas ainda não lidas' : 'depende da extensão 1.9.58'),
       kpi('x', 'Incorretos', nf(soma(M.l, function (r) { return r.x; })), 'bipados na rota errada'),
       kpi('poucos', 'Rotas com ' + POUCOS + ' ou menos', nf(ps.length), ps.length ? 'pacotes na AT' : 'nenhuma até agora', ps.length ? 'warn' : '')
-    ]) + GIA_VIZ.graficos([fechadasHora(M), situacao(M, saiu)]);
+    ])) + graficosVivo(M) + GIA_VIZ.graficos([fechadasHora(M), situacao(M, saiu)]);
   }
   var situacao = function (M, saiu) { return GIA_VIZ.rosca('Situação das rotas', [{ l: 'A conferir', v: M.pend.length, c: AMARELO }, { l: 'Conferindo', v: M.vivo ? M.and.length : null, c: AZUL }].concat(M.atsEm ? [{ l: 'Conferidas, ainda no hub', v: M.fim.length - saiu, c: LILAS }, { l: 'Já saíram', v: saiu, c: VERDE }] : [{ l: 'Conferidas', v: M.fim.length, c: VERDE }]), 'rotas'); };
   function telaAvisos(M) {
@@ -280,6 +278,77 @@
     var pm = {}; docadas(M).forEach(function (r) { (pm[r.ms] = pm[r.ms] || []).push(r); });
     return caixa('Docagem por mesa', tab(['Mesa', 'Rotas', 'Tempo médio', 'Maior tempo'], Object.keys(pm).sort(function (a, b) { return a.localeCompare(b, 'pt', { numeric: true }); }).map(function (k) { var t = pm[k].map(function (r) { return r.k1 - r.k0; }); return ['<b>' + esc(k) + '</b>', nf(t.length), dur(media(t)), dur(Math.max.apply(null, t))]; }), 'Nenhuma mesa foi liberada neste dia até agora.'), 'Docagem aqui é o tempo em que a mesa fica ocupada com a rota: de quando o carro entra na mesa até ela ser liberada no SPX.');
   }
+  /* ---------- quadradinhos do Ao vivo (desenho do Giovani, 26/12/2026): noshow e rotas de hoje, cada um em Campo Grande e Mobile, mais o total. Noshow = sempre rota de outro dia que ficou no piso.
+   * Rotas de hoje = as da conferência do dia + as de hoje que o SPX já criou e ainda não entraram nela, cada AT uma vez; as que já saíram continuam na conta do dia. ---------- */
+  function dodia(M) {
+    var N = M.hoje ? noPiso() : null, fora = {}, tem = {}, l; if (N) N.ns.forEach(function (r) { fora[r.at] = 1; });
+    l = M.l.filter(function (r) { if (r.vf || fora[r.at]) return false; tem[r.at] = 1; return true; });
+    if (N) N.hoje.forEach(function (r) { if (!tem[r.at]) l.push({ at: r.at, g: r.g, s: 1, i: r.q, tot: r.q, x: 0, cid: r.cid, v: r.v, onda: '', dt: null, mob: MOB.indexOf(semAcento(r.cid)) >= 0 }); });
+    return { cg: l.filter(function (r) { return !r.mob; }), mb: l.filter(function (r) { return r.mob; }) };
+  }
+  /* andamento de um grupo: rotas conferidas ÷ rotas. Previsão pelo ritmo da última hora (5 rotas fechadas ou mais); grupo pequeno, como o Mobile, usa os pacotes bipados desde a primeira rota dele. Sem ritmo, não há previsão. */
+  function anda(M, l) {
+    var ag = agora(), f = l.filter(function (r) { return r.s === 4; }), and = l.filter(function (r) { return r.s === 2; }), ini = l.reduce(function (t, r) { return r.t0 && (!t || r.t0 < t) ? r.t0 : t; }, 0), ult = f.filter(function (r) { return r.t1 > ag - 3600; }).length, jan = Math.min(3600, ag - ini), falta = l.length - f.length;
+    var o = { n: l.length, f: f, and: and, falta: falta, sai: f.filter(function (r) { return r.a >= 3; }).length, pct: l.length ? Math.floor(f.length / l.length * 100) : 0, fim: f.reduce(function (t, r) { return Math.max(t, r.t1 || 0); }, 0), prev: 0 };
+    if (!M.vivo || !falta || !ini || jan < 600) return o;
+    if (ult >= 5) o.prev = M.at + falta / (ult / jan);
+    else if (l.length <= 20 && f.length >= 2 && and.length && !l.some(function (r) { return r.b == null && r.s !== 1; })) { var tot = soma(l, function (r) { return r.i; }), bip = soma(l, function (r) { return Math.min(Number(r.b) || 0, Number(r.i) || 0); }); if (bip > 0 && bip < tot) o.prev = M.at + (tot - bip) / (bip / (M.at - ini)); }
+    return o;
+  }
+  /* letra pequena da previsão, igual em todos os quadradinhos */
+  var termino = function (prev) { return prev ? 'término ~' + hm(prev) : 'sem ritmo para prever'; };
+  function cartaoHoje(M, id, t, l) {
+    if (!l.length) return ''; var A = anda(M, l), sc = l.filter(function (r) { return !r.cid; }).length;
+    return kpi(id, 'Rotas ' + (M.hoje ? 'de hoje' : 'do dia') + ' ' + t, nf(A.n), [A.pct + '% conferidas', M.vivo && A.and.length ? A.and.length + ' conferindo' : '', M.atsOk ? nf(A.sai) + (A.sai === 1 ? ' já saiu' : ' já saíram') : '', !A.falta ? (A.fim ? 'terminou às ' + hm(A.fim) : '') : M.vivo ? termino(A.prev) : M.hoje ? ultima(M.at) : '', sc ? nf(sc) + ' sem a cidade lida' : ''].filter(Boolean).join(' · '), A.falta ? 'warn' : 'ok');
+  }
+  function cartaoNoshow(M, N, id, t, l) {
+    if (!l.length) return ''; pedeDiasNs(N); var sem = l.filter(function (r) { return !r.m; }).length, conf = l.filter(function (r) { return conferidaNs(M, r); }).length, sab = l.filter(function (r) { return conferidaNs(M, r) != null; }).length, sc = l.filter(function (r) { return !r.cid; }).length;
+    return kpi(id, 'Noshow ' + t, nf(l.length), [nPac(soma(l, pacs)), 'desde ' + diaBR(ordNs(l)[0].dia), sab ? nf(conf) + (conf === 1 ? ' conferida' : ' conferidas') + (sab > conf ? ' e ' + nf(sab - conf) + ' a conferir' : '') + (l.length > sab ? ', ' + nf(l.length - sab) + ' sem leitura' : '') : 'conferência: — sem leitura', sem ? nf(sem) + ' sem motorista' : '', sc ? nf(sc) + ' sem a cidade lida' : '', N.velha ? 'leitura ' + quando(N.at) : ''].filter(Boolean).join(' · '), 'bad');
+  }
+  function partesTotal(M) { var N = M.hoje ? noPiso() : null, H = dodia(M), ns = N ? N.ns : [], mb = function (r) { return r.mob; }; return [['Noshow Campo Grande', ns.filter(function (r) { return !r.mob; }).length], ['Noshow Mobile', ns.filter(mb).length], [(M.hoje ? 'Hoje' : 'Do dia') + ', Campo Grande', H.cg.length], [(M.hoje ? 'Hoje' : 'Do dia') + ', Mobile', H.mb.length]].filter(function (x) { return x[1]; }); }
+  /* noshow some quando não há; leitura que falhou ou envelheceu sem nenhuma rota vira "—", para falha não parecer "sem noshow" */
+  function quadradinhos(M) {
+    var N = M.hoje ? noPiso() : null, H = dodia(M), l = [], perdeu = M.hoje && (N ? N.velha && !N.ns.length : S.npErro), n = soma(partesTotal(M), function (x) { return x[1]; }), nns = N ? N.ns.length : 0;
+    if (pode('noshow')) l.push(perdeu ? kpi('nsx', 'Noshow', '—', N ? 'última leitura ' + quando(N.at) : 'leitura falhou agora') : '', N ? cartaoNoshow(M, N, 'nscg', 'Campo Grande', N.ns.filter(function (r) { return !r.mob; })) : '', N ? cartaoNoshow(M, N, 'nsmb', 'Mobile', N.ns.filter(function (r) { return r.mob; })) : '');
+    if (pode('rotas')) l.push(cartaoHoje(M, 'hjcg', 'Campo Grande', H.cg)); if (pode('mobile')) l.push(cartaoHoje(M, 'hjmb', 'Mobile', H.mb));
+    if (M.hoje && pode('xpt')) l.push(cartaoTo(toProntas()));
+    if (pode('noshow') && pode('rotas') && (n || perdeu)) l.push(kpi('total', 'Total de rotas', perdeu ? '—' : nf(n), perdeu ? 'falta a leitura do noshow' : [nns ? nf(nns) + ' de noshow' : '', n - nns ? nf(n - nns) + (M.hoje ? ' de hoje' : ' do dia') : ''].filter(Boolean).join(' + ') + ' · sem o XPT'));
+    return l;
+  }
+  /* conferência das rotas de noshow: a leitura de hoje ou a do dia da rota, lida uma vez por abertura e no máximo de dois dias: lmAud/<dia>/r e, sem ela, a leitura antiga giaLive/liveAll/<dia>
+   * (só a última VT do dia). Rota sem leitura não vira "a conferir": é dita à parte, em cinza no gráfico; a porcentagem é só do que está confirmado. */
+  function confNs(M, r) { var a = M.por[r.at], b = (S.ant[r.dia] || {})[r.at]; return a && a.s === 4 ? a : b && b.s ? b : a && a.s ? a : null; }
+  function conferidaNs(M, r) { var c = confNs(M, r); return c ? (c.s === 4 ? 1 : 0) : null; }
+  function pedeDiasNs(N) {
+    var d = {}; N.ns.forEach(function (r) { d[r.dia] = 1; }); Object.keys(d).sort().slice(-2).forEach(function (k) {
+      if (S.ant[k] !== undefined || !fbdb()) return; S.ant[k] = null; var le = function (c) { return fbdb().ref(c).once('value').then(function (s) { return s.val(); }); };
+      le('giaFm/lmAud/' + k + '/r').then(function (v) {
+        if (v) return v;
+        return le('giaLive/liveAll/' + k).then(function (pcs) { var o = {}; Object.keys(pcs || {}).map(function (x) { return pcs[x]; }).sort(function (a, b) { return String(a.capturedAt).localeCompare(String(b.capturedAt)); }).forEach(function (p) { Object.keys((p && p.rows) || {}).forEach(function (i) { var x = p.rows[i]; if (x && x.a) o[norm(x.a)] = { s: /^(VALIDATED|COMPLETED)$/i.test(x.k) ? 4 : /IN_PROGRESS|DOING/i.test(x.k) ? 2 : 1, f: x.f }; }); }); return o; });
+      }).then(function (v) { S.ant[k] = v; agenda(); }).catch(function () { setTimeout(function () { delete S.ant[k]; }, 60000); });
+    });
+  }
+  /* a quantidade de agora diferente da que saiu da conferência = mexeram na rota depois */
+  var textoConf = function (r) { var c = S.M ? confNs(S.M, r) : null; return !c ? '—' : c.s !== 4 ? 'a conferir' : 'conferida' + (c.f != null && Number(c.f) !== r.q ? '<br><small>' + nf(c.f) + ' na conferência, agora ' + nf(r.q) + '</small>' : ''); };
+  /* três gráficos embaixo dos quadradinhos: a porcentagem no meio, Campo Grande e Mobile separados por cor */
+  function roscaPct(t, partes, pct, legenda) { return GIA_VIZ.rosca(t, partes, legenda, pct + '%'); }
+  function graficosVivo(M) {
+    var N = M.hoje ? noPiso() : null, H = dodia(M), hj = H.cg.concat(H.mb), g = [], n4 = function (l) { return l.filter(function (r) { return r.s === 4; }).length; };
+    if (N && N.ns.length && pode('noshow')) {
+      var sab = N.ns.filter(function (r) { return conferidaNs(M, r) != null; }), ok = sab.filter(function (r) { return conferidaNs(M, r); }), mb = ok.filter(function (r) { return r.mob; }).length, semL = N.ns.length - sab.length;
+      g.push(sab.length ? roscaPct('Noshow: conferidas', [{ l: 'Conferidas, Campo Grande', v: ok.length - mb, c: AZUL }, { l: 'Conferidas, Mobile', v: mb, c: LILAS }, { l: 'A conferir', v: sab.length - ok.length, c: AMARELO }, { l: 'Sem leitura', v: semL, c: CINZA }], Math.floor(ok.length / N.ns.length * 100), 'de ' + nf(N.ns.length) + ' rotas') :
+        '<div class="fm-glass"><div class="fm-gt">Noshow: conferidas</div><div style="font-size:34px;font-weight:800;margin:14px 0 6px">—</div><div class="aud-nota">O G.ia não tem a leitura da conferência no dia dessas rotas.</div></div>');
+    }
+    if (hj.length && pode('rotas')) { var a = n4(H.cg), b = n4(H.mb), c = hj.filter(function (r) { return r.s === 2; }).length; g.push(roscaPct(M.hoje ? 'Rotas de hoje: conferidas' : 'Rotas do dia: conferidas', [{ l: 'Conferidas, Campo Grande', v: a, c: AZUL }, { l: 'Conferidas, Mobile', v: b, c: LILAS }, { l: 'Conferindo', v: c, c: VERDE }, { l: 'A conferir', v: hj.length - a - b - c, c: AMARELO }], Math.floor((a + b) / hj.length * 100), 'conferidas')); }
+    /* o SPX não dá conferência de TO de XPT nas leituras do G.ia: aqui é o que já saiu, e o nome diz isso */
+    var T = M.hoje && pode('xpt') ? toProntas() : null; if (T && T.base) g.push(roscaPct('XPT: já saiu', [{ l: 'Já saiu hoje', v: T.saiu, c: VERDE }, { l: 'Em TO, no piso', v: T.falta - (T.semTo || 0), c: AMARELO }, { l: 'Ainda sem TO', v: T.semTo || 0, c: LILAS }], Math.floor(T.saiu / T.base * 100), 'dos pacotes'));
+    return GIA_VIZ.graficos(g);
+  }
+  /* o processo inteiro de um grupo: quem está conferindo, ritmo e todas as rotas */
+  function telaHoje(M, l) {
+    var A = anda(M, l), ord = l.slice().sort(function (a, b) { var p = function (r) { return r.s === 2 ? 0 : r.s === 4 ? 2 : 1; }; return p(a) - p(b) || (b.t1 || 0) - (a.t1 || 0) || String(a.g).localeCompare(String(b.g), 'pt', { numeric: true }); }), G = Object.assign({}, M, { fim: A.f });
+    return abertas(Object.assign({}, M, { and: A.and })) + GIA_VIZ.graficos([fechadasHora(G), GIA_VIZ.rosca('Situação', [{ l: 'A conferir', v: A.falta - A.and.length, c: AMARELO }, { l: 'Conferindo', v: A.and.length, c: AZUL }].concat(M.atsEm ? [{ l: 'Conferidas, ainda no hub', v: A.f.length - A.sai, c: LILAS }, { l: 'Já saíram', v: A.sai, c: VERDE }] : [{ l: 'Conferidas', v: A.f.length, c: VERDE }]), 'rotas')]) + caixa(nRotas(l.length), tabRotas(M, ord, 80) + (l.length > 80 ? '<div class="aud-nota">Mostrando 80 de ' + nf(l.length) + '. O resto está na aba.</div>' : ''));
+  }
   function mobile(M, lista) {
     var l = M.l.filter(function (r) { return r.mob; }).sort(function (a, b) { return (a.t0 || 9e9) - (b.t0 || 9e9); }), f = l.filter(function (r) { return r.s === 4; }), sai = l.filter(function (r) { return r.a >= 3 && r.sai; }), ini = l.reduce(function (t, r) { return r.t0 && (!t || r.t0 < t) ? r.t0 : t; }, 0), falta = l.filter(function (r) { return !r.vf; }), pronto = falta.length && sai.length === falta.length, fim = sai.reduce(function (t, r) { return Math.max(t, r.sai); }, 0), t = l.map(function (r) { return r.dt; }).filter(function (x) { return x != null; });
     if (!l.length) return caixa('Mobile Hub', '<div class="aud-nota">' + (M.tem ? 'Nenhuma rota de Miranda, Aquidauana, Bodoquena ou Anastácio apareceu na conferência' + (M.novo ? '' : ', ou o romaneio de hoje ainda não foi carregado') + '.' : 'Sem leitura da conferência neste dia.') + '</div>');
@@ -290,23 +359,23 @@
     return kpis([kpi('mbpac', 'Pacotes conferidos', nf(bip) + ' de ' + (prev ? nf(prev) : '—'), semQtd ? semQtd + ' rota(s) sem a quantidade bipada' : prev && bip != null ? Math.floor(bip / prev * 100) + '% do Mobile' : 'do Mobile'), kpi('mbfim', 'Rotas prontas', f.length + ' de ' + falta.length, l.length > falta.length ? (l.length - falta.length) + ' sem conferir' : 'conferidas', f.length === falta.length ? 'ok' : 'warn'), kpi('mbsai', 'Já saíram', M.novo ? sai.length + ' de ' + falta.length : '—', M.novo ? (fim ? 'última às ' + hm(fim) : 'nenhuma ainda') : 'depende da extensão 1.9.58'), kpi('mbexp', 'Tempo de expedição', !ini ? '—' : pronto ? dur(fim - ini) : M.vivo ? dur(agora() - ini) : '—', ini ? (pronto ? hm(ini) + ' a ' + hm(fim) : 'começou às ' + hm(ini) + (M.vivo ? ', em andamento' : ' · ' + ultima(M.at))) : 'ainda não começou'), kpi('mbtempo', 'Tempo médio por rota', dur(media(t)), 'da conferência'), kpi('mbfalta', 'Faltantes', nf(soma(f, function (r) { return r.m; })), 'nas rotas do Mobile', 'warn')]) +
       GIA_VIZ.graficos([GIA_VIZ.deitadas('Pacotes conferidos por cidade', cids.map(function (c) { var x = falta.filter(function (r) { return r.cid === c; }), p = soma(x, function (r) { return r.i; }), sq = x.some(function (r) { return r.b == null && r.s !== 1; }), b = soma(x, function (r) { return Math.min(Number(r.b) || 0, Number(r.i) || 0); }); return { l: c + ' · ' + x.length + (x.length === 1 ? ' rota' : ' rotas'), v: sq || !p ? null : b, de: p, tx: nf(b) + ' de ' + nf(p) }; }), AZUL), GIA_VIZ.rosca('Situação das rotas do Mobile', [{ l: 'A conferir', v: falta.filter(function (r) { return r.s !== 4 && r.s !== 2; }).length, c: AMARELO }, { l: 'Conferindo', v: M.vivo ? falta.filter(function (r) { return r.s === 2; }).length : null, c: AZUL }].concat(M.atsEm ? [{ l: 'Conferidas, ainda no hub', v: f.filter(function (r) { return !(r.a >= 3); }).length, c: LILAS }, { l: 'Já saíram', v: f.filter(function (r) { return r.a >= 3; }).length, c: VERDE }] : [{ l: 'Conferidas', v: f.length, c: VERDE }]), 'rotas')]);
   }
+  var cidTo = function (t) { return String(t.dest || t.cod || '—').replace(/^XPT[_-](MS[_-])?/i, '').replace(/_\d+$/, '').replace(/_/g, ' '); };
+  function tabTos(l, saiu) { var ag = agora(); return tab(['Cidade', 'TO', 'Pacotes', 'Criada', 'Fechada', saiu ? 'Saiu' : 'No piso há'], l.map(function (t) { return ['<b>' + esc(cidTo(t)) + '</b>', esc(t.to), nf(t.q), quando(t.c), quando(t.fech), saiu ? (t.s ? hm(t.s) : 'sim, sem a hora') : tempoPiso(ag - t.c)]; }), saiu ? 'Nenhuma saiu ainda.' : 'Nenhuma TO parada no piso.'); }
   function xpt(M, parte) {
     if (!M.hoje) return caixa('XPT', '<div class="aud-nota">O XPT aqui é só o de hoje. Os outros dias ficam na aba XPT expedido.</div>');
     var V = global.GIA_VISAO, D = global.GIA_DESC, c = null; try { c = V.dados().filter(function (x) { return x.id === 'xpt'; })[0]; } catch (_) {}
     if (!c || !c.conta || c.feito == null) return parte === 'hora' ? '' : caixa('XPT', '<div class="aud-nota">— ainda sem leitura das TOs de XPT.</div>');
     if (c.semTo == null && !S.pool1) { S.pool1 = 1; setTimeout(render, 1500); }                                 // a pool foi pedida agora: redesenha quando ela chegar
     var C = c.conta, d0 = C.d0, ag = agora(), q = function (t) { return t.q; }, ex = C.saiu, piso = C.abertas, antes = piso.filter(function (t) { return t.c < d0; }), fechou = ex.concat(piso).filter(function (t) { return t.fech >= d0 && t.fech > t.c; }), tp = fechou.map(function (t) { return t.fech - t.c; }), ini = ex.concat(piso).reduce(function (t, x) { return x.c >= d0 && (!t || x.c < t) ? x.c : t; }, 0), at = Math.floor((D.health().desde || D.merged().at || 0) / 1000), to = function (n) { return nf(n) + (n === 1 ? ' TO' : ' TOs'); };
-    var cid = function (t) { return String(t.dest || t.cod || '—').replace(/^XPT[_-](MS[_-])?/i, '').replace(/_\d+$/, '').replace(/_/g, ' '); };
     if (parte === 'cid') return caixa('Por cidade e por pessoa', '<div class="aud-xpt">' + c.det() + '</div>', c.nota ? esc(c.nota) : '');
-    var tabTo = function (l, saiu) { return tab(['Cidade', 'TO', 'Pacotes', 'Criada', 'Fechada', saiu ? 'Saiu' : 'No piso há'], l.map(function (t) { return ['<b>' + esc(cid(t)) + '</b>', esc(t.to), nf(t.q), quando(t.c), quando(t.fech), saiu ? (t.s ? hm(t.s) : 'sim, sem a hora') : tempoPiso(ag - t.c)]; }), saiu ? 'Nenhuma saiu ainda.' : 'Nenhuma TO parada no piso.'); };
-    if (parte) return { ex: tabTo(ex.slice().sort(function (a, b) { return b.f - a.f; }), true), piso: tabTo(piso), antes: tabTo(antes), tempo: tabTo(fechou.slice().sort(function (a, b) { return b.fech - b.c - a.fech + a.c; }).slice(0, 80)), todas: tabTo(ex.concat(piso).filter(function (t) { return t.c >= d0; }).sort(function (a, b) { return a.c - b.c; }).slice(0, 80)), hora: 'última leitura ' + quando(at) }[parte];
+    if (parte) return { ex: tabTos(ex.slice().sort(function (a, b) { return b.f - a.f; }), true), piso: tabTos(piso), antes: tabTos(antes), tempo: tabTos(fechou.slice().sort(function (a, b) { return b.fech - b.c - a.fech + a.c; }).slice(0, 80)), todas: tabTos(ex.concat(piso).filter(function (t) { return t.c >= d0; }).sort(function (a, b) { return a.c - b.c; }).slice(0, 80)), hora: 'última leitura ' + quando(at) }[parte];
     return '<div class="aud-nota">Leitura: ' + quando(at) + '. O que sobra de um dia soma com o do dia seguinte até sair.' + (c.nota && /leitura de/.test(c.nota) ? ' ' + esc(c.nota.split(' · ').pop()) + '.' : '') + '</div>' + kpis([
       kpi('xpfalta', 'XPT no piso, total', nf(c.piso), nf(C.emTo) + ' em TO + ' + (c.semTo == null ? '— (aguardando leitura)' : nf(c.semTo)) + ' sem TO', c.piso ? 'warn' : 'ok'),
       kpi('xpantes', 'Em TO, de outros dias', nf(C.antes), to(antes.length) + (antes.length ? ' · desde ' + diaBR(diaDe(antes[0].c * 1000)) : ''), C.antes ? 'bad' : ''),
       kpi('xphoje', 'Em TO, de hoje', nf(C.hoje), to(piso.length - antes.length) + ' ainda no piso'),
       kpi('xpex', 'Já saiu hoje', nf(C.saiuHoje), to(ex.length), 'ok'),
       kpi('xptempo', 'Tempo para fechar a TO', dur(media(tp)), tp.length ? 'média de hoje · metade até ' + dur(meio(tp)) : 'nenhuma fechada hoje'), kpi('xpini', 'Primeira TO de hoje', hm(ini), ini ? '' : 'nenhuma criada hoje')
-    ]) + GIA_VIZ.graficos([GIA_VIZ.rosca('XPT: onde está', [{ l: 'Em TO, de outros dias', v: C.antes, c: VERMELHO }, { l: 'Em TO, de hoje', v: C.hoje, c: AMARELO }, { l: 'Sem TO', v: c.semTo, c: LILAS }, { l: 'Já saiu hoje', v: C.saiuHoje, c: VERDE }], 'pacotes'), GIA_VIZ.barras('Pacotes fechados em TO por hora', porHora({ vivo: true }, fechou, function (t) { return t.fech; }, q), AZUL, 'pacotes')]) + (piso.length ? caixa('TOs que ainda não saíram', tabTo(piso.slice(0, 40)) + (piso.length > 40 ? '<div class="aud-nota">As 40 mais antigas de ' + nf(piso.length) + '.</div>' : '')) : '');
+    ]) + GIA_VIZ.graficos([GIA_VIZ.rosca('XPT: onde está', [{ l: 'Em TO, de outros dias', v: C.antes, c: VERMELHO }, { l: 'Em TO, de hoje', v: C.hoje, c: AMARELO }, { l: 'Sem TO', v: c.semTo, c: LILAS }, { l: 'Já saiu hoje', v: C.saiuHoje, c: VERDE }], 'pacotes'), GIA_VIZ.barras('Pacotes fechados em TO por hora', porHora({ vivo: true }, fechou, function (t) { return t.fech; }, q), AZUL, 'pacotes')]) + (piso.length ? caixa('TOs que ainda não saíram', tabTos(piso.slice(0, 40)) + (piso.length > 40 ? '<div class="aud-nota">As 40 mais antigas de ' + nf(piso.length) + '.</div>' : '')) : '');
   }
 
   /* ---------- rotas no piso (noshow): AT de qualquer dia que o SPX ainda não deu como saída. Fica na tela até sair, mesmo virando o dia (regra do Giovani, 25/12/2026).
@@ -320,8 +389,27 @@
   var tempoPiso = function (s) { return s >= 86400 ? Math.floor(s / 86400) + (s >= 172800 ? ' dias' : ' dia') : dur(s); };
   var diasDe = function (d) { return Math.round((Date.parse(hoje() + 'T12:00:00Z') - Date.parse(d + 'T12:00:00Z')) / 86400000); };
   var cartaoNs = function (N) { return kpi('ns', 'Rotas no piso (noshow)', nf(N.ns.length), N.ns.length ? nPac(N.pac) + ' · desde ' + diaBR(N.ns.reduce(function (m, r) { return r.dia < m ? r.dia : m; }, N.ns[0].dia)) + (N.velha ? ' · leitura ' + quando(N.at) : '') : 'nenhuma rota de outro dia parada', N.ns.length ? 'bad' : 'ok'); };
+  /* XPT que já está em TO fechada e ainda não saiu, de qualquer dia (a conta é GIA_DESC.xptConta). TO sendo montada fica fora: só entra a pronta. Sem leitura nenhuma, sem cartão */
+  function toProntas() {
+    var D = global.GIA_DESC; if (!D || !D.xptConta || !D.state.np) return null; var l = D.xptConta().abertas.filter(function (t) { return t.fech > 0 || String(t.st) === '2'; }), at = Math.floor((D.state.npAt || 0) / 1000);
+    return Object.assign(andaXpt(at), { l: l, at: at, velha: agora() - at > 45 * 60, pac: soma(l, pacs) });
+  }
+  /* quanto do XPT já foi: saiu hoje ÷ (saiu hoje + em TO + ainda sem TO). O previsto do dia é estimativa e não entra.
+   * Ritmo: a extensão vê as saídas a cada 10 min e elas vêm em lote, por carro. Só dá para prever com saída em 2 horários ou mais nas últimas 3 h e a última há menos de 1 h; o 1º lote só marca o começo. */
+  function andaXpt(at) {
+    var C = global.GIA_DESC.xptConta(), P = null, o = { saiu: C.saiuHoje, pct: null, prev: 0, dia: C.saiuHoje > 0 || C.hoje > 0 }; try { global.GIA_ONDAS.bindPool(); P = global.GIA_ONDAS.poolPiso(); } catch (_) {}
+    o.semTo = P ? P.semTo : null; o.falta = C.emTo + (o.semTo || 0); o.base = o.saiu + o.falta; if (o.dia && o.base) o.pct = Math.floor(o.saiu / o.base * 100);
+    var l = C.saiu.filter(function (t) { return t.s > at - 3 * 3600; }), t0 = l.reduce(function (m, t) { return !m || t.s < m ? t.s : m; }, 0), t1 = l.reduce(function (m, t) { return Math.max(m, t.s); }, 0), q = soma(l.filter(function (t) { return t.s >= t0 + 300; }), pacs);
+    if (o.falta && q && t1 > at - 3600 && agora() - at <= 25 * 60 && at - t0 >= 600) o.prev = at + o.falta / (q / (at - t0));
+    return o;
+  }
+  var nTos = function (n) { return nf(n) + (n === 1 ? ' TO pronta' : ' TOs prontas'); };
+  var cartaoTo = function (T) {
+    if (!T) return ''; var n = T.l.length, d = n ? diaDe(T.l[0].c * 1000) : '';
+    return kpi('toxpt', 'XPT no piso (TO pronta)', nf(T.pac), [n ? 'pacotes em ' + nTos(n) : 'nenhuma TO pronta parada', d && d < hoje() ? 'desde ' + diaBR(d) : '', T.pct == null ? '' : T.pct + '% do XPT já saiu', T.pct == null || !T.falta || T.velha ? '' : termino(T.prev), T.velha ? 'leitura ' + quando(T.at) : ''].filter(Boolean).join(' · '), !n ? 'ok' : d < hoje() ? 'bad' : 'warn');
+  };
   function tabNs(l, lim) {
-    return tab(['Gaiola', 'AT', 'Pacotes', 'Parada desde', 'Motorista', 'Veículo', 'Cidade'], l.slice(0, lim).map(function (r) { var n = diasDe(r.dia); return ['<b>' + esc(r.g || '—') + '</b>', esc(r.at), nf(r.q), diaBR(r.dia) + (n > 0 ? ' · ' + n + (n === 1 ? ' dia' : ' dias') : ''), r.m ? 'escalado' : '<span class="fm-chip wait">sem motorista</span>', esc(veic(r) || '—'), esc(r.cid || '—')]; }), 'Nenhuma rota aqui.');
+    return tab(['Gaiola', 'AT', 'Pacotes', 'Parada desde', 'Conferência', 'Motorista', 'Veículo', 'Cidade'], l.slice(0, lim).map(function (r) { var n = diasDe(r.dia); return ['<b>' + esc(r.g || '—') + '</b>', esc(r.at), nf(r.q), diaBR(r.dia) + (n > 0 ? ' · ' + n + (n === 1 ? ' dia' : ' dias') : ''), textoConf(r), r.m ? 'escalado' : '<span class="fm-chip wait">sem motorista</span>', esc(veic(r) || '—'), esc(r.cid || '—')]; }), 'Nenhuma rota aqui.');
   }
   var ordNs = function (l) { return l.slice().sort(function (a, b) { return a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : String(a.g).localeCompare(String(b.g), 'pt', { numeric: true }); }); };
   function noshow(M) {
@@ -335,8 +423,8 @@
     ]) + GIA_VIZ.graficos([GIA_VIZ.rosca('Tem motorista?', [{ l: 'Com motorista, não saiu', v: com.length, c: AMARELO }, { l: 'Sem motorista', v: sem.length, c: VERMELHO }], 'rotas'), ks.length > 1 ? GIA_VIZ.barras('Rotas paradas, por dia da rota', ks.slice(-12).map(function (d) { return { l: diaBR(d), v: dias[d] }; }), LILAS, 'rotas') : '', GIA_VIZ.deitadas('Pacotes parados por rua', Object.keys(rua).sort(function (a, b) { return a.localeCompare(b, 'pt'); }).map(function (k) { return { l: k, v: rua[k] }; }), AZUL)]);
   }
   function noshowLista() {
-    var N = noPiso(); if (!N) return noshow(); var f = S.nsf || '', b = norm(S.q), l = ordNs(f === 'hoje' ? N.hoje : N.ns).filter(function (r) { return (f !== 'sem' || !r.m) && (f !== 'com' || r.m) && (f !== 'mob' || r.mob) && (!b || norm([r.g, r.at, r.cid].join(' ')).indexOf(b) >= 0); });
-    return '<div class="aud-f"><input id="aud-q" class="form-control" placeholder="Gaiola, AT ou cidade" value="' + esc(S.q) + '" oninput="GIA_AUD.q(this.value)"></div><div class="aud-chips">' + [['', 'Todas'], ['sem', 'Sem motorista'], ['com', 'Com motorista'], ['mob', 'Mobile Hub'], ['hoje', 'De hoje']].map(function (s) { return '<button type="button" class="' + (f === s[0] ? 'on' : '') + '" onclick="GIA_AUD.ns(\'' + s[0] + '\')">' + s[1] + '</button>'; }).join('') + '</div>' +
+    var N = noPiso(); if (!N) return noshow(); var f = S.nsf || '', b = norm(S.q), l = ordNs(f === 'hoje' ? N.hoje : N.ns).filter(function (r) { return (f !== 'sem' || !r.m) && (f !== 'com' || r.m) && (f !== 'mob' || r.mob) && (f !== 'cg' || !r.mob) && (!b || norm([r.g, r.at, r.cid].join(' ')).indexOf(b) >= 0); });
+    return '<div class="aud-f"><input id="aud-q" class="form-control" placeholder="Gaiola, AT ou cidade" value="' + esc(S.q) + '" oninput="GIA_AUD.q(this.value)"></div><div class="aud-chips">' + [['', 'Todas'], ['sem', 'Sem motorista'], ['com', 'Com motorista'], ['cg', 'Campo Grande'], ['mob', 'Mobile Hub'], ['hoje', 'De hoje']].map(function (s) { return '<button type="button" class="' + (f === s[0] ? 'on' : '') + '" onclick="GIA_AUD.ns(\'' + s[0] + '\')">' + s[1] + '</button>'; }).join('') + '</div>' +
       caixa(nRotas(l.length) + ' · ' + nPac(soma(l, pacs)), tabNs(l, S.lim) + (l.length > S.lim ? '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_AUD.mais()">Mostrar mais ' + Math.min(80, l.length - S.lim) + '</button>' : ''), 'Leitura: ' + quando(N.at) + '.');
   }
   var TELA = { vivo: vivo, noshow: noshow, noshowlista: noshowLista, avisos: telaAvisos, abertas: abertas, rotas: rotas, poucos: listaPoucos, ops: operadores, opslista: opsLista, faltas: faltas, faltasrotas: faltasRotas, veiculos: veiculos, mesas: mesas, docagem: docagem, docamesa: docaMesa, mobile: mobile, mobrotas: function (M) { return mobile(M, true); }, xpt: function (M) { return xpt(M); }, xptcid: function (M) { return xpt(M, 'cid'); } };
@@ -362,10 +450,19 @@
       doca: function () { return [L('Rotas com mais tempo de mesa', docadas(M).sort(por(function (r) { return r.k1 - r.k0; })), 'Toque na rota para ver a hora em que a mesa foi ocupada e liberada.'), 'docamesa']; }, docamax: function () { return D.doca(); },
       mbpac: mb(mob), mbfim: mb(mob.filter(function (r) { return r.s === 4; }), 'Só as conferidas.'), mbsai: mb(mob.filter(function (r) { return r.a >= 3; }), 'Só as que já saíram.'), mbexp: mb(mob.slice().sort(function (a, b) { return (a.t0 || 9e9) - (b.t0 || 9e9); }), 'Do começo da primeira conferência até a última rota sair.'), mbtempo: mb(mob.filter(function (r) { return r.dt != null; }).sort(por(function (r) { return r.dt; })), 'Da mais demorada para a mais rápida.'), mbfalta: mb(mob.filter(function (r) { return r.m > 0; }), 'Só as que têm faltante.'),
       xpex: xp('ex', 'TOs que já saíram'), xpfalta: xp('piso', 'TOs que ainda não saíram', 'xptcid'), xpantes: xp('antes', 'TOs de outros dias que ainda não saíram'), xphoje: xp('piso', 'TOs que ainda não saíram'), xptempo: xp('tempo', 'TOs da mais demorada para a mais rápida'), xpini: xp('todas', 'TOs de hoje na ordem em que foram criadas'),
-      ns: nsl('', function () { return true; }), nspac: nsl('', function () { return true; }, true), nssem: nsl('sem', function (r) { return !r.m; }), nscom: nsl('com', function (r) { return r.m; }), nsmob: nsl('mob', function (r) { return r.mob; }), nshoje: nsl('hoje')
+      toxpt: function () {
+        var T = toProntas(); if (!T) return null; var c = {}; T.l.forEach(function (t) { var k = cidTo(t), x = c[k] || (c[k] = { l: k, v: 0, n: 0 }); x.v += t.q; x.n++; });
+        var conta = T.pct == null ? '' : '<div class="aud-nota">' + T.pct + '% = ' + nf(T.saiu) + ' que já saíram hoje, de ' + nf(T.base) + ' (os que saíram + ' + nf(T.falta - (T.semTo || 0)) + ' em TO' + (T.semTo == null ? '' : ' + ' + nf(T.semTo) + ' ainda sem TO') + ').</div>';
+        return [conta + G([GIA_VIZ.deitadas('Pacotes por cidade', Object.keys(c).map(function (k) { return { l: k + ' · ' + nf(c[k].n) + (c[k].n === 1 ? ' TO' : ' TOs'), v: c[k].v }; }).sort(function (a, b) { return b.v - a.v; }), AZUL)]) + caixa(nTos(T.l.length) + ' · ' + nPac(T.pac), tabTos(T.l), 'Da mais antiga para a mais nova. Pacote de XPT fora de TO não entra aqui.') + xpt(M, 'cid'), 'xpt'];
+      },
+      ns: nsl('', function () { return true; }),
+      hjcg: function () { return [telaHoje(M, dodia(M).cg), 'rotas', '']; }, hjmb: function () { return [telaHoje(M, dodia(M).mb), 'mobile']; },
+      nscg: nsl('cg', function (r) { return !r.mob; }), nsmb: nsl('mob', function (r) { return r.mob; }), nsx: function () { return [caixa('Noshow', '<div class="aud-nota">A última leitura das rotas no piso está velha ou falhou. Quando ela voltar, o número aparece aqui.</div>'), 'noshow']; },
+      total: function () { var T = partesTotal(M); return [G([GIA_VIZ.deitadas('De onde vem o total', T.map(function (x) { return { l: x[0], v: x[1] }; }), AZUL)]) + '<div class="aud-nota">Cada rota conta uma vez só. O XPT não entra, porque sai em TO, não em rota.</div>', 'rotas', '']; },
+            nspac: nsl('', function () { return true; }, true), nssem: nsl('sem', function (r) { return !r.m; }), nscom: nsl('com', function (r) { return r.m; }), nsmob: nsl('mob', function (r) { return r.mob; }), nshoje: nsl('hoje')
     };
     var k = id.indexOf('veic-') === 0 ? id.slice(5) : '', r = k ? [L(k, M.l.filter(function (x) { return !x.vf && (veic(x) || 'Sem carro no SPX ainda') === k; })), 'veiculos'] : D[id] && D[id](); if (!r || !pode(r[1])) return null;                    // a lista por trás do cartão é de uma aba que a pessoa não tem: fica só o número
-    return { t: k || c.t, v: c.v, sub: c.sub, hora: /^ns/.test(id) ? 'última leitura ' + quando((noPiso() || {}).at) : /^xp/.test(id) ? xpt(M, 'hora') : ultima(M.at), corpo: semLinks(r[0]), ir: r[1] === S.sub || !temAba(r[1]) ? null : function () { if (r[1] === 'noshowlista') { S.q = ''; S.nsf = r[2] || ''; S.lim = 80; } if (r[1] === 'rotas') { S.q = S.onda = S.ab = ''; S.sit = r[2] || ''; S.lim = 80; } vai(r[1]); } };
+    return { t: k || c.t, v: c.v, sub: c.sub, hora: id === 'toxpt' ? 'última leitura ' + quando((toProntas() || {}).at) : /^ns/.test(id) ? 'última leitura ' + quando((noPiso() || {}).at) : /^xp/.test(id) ? xpt(M, 'hora') : ultima(M.at), corpo: semLinks(r[0]), ir: r[1] === S.sub || !temAba(r[1]) ? null : function () { if (r[1] === 'noshowlista') { S.q = ''; S.nsf = r[2] || ''; S.lim = 80; } if (r[1] === 'rotas') { S.q = S.onda = S.ab = ''; S.sit = r[2] || ''; S.lim = 80; } vai(r[1]); } };
   }
   /* quem tem só algumas abas (gia-modulos.js): tira o clique que levaria a outra */
   function limpa(el) { if (global.GIA_MODULOS && GIA_MODULOS.semAtalho) GIA_MODULOS.semAtalho(el, CASA, function (f) { return /GIA_AUD\.(rota|veic)\(/.test(f) ? 'rotas' : /GIA_AUD\.verPoucos\(/.test(f) ? 'poucos' : (/GIA_AUD\.sub\('([^']+)'/.exec(f) || [])[1] || ''; }); }
@@ -408,7 +505,7 @@
     if (e && S.html === e[0] && $('aud-encaixe')) return;                                                      // a tela encaixada se redesenha sozinha
     var M = e ? null : modelo(), tabs = []; S.M = M; S.cart = {}; grupos().forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], x[0] === 'avisos' && M ? avisos(M).length || '' : '']); }); });
     var nome = ''; grupos().forEach(function (g) { g[1].forEach(function (x) { if (x[0] === S.sub) nome = x[1]; }); });
-    var corpo = e ? '<div id="aud-encaixe"></div>' : (M.tem || SOLTA.test(S.sub) ? '' : (S.sub === 'vivo' && M.hoje && noPiso() && pode('noshow') ? kpis([cartaoNs(noPiso())]) : '') + '<div class="fm-glass" style="margin-top:12px">' + (S.negado ? 'O banco não liberou esta leitura para o seu acesso.' : 'Ainda não há leitura da conferência ' + (M.hoje ? 'de hoje. Ela aparece aqui quando o PC do LM enviar.' : 'neste dia.')) + '</div>') + (M.tem || SOLTA.test(S.sub) ? TELA[S.sub](M) : '');
+    var corpo = e ? '<div id="aud-encaixe"></div>' : (M.tem || SOLTA.test(S.sub) ? '' : (S.sub === 'vivo' && M.hoje ? function (l) { return l ? kpis([l]) + graficosVivo(M) : ''; }(quadradinhos(M).join('')) : '') + '<div class="fm-glass" style="margin-top:12px">' + (S.negado ? 'O banco não liberou esta leitura para o seu acesso.' : 'Ainda não há leitura da conferência ' + (M.hoje ? 'de hoje. Ela aparece aqui quando o PC do LM enviar.' : 'neste dia.')) + '</div>') + (M.tem || SOLTA.test(S.sub) ? TELA[S.sub](M) : '');
     var h = '<div class="fm-main"><div class="fm-glass aud-topo"><div><div style="font-size:20px;font-weight:800">Gestão de Auditoria</div><div class="aud-nota" style="margin:0"><b>' + esc(nome) + '</b>' + (EXPLICA[S.sub] ? ' · ' + esc(S.sub === 'vivo' && parcial() ? 'O dia em números.' : EXPLICA[S.sub]) : '') + '</div></div>' + (e ? '' : '<div class="aud-hora"><span>' + (SOLTA.test(S.sub) ? '' : cabeca(M)) + '</span><input type="date" class="form-control" aria-label="Dia" max="' + hoje() + '" value="' + M.dia + '" onchange="GIA_AUD.dia(this.value)"></div>') + '</div>' + (e || SOLTA.test(S.sub) ? '' : faixa(M)) + (tabs.length > 2 ? '<div class="fm-layout" style="margin-top:12px">' + GIA_VIZ.side(tabs, S.sub, 'GIA_AUD.sub') : '<div style="margin-top:12px">') + '<div style="min-width:0">' + corpo + '</div></div></div>';
     GIA_VIZ.registra('aud', detalheDe); GIA_VIZ.atualiza('aud'); if (h === S.html) return;
     var foco = doc.activeElement && doc.activeElement.id === 'aud-q' ? doc.activeElement.selectionStart : -1, rol = (root.querySelector('.fm-side') || {}).scrollLeft || 0, tabx = [].map.call(root.querySelectorAll('.aud-tab'), function (t) { return t.scrollLeft; }), mesma = S.subDes === S.sub;
