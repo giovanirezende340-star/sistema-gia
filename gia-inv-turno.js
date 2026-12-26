@@ -196,6 +196,8 @@
   });
 
   global.GIA_INV_TURNO = {
+    /* os números de piso do reporte, para O dia em ordem: os mesmos cartões e a mesma conta, sem repetir código */
+    resumo: function (f) { var hoje = dia(Date.now()); if (S.dia && S.dia !== hoje) return S.hoje || null; redesenha = f; try { carrega(); } catch (_) { S.busy = false; } if (!S.num) return null; S.hoje = cartoes(S.num).filter(function (c, i) { return (i === 0 || i > 3) && c[1] != null; }); return S.hoje.length ? S.hoje : null; },
     html: html, aoMudar: function (f) { redesenha = f; },
     digitando: function () { var a = doc.activeElement; return !!(a && a.getAttribute && a.getAttribute('data-it-c') && a.closest('#inv-turno')); },
     state: S, monta: monta, contagens: contagens, desenha: desenha
