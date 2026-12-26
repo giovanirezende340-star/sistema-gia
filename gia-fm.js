@@ -120,13 +120,9 @@
   }
 
 
-  /* ---------- identidade visual do login (mantém a animação de fundo; só troca logo e subtítulo) ---------- */
-  const LOGO_SVG = '<svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="G.ia"><defs><linearGradient id="gialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1c44"/><stop offset="1" stop-color="#1d5fb8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gialg)"/><path d="M69 69.2A28 28 0 1 1 69 36.8" fill="none" stroke="#fff" stroke-width="11.5" stroke-linecap="butt"/><rect x="47" y="48.5" width="21" height="11" fill="#fff"/><circle cx="70.5" cy="54" r="6.4" fill="#ffb800"/><rect x="66" y="27" width="5" height="9" rx="1.5" fill="#38bdf8"/><rect x="74" y="21" width="5" height="15" rx="1.5" fill="#38bdf8"/><rect x="82" y="14" width="5" height="22" rx="1.5" fill="#ffb800"/></svg>';
+  /* ---------- identidade visual do login (logo e subtítulo já vêm no index.html; aqui só o aviso do curso) ---------- */
   function brandLogin() {
-    const box = doc.getElementById('login-logo-box');
-    if (box && !box.dataset.gia) { box.dataset.gia = '1'; box.innerHTML = LOGO_SVG; box.style.padding = '0'; box.style.background = 'transparent'; box.style.border = '0'; box.style.boxShadow = 'none'; box.style.overflow = 'hidden'; }
     const sub = doc.querySelector('#login-screen .login-card .sub');
-    if (sub && !sub.dataset.gia) { sub.dataset.gia = '1'; sub.textContent = 'Gestão Inteligente · Last Mile & First Mile'; }
     if (sub && /[?&]curso=/.test(global.location.search) && !doc.getElementById('gia-curso-banner')) { const b = doc.createElement('div'); b.id = 'gia-curso-banner'; b.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,184,0,.15);border:1px solid rgba(255,184,0,.5);font-size:13px'; b.innerHTML = '🏆 <b>Curso G.ia</b> — entre com seu OPS e senha. Se ainda não tem acesso, use <b>Solicitar acesso</b> e aguarde a aprovação.'; sub.parentNode.insertBefore(b, sub.nextSibling); }
   }
 

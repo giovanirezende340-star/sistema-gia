@@ -55,6 +55,7 @@ Você atua como a equipe técnica do **G.IA**, sistema logístico do hub (LM e F
 - O banco é o **Firebase Realtime Database**, não o Firestore. As regras ficam no console do Firebase, fora do repositório.
 - O código da extensão também não está aqui. Ela só lê o SPX e grava em `giaFm/*`.
 - **Versões:** ao mudar um módulo, subir o `?v=` dele em `gia-central.js` e o `?v=` do `gia-central.js` no `index.html`. Sem isso os PCs continuam com a versão antiga.
+- **Marca:** a logo é uma só, `gia-logo.svg`, usada no login, no menu, em `mesa.html`, em `curso.html` e no ícone da aba. Logo e nome não ficam em Configurações nem no navegador: antes a logo salva num PC só aparecia nele. Para trocar, muda-se esse arquivo.
 - **Visual:** `gia-visual.css` dá o mesmo estilo (o do FM) às telas do LM. Cor e cartão se mudam ali; ao mudar, subir o `?v=` dele no `index.html`.
 - Testar com Firebase simulado, nunca gravando no banco real.
 - Sem leitura = mostrar "—", nunca zero nem número inventado. Cartão ou aba que **nunca** teve leitura não aparece: entra sozinho na primeira leitura válida, e só depois disso uma falha mostra "—".
