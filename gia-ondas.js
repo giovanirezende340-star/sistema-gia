@@ -95,7 +95,7 @@
         var k = compact(lh.id), v = trips[k]; usados[k] = 1;
         if (!v) { if (/backlog/i.test(lh.id)) { o.backlogRom = (o.backlogRom || 0) + (lh.expected || 0); return; } o.faltaLeitura.push(lh.id); return; }
         var i = lhInfo(v, agora, lh.expected || 0); i.prev = lh.expected || 0; i.lhId = lh.id;
-        if (ehAntiga(i, w)) { o.antigas = (o.antigas || 0) + 1; o.sobra = (o.sobra || 0) + i.prev; return; }   // no planejado continua LH, como na dashboard; só a carreta inteira não é somada de novo
+        if (ehAntiga(i, w)) { o.antigas = (o.antigas || 0) + 1; (o.sobraLH = o.sobraLH || {})[k] = 1; o.sobra = (o.sobra || 0) + i.prev; return; }   // no planejado continua LH, como na dashboard; só a carreta inteira não é somada de novo
         o.lhs.push(i);
       });
       /* o romaneio não trouxe a LH das carretas de hoje: usa as carretas do dia e da onda pelo nome da viagem no SPX */
@@ -815,6 +815,6 @@
   setInterval(function () { try { inject(); var v = ['view-dashboard', 'view-descarga', 'view-xpt', 'view-inventario', 'view-romaneio'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); }); if (v && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolBind, poolPiso: poolPiso, bkPiso: bkPiso, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { lhKey: compact, rotuloExc: function (o, M) { return excRotulo(o, dashDe(M, o.id)); }, pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolBind, poolPiso: poolPiso, bkPiso: bkPiso, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);

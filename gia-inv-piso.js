@@ -11,6 +11,8 @@
  * Única gravação: giaFm/lmTrajPedido/<BR>, o pedido de consulta que o PC do LM atende e apaga.
  * Romaneio e LHs vêm prontos do GIA_ONDAS (a mesma conta da Visão Geral), nunca recalculados aqui.
  * O que nunca teve leitura fica escondido (cartão, linha, lista ou sub-aba) e aparece sozinho na primeira leitura válida; depois disso, sem leitura = "—", nunca zero. Sem dado de cliente nem de vendedor. */
+/* dentro do módulo, `db` é o Firebase; aqui fora é o banco local da página, onde fica o romaneio já carregado */
+if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { return typeof db !== 'undefined' && db || {}; } catch (_) { return {}; } };
 (function (global) {
   'use strict';
   if (global.GIA_INV_PISO) return;
@@ -41,8 +43,8 @@
     S.busy = true; var hoje = dia(Date.now()), ontem = dia(Date.now() - D);
     var le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); };
     le('giaFm/lmPiso/' + hoje).then(function (h) { return recente(h, 'contagens') ? [hoje, h] : le('giaFm/lmPiso/' + ontem).then(function (o) { return recente(o, 'contagens') ? [ontem, o, h] : [hoje, h]; }); }).then(function (r) {
-      return Promise.all([le('giaFm/lmPisoLista/ultima'), le('giaFm/lmPisoFifo/ultima'), ultPool(le, 0), le('giaFm/lmPend/ultima'), le('giaFm/lmPend/removidos')]).then(function (tres) {
-        var l = tres[0], pool = tres[2]; S.pend = tres[3] && tres[3].listas && tres[3].sit ? tres[3] : null; S.pendRem = S.pend && tres[4] && tres[4].n != null ? tres[4] : null;
+      return Promise.all([le('giaFm/lmPisoLista/ultima'), le('giaFm/lmPisoFifo/ultima'), ultPool(le, 0), le('giaFm/lmPend/ultima'), le('giaFm/lmPend/removidos'), noPiso(le)]).then(function (tres) {
+        S.np = tres[5]; var l = tres[0], pool = tres[2]; S.pend = tres[3] && tres[3].listas && tres[3].sit ? tres[3] : null; S.pendRem = S.pend && tres[4] && tres[4].n != null ? tres[4] : null;
         if (S.varr !== (S.pend && S.pend.at)) { S.varr = S.pend && S.pend.at; Object.keys(S.br).forEach(function (g) { if (g.charAt(0) === '!') delete S.br[g]; }); }
         var c = recente(r[1], 'contagens'), rua = recente(r[1], 'rua'), err = null, src = r[2] || r[1] || {};
         Object.keys(src).forEach(function (k) { var v = src[k]; if (v && v.erroAt && (!err || v.erroAt > err.erroAt)) err = v; });
@@ -54,12 +56,48 @@
       });
     }).catch(function (e) { S.busy = false; S.at = Date.now() - 90000; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'Seu perfil não tem permissão para esta leitura.' : 'Sem conexão com o banco. Tentando de novo.'; redesenha(); });
   }
+  /* rotas de dias que já passaram e não saíram (extensão 1.9.66, sem data) e, no dia de cada uma, se a mesa conferiu (lmAud: s 4 = conferida). Sem permissão ou sem leitura: null */
+  function noPiso(le) {
+    var hoje = dia(Date.now());
+    return Promise.all([le('giaFm/lmNoPiso/rotas'), le('giaFm/lmNoPiso/est')]).then(function (r) {
+      if (!r[0]) return null;
+      var l = [].concat(r[0].l || []).filter(function (x) { return x && x.at && x.q > 0 && x.dia < hoje; }), ds = {}; l.forEach(function (x) { ds[x.dia] = 1; });
+      return Promise.all(Object.keys(ds).sort().slice(-7).map(function (d) { return le('giaFm/lmAud/' + d + '/r').then(function (v) { ds[d] = v || {}; }, function () { ds[d] = {}; }); })).then(function () {
+        l.forEach(function (x) { var c = (ds[x.dia] || {})[x.at]; x.conf = c && c.s ? (Number(c.s) === 4 ? 1 : 0) : null; });
+        return { l: l, at: r[1] && r[1].at || r[0].at };
+      });
+    }).catch(function () { return null; });
+  }
   /* lista de roteirizar: sem leitura hoje, vale a última dos 5 dias anteriores, com a data dela */
   function ultPool(le, n) { return le('giaFm/lmPool/' + dia(Date.now() - n * D)).then(function (v) { var r = recente(v, 'total'); return r || n >= 5 ? r : ultPool(le, n + 1); }); }
   function carregaBR(g) {
     var d = db(), x = S.br[g]; if (!d || x && (x.busy || Date.now() - x.at < 300000)) return;
     S.br[g] = { at: Date.now(), busy: true, v: x && x.v };
-    d.ref(g.charAt(0) === '!' ? 'giaFm/lmPendBR/ultima/' + g.slice(1) : g.charAt(0) === '@' ? 'giaFm/lmPoolBR/' + g.slice(1) : 'giaFm/lmPisoBR/ultima/' + g).once('value').then(function (s) { S.br[g] = { at: Date.now(), v: s.val() || {} }; tela(); }).catch(function () { S.br[g] = { at: Date.now() - 270000, erro: true }; tela(); });
+    d.ref(g.charAt(0) === '!' ? 'giaFm/lmPendBR/ultima/' + g.slice(1) : g.charAt(0) === '@' ? 'giaFm/lmPoolBR/' + g.slice(1) : 'giaFm/lmPisoBR/ultima/' + g).once('value').then(function (s) { S.br[g] = { at: Date.now(), v: s.val() || {} }; tela(); if (g === 'parados' || g === '!velhos') redesenha(); }).catch(function () { S.br[g] = { at: Date.now() - 270000, erro: true }; tela(); });
+  }
+
+  /* ---------- romaneio de hoje x backlog, BR por BR (pedido do Giovani, 26/12/2026) ----------
+   * O romaneio já está na memória (db.turnos), então nada novo é gravado. A conta é refeita quando sobe outro arquivo ou outra onda, e o status se corrige sozinho.
+   * Só guarda onda, gaiola e AT dos BRs do backlog: não monta índice do romaneio inteiro, por causa dos PCs de 2 GB. */
+  var X = { ref: [], h: {}, on: false };
+  function cruza() {
+    var T = {}, R = global.GIA_ROM_REPETIDO || {}, hoje = dia(Date.now()); try { T = global.GIA_INV_ROM().turnos || {}; } catch (_) {}
+    var L = ['parados', '!velhos'].map(function (g) { return S.br[g] && S.br[g].v && S.br[g].v.br || ''; }), W = ['AM1', 'AM2', 'PM'].map(function (o) { var t = T[o] || {}; return R[o] || t.operationDay && t.operationDay !== hoje ? null : t.pacotes || null; }), ref = L.concat(W);
+    if (X.ref.length && ref.every(function (v, i) { return v === X.ref[i]; })) return X;
+    var quer = {}, h = {}; L.forEach(function (t) { t.split(',').forEach(function (b) { if (b) quer[b.split('|')[0]] = 1; }); });
+    W.forEach(function (l, i) { (l || []).forEach(function (p) { var b = String(p.spxTn || '').trim().toUpperCase(); if (quer[b]) h[b] = [['AM1', 'AM2', 'PM'][i], p.cageOriginal || '', p.at || '']; }); });
+    X = { ref: ref, h: h, on: W.some(function (l) { return l && l.length; }) }; return X;
+  }
+  var noRom = function (a) { return cruza().h[a[0]]; };
+  /* backlog sem rota: a varredura do hub inteiro quando ela existe e veio completa; antes disso, os atrasados da contagem do piso */
+  function backlogBR() {                                                       // situação vazia = rotas ainda não lidas: entra na conta, porque não se sabe se tem rota
+    carregaBR('parados'); if (S.pend) carregaBR('!velhos');
+    var v = S.pend && S.br['!velhos'] && S.br['!velhos'].v, g = v && v.br != null && !v.cortado ? '!velhos' : 'parados', d = S.br[g] && S.br[g].v; if (!d || d.br == null) return null;
+    var vale = g === '!velhos' ? function (a) { return a[3] === 'h'; } : function (a) { return a[4] === 'sem' || !a[4]; }, dias = g === '!velhos' ? function (a) { return Math.round((Date.parse(dia(Date.now())) - Date.parse(a[1])) / D); } : function (a) { return Math.floor(Number(a[1]) / 24); };
+    var l = d.br.split(',').filter(Boolean).map(function (b) { return b.split('|'); }).filter(vale), o = { g: g, n: l.length, sim: 0, onda: {}, nao: 0, velho: 0, d4: 0 };
+    l.forEach(function (a) { var h = noRom(a); if (h) { o.sim++; o.onda[h[0]] = (o.onda[h[0]] || 0) + 1; } else { var n = dias(a); o.nao++; if (n > o.velho) o.velho = n; if (n >= 4) o.d4++; } });
+    ABRE.romBk = ['Atrasados roteirizados hoje', [g], function (a) { return vale(a) && noRom(a); }]; ABRE.semBk = ['Atrasados não roteirizados', [g], function (a) { return vale(a) && !noRom(a); }];
+    return o;
   }
 
   /* ---------- já veio leitura disto alguma vez? Fica guardado neste aparelho ---------- */
@@ -109,7 +147,7 @@
   Object.assign(ABRE, { pVolta: ['Voltaram da rota e não foram recebidos', ['!volta']], pEnd: ['Endereço errado, ainda não resolvido', ['!endereco']], pNao: ['No hub e sem bipe na última contagem', ['!naoBip']], pXpt: ['XPT no piso', ['!xpt']], pMob: ['Mobile Hub no piso', ['!mobile']], pVelho: ['No hub desde outro dia', ['!velhos']], pRem: ['Removidos da rota e ainda no hub', ['!removidos']] });
   Object.keys(REM).forEach(function (k) { ABRE['prem_' + k] = ['Removidos e ainda no hub: ' + REM[k][0].toLowerCase(), ['!removidos'], function (a) { return a[2] === k; }]; });
   /* aba dona de cada lista de BRs. Quem recebeu só algumas abas (gia-modulos.js) vê o número no cartão, mas só abre a lista de aba que tem */
-  var DONA = { parados: 'parados', d4: 'parados', d23: 'parados', semBipe: 'parados', alerta: 'fila', semrota: 'fila', comrota: 'fila', soc: 'reversa', devolucao: 'reversa', liquidacao: 'reversa', reversa: 'reversa', stf: 'reversa', insucesso: 'voltas', endereco: 'voltas', pVolta: 'voltas', pEnd: 'voltas', pRem: 'removidos', pNao: 'pendentes', pXpt: 'pendentes', pMob: 'pendentes', pVelho: 'pendentes', removidos: 'removidos', naocoube: 'removidos' };
+  var DONA = { romBk: 'fila', semBk: 'fila', parados: 'parados', d4: 'parados', d23: 'parados', semBipe: 'parados', alerta: 'fila', semrota: 'fila', comrota: 'fila', soc: 'reversa', devolucao: 'reversa', liquidacao: 'reversa', reversa: 'reversa', stf: 'reversa', insucesso: 'voltas', endereco: 'voltas', pVolta: 'voltas', pEnd: 'voltas', pRem: 'removidos', pNao: 'pendentes', pXpt: 'pendentes', pMob: 'pendentes', pVelho: 'pendentes', removidos: 'removidos', naocoube: 'removidos' };
   function podeAba(id) { var m = global.GIA_MODULOS; return !(m && m.podeAba) || m.podeAba('view-inventario', id); }
   /* a aba que libera a lista: '' = sem trava (a lista de roteirizar é da própria aba aberta) */
   function dona(g) { return g === 'pool' ? '' : DONA[g] || (/^p?rem_/.test(g) ? 'removidos' : 'tratativas'); }
@@ -125,6 +163,7 @@
   var PSIT = { r: 'Já está numa rota que ainda não saiu', t: 'Já está numa TO que ainda não saiu', v: 'Voltou da rota e não foi recebido', d: 'Devolução iniciada no SPX' };
   var destino = function (d) { var p = String(d || '').split('-'), n = p.slice(1).join('-'); return p[0] === 'XPT' ? 'XPT ' + n : p[0] === 'MB' ? 'Mobile Hub ' + (n === 'anastacio' ? 'Anastácio' : n.charAt(0).toUpperCase() + n.slice(1)) : p[0] === 'OUTRO' ? 'Destino em outro hub' : 'Destino LM Campo Grande'; };
   function detalhe(g, a) {
+    var hr = g === 'parados' || g === '!velhos' ? noRom(a) : null; if (hr) return ['Roteirizado hoje: ' + hr[0] + (hr[1] ? ', gaiola ' + hr[1] : '') + (hr[2] ? ', ' + hr[2] : '')].concat(g === '!velhos' ? ['No hub desde ' + dm(a[1]) + ', ' + faz(a[1])] : [tempo(a[1]) ? tempo(a[1]) + ' no hub' : 'Tempo no hub: —', a[3] ? 'Bipou: ' + a[3] : 'Quem bipou: —']);
     if (g === '!volta') return ['Voltou em ' + dm(a[1]) + ', ' + faz(a[1]) + ', e não foi recebido de volta', 'Motivo: ' + motivo(a[2])[0]].concat(Number(a[3]) > 1 ? 'Já voltou ' + a[3] + ' vezes' : []);
     if (g === '!endereco') return ['Marcado em ' + dm(a[1]) + ', ' + faz(a[1]), 'Motivo: ' + motivo(a[2])[0], a[3] === 'v' ? 'Ainda não foi recebido de volta' : PSIT[a[3]] || 'Já foi recebido no hub'];
     if (g === '!removidos') return ['Removido em ' + dm(a[1]) + ', ' + faz(a[1]) + ', e ainda no hub', 'Motivo: ' + (REM[a[2]] || REM.outro)[0]];
@@ -135,13 +174,22 @@
     if (g === 'semBipe') return [a[2] && S.lista && a[2] < S.lista.dia ? 'Já faltava na contagem de ' + dm(a[2]) : 'Faltou só nesta contagem'];
     return [[tempo(a[1]) ? tempo(a[1]) + ' no hub' : 'Tempo no hub: —', SIT[a[4]] || '', !a[8] || a[8] === 'piso' ? (ACAO[a[2]] || ACAO.outra)[1] : ''].filter(Boolean).join(' · ')].concat(g === 'parados' ? rotaDe(a) : [], a[3] ? 'Bipou: ' + a[3] : 'Quem bipou: —').filter(Boolean);
   }
+  /* texto de busca de cada linha: montado uma vez por lista. Muda sozinho quando chega lista nova ou o romaneio troca (cruza() devolve outro objeto) */
+  var BT = new Map(), BTx = null;
+  function textoDe(x) { var c = cruza(), k = x[0] + '|' + x[1].join('|'), t; if (BTx !== c || BT.size > 20000) { BTx = c; BT.clear(); } t = BT.get(k); if (t == null) BT.set(k, t = (x[1][0] + ' ' + detalhe(x[0], x[1]).join(' ')).toUpperCase()); return t; }
+  /* o que a lista já sabe do BR, para mostrar na hora enquanto o SPX responde */
+  function daLista(br) {
+    var A = S.ab.g && ABRE[S.ab.g], d = null; if (!A) return '';
+    A[1].some(function (g) { var v = S.br[g] && S.br[g].v, m = v && (',' + (v.br || '')).split(',' + br + '|')[1]; if (m != null) d = detalhe(g, [br].concat(m.split(',')[0].split('|'))); return d; });
+    return d ? '<div class="fm-glass" style="margin-bottom:12px"><div class="fm-gt">O que o G.ia já sabe</div>' + d.map(function (z) { return '<div style="font-size:14px;line-height:1.7">' + esc(z) + '</div>'; }).join('') + '</div>' : '';
+  }
   function corpoLista() {
     var A = ABRE[S.ab.g], falta = false, erro = false, corte = 0, it = [];
     A[1].forEach(function (g) { carregaBR(g); var x = S.br[g]; if (!x || x.busy && !x.v) falta = true; else if (x.erro) erro = true; else { if (x.v.cortado) corte = 1; String(x.v.br || '').split(',').filter(Boolean).forEach(function (b) { var a = b.split('|'); if (!A[2] || A[2](a)) it.push([g, a]); }); } });
     if (falta) return ['—', nota('Carregando os BRs…')];
     if (erro) return ['—', aviso('Não deu para carregar os BRs agora. Tentando de novo.')];
     if (A[1].length > 1) it.sort(function (a, b) { return (Number(b[1][1]) || 0) - (Number(a[1][1]) || 0); });
-    var q = S.q.toUpperCase().trim(), l = q ? it.filter(function (x) { return (x[1][0] + ' ' + detalhe(x[0], x[1]).join(' ')).toUpperCase().indexOf(q) >= 0; }) : it;
+    var q = S.q.toUpperCase().trim(), l = q ? it.filter(function (x) { return textoDe(x).indexOf(q) >= 0; }) : it;
     S.copia = l.map(function (x) { return x[1][0]; }).join('\n');
     return [nf(it.length) + (corte ? ' primeiros' : ''), '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input class="form-control" id="inv-piso-q" placeholder="Final do BR, OPS ou motivo" value="' + esc(S.q) + '" oninput="GIA_INV_PISO.busca(this.value)" style="max-width:280px"><button type="button" class="btn btn-secondary btn-sm" onclick="GIA_INV_PISO.copia()">Copiar ' + nf(l.length) + ' BRs</button></div>' +
       '<div class="fm-glass">' + (l.slice(0, S.ab.max || 100).map(function (x) { var a = x[1], d = detalhe(x[0], a); return '<button type="button" onclick="GIA_INV_PISO.verBR(\'' + esc(a[0]) + '\')" class="ip-l"><span><b style="font-family:monospace;font-size:15px">' + esc(a[0]) + '</b><br><small style="color:#fdba74">' + esc(d[0]) + '</small>' + d.slice(1).map(function (z) { return '<br><small style="color:' + (/^Alerta/.test(z) ? '#fca5a5;font-weight:700' : 'var(--text-muted)') + '">' + esc(z) + '</small>'; }).join('') + '</span><span aria-hidden="true" style="color:var(--text-muted)">›</span></button>'; }).join('') || '<div style="padding:10px;color:var(--text-muted)">Nenhum BR.</div>') + '</div>' +
@@ -201,7 +249,7 @@
     if (x.st === 'busca') h += '<div class="ip-b">' + (v ? 'Atualizando no SPX. Abaixo está a consulta anterior.' : 'Consultando o SPX agora. Leva de 20 segundos a 1 minuto.') + '</div>';
     if (x.st === 'falha') h += aviso(esc(x.erro) + (v ? ' Abaixo está a última consulta guardada.' : ''));
     var bt = x.st === 'busca' ? '' : '<button type="button" class="btn btn-secondary btn-sm" onclick="GIA_INV_PISO.verBR(\'' + S.ab.br + '\',1)">Consultar de novo</button>';
-    if (!v) return h + bt;
+    if (!v) return h + daLista(S.ab.br) + bt;
     var ev = [].concat(v.ev || []).filter(Boolean), q = new Date(v.at);
     h += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><span style="font-size:13px;color:var(--text-muted)">Consultado no SPX <b style="color:var(--text-main)">' + quando(q.toISOString()) + '</b></span>' + bt + '</div>';
     if (!ev.length) return h + aviso('O histórico deste BR veio vazio do SPX. Confira direto no SPX.');
@@ -230,7 +278,7 @@
   function parados() { var i = S.lista && S.lista.idade; return i ? { d1: i.d1 || 0, d2: i.d2 || 0, d4: (i.d4 || 0) + (i.d8 || 0), tot: (i.d1 || 0) + (i.d2 || 0) + (i.d4 || 0) + (i.d8 || 0) } : null; }
   /* 1) entrada do dia: conta pronta do GIA_ONDAS, a mesma da Visão Geral */
   function entrada() {
-    var M = null; try { M = global.GIA_ONDAS && global.GIA_ONDAS.model(); } catch (_) {} var on = M ? M.ondas.filter(function (o) { return o.loaded; }) : [];
+    var M = null; try { M = global.GIA_ONDAS && global.GIA_ONDAS.model(); } catch (_) {} var on = M ? M.ondas.filter(function (o) { return o.loaded; }) : []; S.ondas = on; S.modelo = M;
     if (!on.length) return { rom: null, falta: null, bkl: null };
     var lidas = on.filter(function (o) { return o.falta != null; }), som = function (a, f) { return a.reduce(function (t, o) { return t + (Number(o[f]) || 0); }, 0); }, sem = on.reduce(function (t, o) { return t + (o.faltaLeitura || []).length; }, 0);
     return { rom: som(on, 'romaneio'), porOnda: on.map(function (o) { return o.id + ' ' + nf(o.romaneio); }).join(' · '), falta: lidas.length ? som(lidas, 'falta') : null, faltaOnda: lidas.map(function (o) { return o.id + ' ' + nf(o.falta); }).join(' · '), sem: sem, bkl: som(on, 'backlogRom') };
@@ -290,16 +338,73 @@
     if (!R || R.dia < dia(Date.now() - D)) l.push('Removidos da rota ontem: esperando a vez.'); else if (R.n == null) l.push('Removidos da rota ontem: ' + nf(R.rotasLidas) + ' de ' + nf(R.rotas) + ' rotas.'); else if (R.lidos < Math.min(R.n, 3000)) l.push('Motivo dos removidos: ' + nf(R.lidos) + ' de ' + nf(R.n) + '.');
     return l.length ? '<div class="fm-kpi ip-ca"><small>Ainda carregando do SPX</small><ul>' + l.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '';
   }
-  /* ordem pedida pelo Giovani: entrada, backlog, triagem, removidos. O detalhe de cada bloco fica na aba dele */
+  /* o que foi bipado no piso na última contagem, cada BR uma vez. O SPX põe cada BR num grupo só: backlog, rota ou hub errado, exceção ou liquidação.
+   * O grupo 4 (já processado durante a contagem) fica fora; a reversa já está dentro do backlog. */
+  function noPisoBR() {
+    var t = S.lista && S.lista.tipo; if (!t || t[1] == null) return null;
+    var g = { bkl: Number(t[1]) || 0, hub: Number(t[2]) || 0, exc: Number(t[5]) || 0, liq: Number(t[6]) || 0, proc: Number(t[4]) || 0 }; g.n = g.bkl + g.hub + g.exc + g.liq; return g;
+  }
+  /* Conta do dia (regra do Giovani, 26/12/2026): a receber = o que vem nas carretas + o que já está no hub, cada BR uma vez.
+   *   Roteirizados = todo o romaneio, separado em carretas e backlog (LH Trip BACKLOG, ou carreta antiga que só deixou sobra).
+   *   Sem rota = XPT previsto + não roteirizados do arquivo (aba Collection Pool menos Romaneio, só BR e LH) + bipados no piso que não estão no arquivo.
+   *   XPT previsto = pacotes da carreta no SPX menos os que o arquivo traz dela (regras 13 e 16 do REGRAS-GIA.md). O XPT não vem no arquivo. No fim de semana pode ter OFF junto.
+   * Parte sem leitura fica null e entra em "falta": sem todas as partes não há total. */
+  var CD = { k: null, v: null };
+  function contaDia() {
+    var on = (S.ondas || []).filter(function (o) { return !(global.GIA_ROM_REPETIDO || {})[o.id]; }), T = {}, G = global.GIA_ONDAS || {}, lk = G.lhKey || function (x) { return String(x || '').toUpperCase().replace(/\s/g, ''); }; try { T = global.GIA_INV_ROM().turnos || {}; } catch (_) {}
+    var L = S.br.piso && S.br.piso.v, hoje = dia(Date.now()), usa = L && L.br && !L.cortado && S.lista && L.id === S.lista.id ? L.br : null, W = on.map(function (o) { var t = T[o.id] || {}; return [o, t.pacotes || [], (t.importStats || {}).naoRot]; });
+    var k = [].concat.apply([usa, hoje, S.lista && S.lista.dia], W.map(function (w) { return [w[1], w[2], JSON.stringify([w[0].sobraLH, w[0].parcial, w[0].porNome, (w[0].lhs || []).map(function (i) { return [i.lhId, i.pt, i.prev]; })])]; }));
+    if (CD.k && CD.k.length === k.length && CD.k.every(function (x, i) { return x === k[i]; })) return CD.v;
+    var u = new Set(), f = new Set(), c = { rom: 0, bk: 0, nr: 0, nrBk: 0, xpt: 0, piso: null, dup: 0, falta: [], rot: 'XPT' }, ehBk = function (o, lh) { return /backlog/i.test(lh) || !!(o.sobraLH && o.sobraLH[lk(lh)]); };
+    W.forEach(function (w) { w[1].forEach(function (p) { var b = lk(p.spxTn); if (!b || u.has(b)) return; u.add(b); if (ehBk(w[0], p.lhTrip || '')) c.bk++; }); }); c.rom = u.size;
+    if (W.some(function (w) { return w[2] == null; })) c.nr = null;
+    if (W.some(function (w) { return !(w[0].lhs || []).length || w[0].parcial || w[0].porNome || w[0].lhs.some(function (i) { return i.pt == null; }); })) c.xpt = null;
+    W.forEach(function (w) {
+      var o = w[0], n = {};
+      if (w[2]) w[2].split(',').forEach(function (x) { var a = x.split('|'), b = a[0]; if (!b) return; n[lk(a[1])] = (n[lk(a[1])] || 0) + 1; if (u.has(b) || f.has(b)) return; f.add(b); if (c.nr != null) { c.nr++; if (ehBk(o, a[1] || '')) c.nrBk++; } });
+      if (c.xpt != null && c.nr != null) o.lhs.forEach(function (i) { c.xpt += Math.max(0, i.pt - (i.prev || 0) - (n[lk(i.lhId)] || 0)); });
+      try { if (G.rotuloExc && /OFF/.test(G.rotuloExc(o, S.modelo))) c.rot = 'XPT + OFF'; } catch (_) {}
+    });
+    if (c.nr == null) c.xpt = null;
+    /* contagem de hoje já pode ter XPT das carretas de hoje (3º campo "x"): ele está no previsto e não conta de novo */
+    if (usa && u.size) { c.piso = 0; usa.split(',').forEach(function (x) { var a = x.split('|'); if (!a[0] || a[1] === '4') return; if (u.has(a[0])) c.dup++; else if (!f.has(a[0]) && !(a[2] === 'x' && S.lista.dia === hoje)) c.piso++; }); }
+    if (c.xpt == null) c.falta.push(c.nr == null ? 'a lista de não roteirizados do arquivo' : 'o total de pacotes de todas as carretas'); if (c.piso == null) c.falta.push('a lista de BRs da contagem do piso');
+    c.semRota = c.falta.length ? null : c.xpt + c.nr + c.piso; c.total = c.semRota == null ? null : c.rom + c.semRota; c.hub = c.semRota == null ? null : c.bk + c.nrBk + c.piso;
+    CD = { k: k, v: c }; return c;
+  }
+  function destaque(E, rp) {
+    var g = noPisoBR(), rep = rp && rp.filter(function (x) { return x[0] === 'Total backlog'; })[0], tem = E.rom != null; if (!g && !tem) return '';
+    if (tem && g) carregaBR('piso');
+    var c = tem ? contaDia() : null; S.noRom = c && c.piso != null ? c.dup : null;     // backlog que já veio no romaneio, BR por BR: aparece no bloco dos atrasados
+    var dif = g && rep && typeof rep[1] === 'number' && (S.lista.conts || []).length > 1 && String(rep[5]).indexOf(dm(S.lista.dia)) >= 0 ? rep[1] - g.bkl : 0;
+    var parte = function (n, t, l) { return '<div><b>' + nf(n) + '</b><strong>' + t + '</strong><ul>' + l.map(function (x) { return '<li><span>' + x[1] + '</span><i>' + nf(x[0]) + '</i></li>'; }).join('') + '</ul></div>'; }, de = g ? [[g.bkl, 'backlog, com a reversa'], [g.hub, 'outro hub ou rota errada'], [g.exc, 'exceções'], [g.liq, 'liquidação']].filter(function (x) { return x[0]; }).map(function (x) { return nf(x[0]) + ' ' + x[1]; }).join(' · ') : '';
+    var rom = c && c.rom ? c.rom : E.rom;
+    return '<div class="fm-kpi ip-dd"><small>' + (tem ? 'Total a receber hoje' : 'Recebidos sem roteirização') + '</small><b>' + (tem ? nf(c.total) : nf(g.n)) + '</b><span>' +
+      (!tem ? 'Tudo que foi bipado no piso, cada BR uma vez. Sem romaneio carregado hoje.' : c.total != null ? 'Das carretas ' + nf(c.total - c.hub) + ' · já no hub ' + nf(c.hub) + '. O XPT é previsão.' : 'Sem total por enquanto. Falta ' + esc(c.falta.join(' e ')) + '.') + '</span>' +
+      (tem ? '<div class="ip-pt">' + parte(rom, 'Roteirizados', c.rom ? [[c.rom - c.bk, 'Das carretas'], [c.bk, 'Do backlog']] : []) + parte(c.semRota, 'Sem rota', [[c.xpt, c.rot + ' previsto'], [c.nr, 'Não roteirizados do arquivo'], [c.piso, 'No piso e fora do arquivo']]) + '</div>' : '') +
+      (g ? '<span class="ip-o">Piso pela contagem de ' + dm(S.lista.dia) + ': ' + de + '.' + (dif > 0 ? ' O reporte mostra ' + nf(rep[1]) + ' de backlog porque ' + nf(dif) + ' BRs foram bipados nas duas contagens.' : '') + '</span>' : '') + '</div>';
+  }
+  function xptTO() { try { var X = global.GIA_DESC && GIA_DESC.state && GIA_DESC.state.npAt ? GIA_DESC.xptConta() : null; return X ? X.emTo : null; } catch (_) { return null; } }
+  /* rotas que não saíram: a mesma lista vista por dois lados, o motivo (o SPX mostra motorista ou não) e a conferência na mesa. Cada lado soma o total; os dois não se somam */
+  function rotasDe() {
+    var g = { com: [], sem: [], conf: [], falta: [], nao: [] }; if (!S.np) return null;
+    S.np.l.forEach(function (x) { (x.m ? g.com : g.sem).push(x); (x.conf === 1 ? g.conf : x.conf === 0 ? g.falta : g.nao).push(x); }); return g;
+  }
   function resumo() {
-    var E = entrada(), cont = S.lista ? 'Contagem do piso de ' + dm(S.lista.dia) : '';
-    return origem() + carregando() + bloco('1. Entrada do dia', [
-      cartao(E.rom, 'Roteirizados no romaneio', E.rom == null ? 'Nenhum romaneio carregado hoje.' : E.porOnda, '', "GIA_INV_PISO.ir('view-romaneio')"),
-      cartao(E.falta, 'Pacotes das LHs a processar', E.falta == null ? 'Sem leitura das LHs.' : E.faltaOnda + (E.sem ? ' · ' + E.sem + ' LH sem leitura, fora desta conta' : ''), E.falta ? 'Descarregar primeiro a carreta que chegou antes.' : '', "GIA_INV_PISO.ir('view-descarga')", 'warn'),
-      cartao(S.pool && S.pool.n, 'Esperando roteirizar no SPX', S.pool ? 'Lista de roteirizar, lida ' + quando(S.pool.at) : 'Sem leitura da lista de roteirizar.', '', vai('atrasados'), 'warn')], '', 'Hoje, ' + dm(dia(Date.now()))) +
-      bloco('2. Backlog, o que entrou primeiro sai primeiro', [C.alerta(), C.semrota(), C.d4(), cartao(E.bkl, 'Backlog dentro do romaneio', E.bkl == null ? 'Nenhum romaneio carregado hoje.' : 'Já está somado nos roteirizados.', '', vai('backlog'))], 'fila', cont) +
-      bloco('3. Triagem dos erros', [C.liquidacao(), cartao(somaReversa(), 'Reversa', 'Voltam para o SoC ou para o vendedor.', 'Separar e despachar.', ab('reversa')), C.avaria(), C.outroHub(), C.endereco(), C.naocoube(), C.entregues(), C.naoRecebido(), C.insucesso(), C.xpt(), C.stf()], 'tratativas', cont + (cont && S.rua ? ' · quem voltou da rota: ' + dm(S.dia) : '')) +
-      bloco('4. Removidos da rota', [C.pendRem(), C.removidos()], 'removidos', S.rem ? 'Último dia lido: ' + dm(S.rem.dia) : '') +
+    var E = entrada(), cont = S.lista ? 'Contagem do piso de ' + dm(S.lista.dia) : '', G = rotasDe(), B = E.rom != null ? backlogBR() : null, T = global.GIA_INV_TURNO, rp = T && T.resumo ? T.resumo(redesenha) : null, topo = destaque(E, rp);
+    var pac = function (l) { return nf(l.reduce(function (t, x) { return t + x.q; }, 0)) + ' pacotes'; }, temConf = G && G.nao.length < S.np.l.length;
+    return topo + carregando() + (rp ? bloco('1. Números do reporte', rp.map(function (x) { return cartao(x[1], x[0], x[2] + (x[5] ? ' · ' + x[5] : ''), '', vai('turno')); }), 'turno', 'Os que vão para os gestores') : '') +
+      origem() + bloco('2. Atrasados, o que entrou primeiro sai primeiro', [B && cartao(B.sim, 'Atrasados roteirizados hoje', 'De ' + nf(B.n) + (S.fifo && !S.fifo.rotasLidas && B.g === 'parados' ? ' atrasados.' : ' que estavam sem rota.') + (B.sim ? ' ' + ['AM1', 'AM2', 'PM'].filter(function (o) { return B.onda[o]; }).map(function (o) { return o + ' ' + nf(B.onda[o]); }).join(' · ') + '.' : ''), 'Ver onda e gaiola de cada um.', ab('romBk'), 'ok') || '', B && cartao(B.nao, 'Atrasados não roteirizados', B.nao ? 'Fora do romaneio de hoje. O mais antigo está há ' + nf(B.velho) + (B.velho === 1 ? ' dia.' : ' dias.') + (B.d4 ? ' ' + nf(B.d4) + ' com 4 dias ou mais.' : '') : 'Todos entraram no romaneio.', 'Roteirizar, do mais antigo para o mais novo.', ab('semBk'), 'bad') || '', B ? '' : C.semrota(), C.d4(), C.alerta(), cartao(S.noRom != null ? S.noRom : E.bkl, 'Backlog dentro do romaneio', E.bkl == null ? 'Nenhum romaneio carregado hoje.' : S.noRom != null ? 'Estavam no piso e foram roteirizados hoje. Já contam nos roteirizados.' : 'Já está somado nos roteirizados.', '', vai('backlog'))], 'fila', cont) +
+      bloco('3. Chega hoje', [
+      cartao(E.rom == null ? 'Sem romaneio' : E.rom, 'Roteirizados no romaneio', E.rom == null ? 'Nenhum carregado hoje. Em dia sem processo é normal.' : E.porOnda, '', "GIA_INV_PISO.ir('view-romaneio')"),
+      cartao(E.falta, 'Pacotes das LHs a processar', E.falta == null ? 'Sem leitura das LHs.' : E.faltaOnda + (E.sem ? ' · ' + E.sem + ' LH sem leitura, fora desta conta' : ''), E.falta ? 'Descarregar primeiro a carreta que chegou antes.' : '', "GIA_INV_PISO.ir('view-descarga')", 'warn')], '', 'Hoje, ' + dm(dia(Date.now()))) +
+      bloco('4. Já está no piso e pode sair', (G ? [cartao(S.np.l.length, 'Rotas que não saíram', pac(S.np.l) + ', de outros dias. Não voltam no romaneio.' + (temConf ? ' Conferidas na mesa: ' + nf(G.conf.length) + ' · sem conferir: ' + nf(G.falta.length) + (G.nao.length ? ' · sem leitura da conferência: ' + nf(G.nao.length) : '') + '.' : ' Conferidas ou sem conferir: ainda sem leitura desses dias.'), '', '', 'bad'),
+        cartao(G.sem.length, 'Sem motorista', pac(G.sem) + '. Fazem parte das rotas que não saíram.', 'Pedir motorista à frota.', '', 'warn'), cartao(G.com.length, 'Com motorista escalado', pac(G.com) + '. O SPX mostra um motorista na rota, e ela ainda está no piso.', 'Confirmar o motorista e expedir.', '', 'warn')] : []).concat([
+        cartao(S.pool && S.pool.n, 'Esperando roteirizar no SPX', S.pool ? 'Sem rota. Lista lida ' + quando(S.pool.at) + '.' : 'Sem leitura da lista de roteirizar.', '', vai('atrasados'), 'warn'),
+        cartao(xptTO(), 'XPT em TO no piso', 'De todos os dias, até sair.', 'Mandar na próxima saída do XPT.', '', 'warn')]), '', S.np ? 'Rotas lidas ' + quando(S.np.at) + ' · fora do total' : '') +
+      bloco('5. Está no piso, mas não pode sair', [cartao(somaReversa(), 'Reversa', 'Voltam para o SoC ou para o vendedor.', 'Separar e despachar.', ab('reversa')), C.outroHub(), C.liquidacao(), C.avaria(), C.stf()], 'reversa', cont ? cont + ' · já dentro do total' : '') +
+      bloco('6. Triagem dos erros', [C.endereco(), C.naocoube(), C.entregues(), C.naoRecebido(), C.insucesso()], 'tratativas', cont + (cont && S.rua ? ' · quem voltou da rota: ' + dm(S.dia) : '')) +
+      bloco('7. Removidos da rota', [C.pendRem(), C.removidos()], 'removidos', S.rem ? 'Último dia lido: ' + dm(S.rem.dia) : '') +
       nota('Toque num cartão para ver os BRs. Um BR pode estar em mais de um cartão, então não some os números.');
   }
   function telaFila() {
@@ -372,7 +477,7 @@
   }
   var TELA = { resumo: resumo, pendentes: telaPendentes, fila: telaFila, parados: telaParados, tratativas: telaTratativas, voltas: telaVoltas, reversa: telaReversa, emrota: telaRua, removidos: telaRemovidos, contagens: telaContagens };
   /* tamanhos do cartão clicável; cor e vidro vêm do FM. No celular, dois por linha */
-  var CSS = '.ip-t small{display:block;font-size:12px;color:var(--text-muted);margin-top:2px}.ip-ca{margin-bottom:12px;font-size:13px}.ip-ca ul{margin:6px 0 0;padding-left:18px;line-height:1.6}.ip-t .btn{white-space:nowrap}.ip-g+.fm-gridc2,.ip-g+.it-m,#inv-turno .ip-g{margin-top:12px}.ip-t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 2px 8px;font-size:14px;min-height:30px}.ip-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}.ip-k{box-sizing:border-box;display:flex;flex-direction:column;width:100%;min-width:0}.ip-k span{line-height:1.4}.ip-k em{font-style:normal;font-size:12px;line-height:1.4;margin-top:auto;padding-top:8px;color:var(--text-main)}@media (max-width:820px){.ip-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ip-k{padding:12px}.fm-kpi.ip-k b{font-size:23px}.ip-k small{overflow-wrap:anywhere}}';
+  var CSS = '.ip-dd{margin-bottom:12px;border-color:#fb923c}.ip-dd>b{font-size:34px;color:#fb923c}.ip-pt{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.ip-pt>div{border-left:3px solid #38bdf8;padding-left:10px}.ip-pt>div+div{border-color:#fbbf24}.ip-dd .ip-pt b{display:block;font-size:26px;line-height:1.2;color:var(--text-main)}.ip-pt strong{display:block;font-size:14px}.ip-pt ul{list-style:none;margin:6px 0 0;padding:0}.ip-pt li{display:flex;justify-content:space-between;gap:8px;max-width:300px;font-size:13px;line-height:1.35;padding:2px 0}.ip-dd .ip-pt li span{margin:0;font-size:13px;line-height:1.35}.ip-pt i{font-style:normal;font-weight:700}.ip-dd .ip-o{display:block;margin-top:8px}.ip-t small{display:block;font-size:12px;color:var(--text-muted);margin-top:2px}.ip-ca{margin-bottom:12px;font-size:13px}.ip-ca ul{margin:6px 0 0;padding-left:18px;line-height:1.6}.ip-t .btn{white-space:nowrap}.ip-g+.fm-gridc2,.ip-g+.it-m,#inv-turno .ip-g{margin-top:12px}.ip-t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 2px 8px;font-size:14px;min-height:30px}.ip-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}.ip-k{box-sizing:border-box;display:flex;flex-direction:column;width:100%;min-width:0}.ip-k span{line-height:1.4}.ip-k em{font-style:normal;font-size:12px;line-height:1.4;margin-top:auto;padding-top:8px;color:var(--text-main)}@media (max-width:820px){.ip-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ip-k{padding:12px}.fm-kpi.ip-k b{font-size:23px}.ip-k small{overflow-wrap:anywhere}}';
 
   if (global.document) { var est = global.document.createElement('style'); est.id = 'ip-css'; est.textContent = CSS; global.document.head.appendChild(est); }
   global.GIA_INV_PISO = {
