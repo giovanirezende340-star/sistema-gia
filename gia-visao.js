@@ -53,25 +53,28 @@
       det: function () { var a = todas.filter(am);
         return nums([['Descarregando', L.desc.length], ['No pátio', L.patio.length], ['Em viagem', L.estrada.length], ['Descarregadas', L.fins.length]]) + h2('Carretas de hoje') + tab(cab, hoje.map(linha), 'Nenhuma carreta de hoje.') + (a.length ? h2('Já são de amanhã (fora da conta)') + tab(cab, a.map(linha), '') : ''); } };
   }
-  /* ---------- 3. XPT: pacotes postos em TO hoje × o que ainda está sem TO na pool ---------- */
+  /* ---------- 3. XPT: o que saiu hoje + o que está em TO no piso, de qualquer dia, × o que ainda está sem TO. Regra do Giovani (25/12/2026): o que sobra soma com o do dia até sair ---------- */
   function xpt() {
-    var m = global.GIA_DESC.merged(), dia = typeof giaDayKey === 'function' ? giaDayKey() : '', d0 = Date.parse(dia + 'T00:00:00-04:00') / 1000, tos = (m.xpt || []).filter(function (t) { return t.q > 0 && t.c >= d0; });
+    var m = global.GIA_DESC.merged(), C = global.GIA_DESC.xptConta(), tos = C.saiu.concat(C.abertas);
     try { global.GIA_ONDAS.bindPool(); } catch (_) {}
-    var p = global.GIA_ONDAS.state.pool, H = global.GIA_DESC.health(), f = m.at ? soma(tos, function (t) { return t.q; }) : null, falta = p ? Number(p.xpt || 0) : null, nc = function (k) { return String(k || '').replace(/^XPT[_-](MS[_-])?/i, '').replace(/_\d+$/, '').replace(/_/g, ' ').trim(); };
+    var P = global.GIA_ONDAS.poolPiso(), p = P && P.p, H = global.GIA_DESC.health(), lido = Math.max(H.desde || 0, global.GIA_DESC.state.npAt || 0), f = m.at || tos.length ? soma(tos, function (t) { return t.q; }) : null, falta = P ? P.semTo : null, nc = function (k) { return String(k || '').replace(/^XPT[_-](MS[_-])?/i, '').replace(/_\d+$/, '').replace(/_/g, ' ').trim(); };
     var ops = {}, exs = {}, cid = {}, semEx = 0; tos.forEach(function (t) { var c = nc(t.dest || t.cod), x = cid[c] || (cid[c] = { n: 0, q: 0, e: 0, p: 0 }); x.n++; x.q += t.q; ops[t.op || 'não informado'] = (ops[t.op || 'não informado'] || 0) + t.q; if (t.f > 0) { x.e += t.q; if (t.ex) exs[t.ex] = (exs[t.ex] || 0) + t.q; else semEx += t.q; } });
     if (p) Object.keys(p.estacao || {}).forEach(function (k) { if (!/^XPT/i.test(k)) return; var c = nc(k); (cid[c] = cid[c] || { n: 0, q: 0, e: 0, p: 0 }).p += Number(p.estacao[k]) || 0; });
     if (semEx) exs['não informado pelo SPX'] = semEx; var ul = tos.slice().sort(function (a, b) { return b.c - a.c; })[0];
-    return { id: 'xpt', t: 'XPT', un: 'pacotes em TO', feito: f, meta: f != null && falta != null ? f + falta : null, at: Math.min(H.desde || 0, p ? Date.parse(p.at) || 0 : H.desde || 0), lim: 35, view: 'view-xpt', quem: ul ? 'Última TO: ' + esc(opNome(ul.op) || 'operador não informado') : 'nenhuma TO de XPT hoje', nota: falta == null ? 'aguardando a leitura da pool para saber quanto falta' : '',
-      det: function () { return nums([['TOs feitas', nf(tos.length)], ['Já expedido', nf(soma(tos, function (t) { return t.f > 0 ? t.q : 0; }))], ['Em TO, ainda no piso', nf(soma(tos, function (t) { return t.f > 0 ? 0 : t.q; }))], ['Sem TO', nf(falta)]]) +
+    return { id: 'xpt', t: 'XPT', un: 'pacotes em TO', feito: f, meta: f != null && falta != null ? f + falta : null, at: Math.min(lido, p ? Date.parse(p.at) || 0 : lido), lim: 35, view: 'view-xpt', quem: ul ? 'Última TO: ' + esc(opNome(ul.op) || 'operador não informado') : 'nenhuma TO de XPT hoje', piso: f == null ? null : C.emTo + (falta || 0), conta: C, semTo: falta,
+      nota: [f == null ? '' : 'No piso: ' + nf(C.emTo + (falta || 0)) + (C.antes ? ', sendo ' + nf(C.antes) + ' em TO de outros dias' : ''), falta == null ? 'aguardando a leitura da pool para saber quanto falta' : P.velha ? 'sem TO: leitura de ' + P.quando : ''].filter(Boolean).join(' · '),
+      det: function () { return nums([['No piso, total', nf(C.emTo + (falta || 0))], ['Em TO, de outros dias', nf(C.antes)], ['Em TO, de hoje', nf(C.hoje)], ['Sem TO', nf(falta)], ['Já saiu hoje', nf(C.saiuHoje)]]) +
         h2('Por cidade') + tab(['Cidade', 'TOs', 'Em TO', 'Expedido', 'Falta pôr em TO'], Object.keys(cid).sort(function (a, b) { return cid[b].q + cid[b].p - cid[a].q - cid[a].p; }).map(function (c) { var x = cid[c]; return ['<b>' + esc(c) + '</b>', nf(x.n), nf(x.q), nf(x.e), p ? nf(x.p) : '—']; }), 'Nenhum XPT hoje.') +
         h2('Quem pôs na TO') + tab(['OPS e nome', 'Pacotes'], rank(ops).map(function (x) { return [esc(opNome(x[0])), nf(x[1])]; }), 'Ninguém ainda.') + h2('Quem expediu') + tab(['OPS e nome', 'Pacotes'], rank(exs).map(function (x) { return [esc(opNome(x[0])), nf(x[1])]; }), 'Nada expedido ainda.'); } };
   }
   /* ---------- 4. Backlog: bipe vermelho × backlog da dashboard do romaneio ---------- */
   function bkl(cs) {
     var b = global.GIA_ONDAS.bipStats(), ks = Object.keys(cs), meta = soma(ks, function (k) { return cs[k].backlog; }) || null, ops = b ? rank(b.ops || {}) : [], k = b && b.spx, hs = b ? Object.keys(b.horas || {}).sort() : [];
+    /* o que está no piso fica de um dia para o outro, com a hora da leitura; só o bipado do dia zera */
+    var B = global.GIA_ONDAS.bkPiso ? global.GIA_ONDAS.bkPiso() : null, piso = B ? [['No piso, em rotas pendentes', nf(B.n)], ['Lido em', esc(B.quando)]] : null;
     return { id: 'bkl', t: 'Backlog', un: 'pacotes bipados', feito: b ? b.n : null, meta: meta, at: b ? b.ult : 0, lim: 130, view: 'view-inventario', sub: 'backlog', quem: ops.length ? 'Mais bipou: ' + esc(opNome(ops[0][0])) : !b && global.GIA_ONDAS.state.bkLista ? 'o login ligado ao SPX não tem acesso ao registro de bipes' : 'nenhum bipe lido hoje',
-      nota: k && k.naVolta && k.conferidos < k.naVolta ? 'extensão conferiu ' + pc(k.conferidos / k.naVolta * 100) + ' dos BRs, o número ainda sobe' : '', ap: ks.some(function (x) { return cs[x].backlog != null && !cs[x].bkArq; }),
-      det: function () { return nums(ks.map(function (x) { return [x + ' · bipado / planejado', nf(cs[x].bk) + ' / ' + nf(cs[x].backlog)]; }).concat(k && k.ultimaVoltaMin ? [['Última volta da extensão', dur(k.ultimaVoltaMin * 60)]] : [])) +
+      nota: k && k.naVolta && k.conferidos < k.naVolta ? 'extensão conferiu ' + pc(k.conferidos / k.naVolta * 100) + ' dos BRs, o número ainda sobe' : '', ap: ks.some(function (x) { return cs[x].backlog != null && !cs[x].bkArq; }), extra: piso,
+      det: function () { return nums(ks.map(function (x) { return [x + ' · bipado / planejado', nf(cs[x].bk) + ' / ' + nf(cs[x].backlog)]; }).concat(k && k.ultimaVoltaMin ? [['Última volta da extensão', dur(k.ultimaVoltaMin * 60)]] : []).concat(piso || [])) +
         h2('Quem bipou') + tab(['OPS e nome', 'Backlog'], ops.map(function (x) { return [esc(opNome(x[0])), '<b>' + nf(x[1]) + '</b>']; }), 'Nenhum bipe lido hoje.') + h2('Por hora do bipe') + tab(['Hora', 'Pacotes'], hs.map(function (x) { return [esc(x) + 'h', nf(b.horas[x])]; }), 'Sem horários.'); } };
   }
   /* ---------- 5. Mobile Hub: conferência das rotas de Miranda, Aquidauana, Bodoquena e Anastácio ---------- */

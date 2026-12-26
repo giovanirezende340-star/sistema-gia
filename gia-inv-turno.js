@@ -48,16 +48,23 @@
     var err = null; Object.keys(turno || {}).forEach(function (k) { var v = turno[k]; if (v && v.erroAt && ms(v.erroAt) > (tos ? tos.t : 0) && (!err || v.erroAt > err.erroAt)) err = v; });
     return { n: JSON.parse(JSON.stringify(n)), ult: ult, erro: err ? { at: err.erroAt, msg: String(err.msg || 'erro') } : null };
   }
+  /* último dia com reporte gravado antes de d (até 5 dias atrás): de lá vêm as pendências que ficaram */
+  function antes(le, d, n) { var x = dia(Date.parse(d + 'T12:00:00-04:00') - n * D); return le('giaFm/lmTurnoReporte/' + x).then(function (v) { return v ? { dia: x, r: v } : n >= 5 ? null : antes(le, d, n + 1); }); }
+  function ficou() {
+    var ts = ['T1', 'T2', 'T3'], i = ts.indexOf(S.turno), a = ts.slice(0, Math.max(0, i)).filter(function (t) { return S.rep[t]; }).pop(), v = a ? { dia: S.dia, t: a, x: S.rep[a] } : null;
+    if (!v && S.antes) { a = ts.filter(function (t) { return S.antes.r[t]; }).pop(); if (a) v = { dia: S.antes.dia, t: a, x: S.antes.r[a] }; }
+    var p = v && String(v.x.pend || '').trim(); return p && !/^nenhuma?\.?$/i.test(p) ? { p: p, de: dbr(v.dia).slice(0, 5) + ', ' + v.t } : null;
+  }
   function carrega() {
     var d = db(), hoje = dia(Date.now()); if (!S.dia) S.dia = hoje;
     if (!d || S.busy || Date.now() - S.at < 120000) return;
     S.busy = true; var alvo = S.dia, le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); };
     var seg = dia(Date.parse(alvo + 'T12:00:00-04:00') + D);      /* a leitura do dia seguinte ainda traz as contagens deste dia */
-    Promise.all([le('giaFm/lmPiso/' + alvo), alvo < hoje ? le('giaFm/lmPiso/' + seg) : null, le('giaFm/lmTurno/' + alvo), le('giaFm/lmTurnoReporte/' + alvo)]).then(function (r) {
-      var u = contagens(alvo, [r[0], r[1]]).dia; return u && u < alvo ? le('giaFm/lmTurno/' + u).then(function (v) { return r.concat([v]); }) : r;
+    Promise.all([le('giaFm/lmPiso/' + alvo), alvo < hoje ? le('giaFm/lmPiso/' + seg) : null, le('giaFm/lmTurno/' + alvo), le('giaFm/lmTurnoReporte/' + alvo), antes(le, alvo, 1)]).then(function (r) {
+      var u = contagens(alvo, [r[0], r[1]]).dia; return u && u < alvo ? le('giaFm/lmTurno/' + u).then(function (v) { return r.concat([v]); }) : r.concat([null]);
     }).then(function (r) {
       S.busy = false; if (alvo !== S.dia) { S.at = 0; carrega(); return; }
-      var m = monta(alvo, [r[0], r[1]], r[2], r[4]); S.num = m.n; S.ult = m.ult; S.falha = m.erro; S.rep = r[3] || {}; S.erro = ''; S.lido = true; S.at = Date.now(); redesenha();
+      var m = monta(alvo, [r[0], r[1]], r[2], r[5]); S.antes = r[4]; S.num = m.n; S.ult = m.ult; S.falha = m.erro; S.rep = r[3] || {}; S.erro = ''; S.lido = true; S.at = Date.now(); redesenha();
     }).catch(function (e) { S.busy = false; S.at = Date.now() - 90000; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco recusou esta leitura. Toque em Sair e entre de novo com a sua senha; se continuar, avise o administrador.' : 'Sem conexão com o banco. Tentando de novo.'; redesenha(); });
   }
 
@@ -115,7 +122,7 @@
     if (!S.turno) return '<div id="inv-turno">' + topo + num + av('Escolha o turno para responder as perguntas e gerar a imagem.') + '</div>';
     var perg = '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Perguntas do turno ' + S.turno + '</div>' + PERG.map(function (p) { var v = f.resp[p[0]]; return '<div class="it-p"><span>' + p[1] + (v == null ? ' <small style="color:#94a3b8">sem resposta</small>' : '') + '</span><span class="it-l">' + bot('r', p[0] + ':1', 'Sim', v === 1) + bot('r', p[0] + ':0', 'Não', v === 0) + '</span></div>'; }).join('') + '<div class="it-m" style="margin-top:8px">Tocar de novo na mesma resposta limpa. Sem resposta sai como "Sem resposta" na imagem.</div></div>';
     var cp = function (k, t, dica) { return '<label>' + t + '<input class="form-control" id="it-' + k + '" data-it-c="' + k + '" maxlength="' + CAMPO[k] + '" autocomplete="off" placeholder="' + dica + '" value="' + esc(f[k]) + '"></label>'; };
-    var troca = '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Troca de turno</div>' + cp('passa', 'Quem passa', 'Nome') + cp('recebe', 'Para quem repassa', 'Nome de quem recebe') + '<label>Pendências<textarea class="form-control" id="it-pend" data-it-c="pend" rows="3" maxlength="300" placeholder="Uma pendência por linha">' + esc(f.pend) + '</textarea></label><div class="it-m" style="margin-top:6px">Não escreva nome, telefone nem endereço de cliente: esta imagem vai para o grupo.</div></div>';
+    var fc = ficou(), troca = '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Troca de turno</div>' + cp('passa', 'Quem passa', 'Nome') + cp('recebe', 'Para quem repassa', 'Nome de quem recebe') + '<label>Pendências<textarea class="form-control" id="it-pend" data-it-c="pend" rows="3" maxlength="300" placeholder="Uma pendência por linha">' + esc(f.pend) + '</textarea></label>' + (fc && f.pend.indexOf(fc.p) < 0 ? av('Ficou do reporte de ' + fc.de + ':<br><b style="white-space:pre-line">' + esc(fc.p) + '</b><div class="it-l" style="margin-top:8px">' + bot('traz', 1, 'Ainda está pendente, trazer') + '</div>') : '') + '<div class="it-m" style="margin-top:6px">Não escreva nome, telefone nem endereço de cliente: esta imagem vai para o grupo.</div></div>';
     var st = { indo: 'Gravando…', ok: 'Gravado.', negado: 'O banco recusou a gravação. O que você preencheu está guardado neste aparelho.', rede: 'Sem conexão. O que você preencheu está guardado neste aparelho; toque em Gravar quando a internet voltar.' }[S.st] || (r && !g ? 'Rascunho, ainda não gravado.' : r ? 'Você mudou o reporte e ainda não gravou.' : '');
     var pe = '<div class="fm-glass" style="margin-top:12px">' + (S.conflito ? av('<b>' + esc(S.conflito.por || 'Outra pessoa') + '</b> gravou este turno em ' + quando(S.conflito.at) + ', depois que você abriu. ' + '<div class="it-l" style="margin-top:8px">' + bot('dele', 1, 'Ver o que foi gravado') + bot('cima', 1, 'Gravar o meu por cima') + '</div>') : '') +
       '<div class="it-l">' + bot('grava', 1, g ? 'Gravar mudança' : 'Gravar reporte', false, 'btn-primary') + bot('img', 1, 'Gerar imagem para o grupo') + '</div>' + (st ? '<div style="margin-top:8px" role="status">' + st + '</div>' : '') + (g ? '<div class="it-m" style="margin-top:6px">Gravado por <b>' + esc(g.por || '—') + '</b> em ' + quando(g.at) + '</div>' : '') + '</div>';
@@ -180,6 +187,7 @@
     else if (a === 'turno') { S.turno = v; S.st = ''; S.conflito = null; }
     else if (a === 'r') { var q = v.split(':'), n = Number(q[1]); muda(function (r) { if (r.resp[q[0]] === n) delete r.resp[q[0]]; else r.resp[q[0]] = n; }); }
     else if (a === 'novo') muda(function (r) { r.novo = 1; });
+    else if (a === 'traz') { var fc = ficou(); if (fc) muda(function (r) { r.pend = ((r.pend || '').trim() ? r.pend.trim() + '\n' : '') + fc.p; r.pend = r.pend.slice(0, CAMPO.pend); }); }
     else if (a === 'dele') { S.rep[S.turno] = S.conflito; delete S.rasc[chave()]; guarda(); S.conflito = null; }
     else if (a === 'cima') { grava(true); return; }
     else if (a === 'grava') { grava(); return; }

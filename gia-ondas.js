@@ -474,9 +474,9 @@
     var cid = function (t) { return String(t.dest || t.cod || '—').replace(/^XPT_MS_/, ''); };
     var porC = {}, porOp = {}; tos.forEach(function (t) { var c = cid(t); porC[c] = porC[c] || { q: 0, n: 0 }; porC[c].q += t.q; porC[c].n++; var o = t.op || 'sem operador'; porOp[o] = (porOp[o] || 0) + t.q; });
     var emTo = tos.reduce(function (a, t) { return a + t.q; }, 0);
-    var p = S.pool, semTo = p ? Number(p.xpt || 0) : null;
+    var P = poolPiso(), p = P && P.p, semTo = P ? P.semTo : null;
     var semC = p ? Object.keys(p.estacao || {}).filter(function (k) { return /^XPT/i.test(k); }).sort(function (a, b) { return p.estacao[b] - p.estacao[a]; }) : [];
-    var hora = p && p.at ? new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '';
+    var hora = P && P.velha ? '' : p && p.at ? new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '';
     var chip = function (t) { return '<span class="fm-chip wait" style="margin:2px">' + t + '</span>'; };
     return '<div class="fm-glass" style="margin-top:10px"><div class="fm-gt"><span>XPT que está no piso agora</span><span style="font-size:13px">total ' + (semTo == null ? '≈ ' : '') + '<b>' + nf(emTo + (semTo || 0)) + '</b></span></div>' +
       '<div class="fm-gridc2">' +
@@ -484,7 +484,7 @@
         (tos.length ? '<div>' + Object.keys(porC).sort(function (a, b) { return porC[b].q - porC[a].q; }).map(function (c) { return chip(esc(c) + ' ' + nf(porC[c].q) + ' (' + porC[c].n + ' TOs)'); }).join('') + '</div>' +
         '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px">TOs abertas e quem bipou</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>TO</th><th>Cidade</th><th>Pacotes</th><th>Status</th><th>Colocou na TO</th><th>Criada</th></tr></thead><tbody>' + tos.slice().sort(function (a, b) { return a.c - b.c; }).map(function (t) { return '<tr><td>' + esc(t.to) + '</td><td>' + esc(cid(t)) + '</td><td>' + nf(t.q) + '</td><td>' + esc(t.stn || t.st || '—') + '</td><td>' + esc(t.op || '—') + '</td><td>' + dm(t.c) + '</td></tr>'; }).join('') + '</tbody></table></div></details>' : '<small style="color:var(--text-muted)">Nenhuma TO de XPT aberta.</small>') + '</div>' +
       '<div><div style="font-weight:700;margin-bottom:4px">Sem TO (na pool do SPX) · ' + (semTo == null ? '—' : nf(semTo)) + ' pacotes</div>' +
-        (p ? (semC.length ? '<div>' + semC.map(function (k) { return chip(esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(p.estacao[k])); }).join('') + '</div>' : '<small style="color:var(--text-muted)">Nenhum XPT sem TO na pool.</small>') + '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">leitura da pool às ' + esc(hora) + ' (a extensão relê a cada 15 min)</div>' : '<small style="color:var(--text-muted)">Aguardando a leitura da pool pela extensão.</small>') + '</div>' +
+        (p ? (semC.length ? '<div>' + semC.map(function (k) { return chip(esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(p.estacao[k])); }).join('') + '</div>' : '<small style="color:var(--text-muted)">Nenhum XPT sem TO na pool.</small>') + '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">' + (P.velha ? 'leitura de ' + esc(P.quando) + (P.virou ? ' · ' + nf(P.virou) + ' já em TO depois dela' : '') : 'leitura da pool às ' + esc(hora) + ' (a extensão relê a cada 15 min)') + '</div>' : '<small style="color:var(--text-muted)">Aguardando a leitura da pool pela extensão.</small>') + '</div>' +
       '</div></div>';
   }
   function xptBloco(M) {
@@ -504,7 +504,7 @@
     var ops = {}; linhas.forEach(function (l) { Object.keys(l.ops).forEach(function (k) { ops[k] = (ops[k] || 0) + l.ops[k]; }); });
     var opsL = Object.keys(ops).map(function (k) { return [k, ops[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
     var exT = {}; linhas.forEach(function (l) { Object.keys(l.exps).forEach(function (k) { exT[k] = (exT[k] || 0) + l.exps[k]; }); }); var exL = Object.keys(exT).map(function (k) { return [k, exT[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
-    var ontem = tos.filter(function (t) { return t.c < d0 && (!(t.f > 0) || t.f >= d0); }).reduce(function (a, t) { return a + (t.q || 0); }, 0);
+    var ontem = tos.filter(function (t) { return t.c < d0 && t.f >= d0; }).reduce(function (a, t) { return a + (t.q || 0); }, 0);
     var erros = [];
     Object.keys(XH.prev || {}).forEach(function (day) { if (day >= M.day) return; Object.keys(XH.prev[day] || {}).forEach(function (id) { var p = XH.prev[day][id], r = XH.on && XH.on[day] && XH.on[day][id]; if (p && p.est != null && r && r.excedente != null) erros.push({ day: day, id: id, est: p.est, real: r.excedente, e: r.excedente ? Math.abs(p.est - r.excedente) / r.excedente * 100 : 0 }); }); });
     erros.sort(function (a, b) { return a.day < b.day ? 1 : -1; });
@@ -568,8 +568,8 @@
       (canManual() && !o.inicio && !o.concluida ? '<div style="margin-top:8px"><button class="btn btn-secondary btn-sm" onclick="GIA_ONDAS.iniciar(\'' + esc(o.id) + '\')">Iniciar onda (manual)</button></div>' : '') + '</div>';
   }
   /* XPT de hoje (TOs criadas desde 00:00 de Campo Grande) — compara só com o excedente das LHs de hoje */
-  function xptHoje() { var day = diaRom(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else o += k.q || 0; }); return { hoje: h, ontem: o, ini: ini, tos: n, tosFechadas: fech }; }
-  function xptReal() { var r = D() && D().xptReal ? D().xptReal() : null, x = xptHoje(); if (!r) return { v: x.hoje, txt: x.tos + ' TOs de hoje' }; var v = r.saidas != null ? Math.max(r.saidas, r.tos) : r.tos; return { v: v, txt: r.nTos + ' TOs criadas hoje (' + nf(r.tos) + ' pac.)' + (r.saidas != null ? ' · viagens de saída SPX ' + nf(r.saidas) : '') }; }
+  function xptHoje() { var day = diaRom(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0, piso = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else if (!(k.f > 0)) piso += k.q || 0; else if (k.f >= ini) o += k.q || 0; }); return { hoje: h, ontem: o, pisoAntes: piso, ini: ini, tos: n, tosFechadas: fech }; }
+  function xptReal() { var r = D() && D().xptReal ? D().xptReal() : null, x = xptHoje(); if (!r) return { v: x.hoje, txt: x.tos + ' TOs de hoje' }; var v = r.saidas != null ? Math.max(r.saidas, r.tos) : r.tos; return { v: v, txt: r.nTos + ' TOs de hoje que já saíram (' + nf(r.tos) + ' pac.)' + (r.saidas != null ? ' · viagens de saída SPX ' + nf(r.saidas) : '') }; }
   function xptLinha(M) { if (M.excTotal == null) return ''; var h = xptHoje().hoje; return '<br>XPT de hoje separado ' + nf(h) + ' · a separar ≈ ' + nf(Math.max(0, M.excTotal - h)); }
   function xptSeparado(M) { var x = D().merged().xpt || []; return x.reduce(function (t, k) { return t + (k.q || 0); }, 0); }
 
@@ -634,19 +634,48 @@
       '<div class="fm-kpi"><small>XPT expedido hoje (TOs)</small><b>' + nf(xr.v) + '</b><span>' + esc(xr.txt) + '</span></div></div>' +
       poolKpis() +
       '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Onda</th><th>Romaneio</th><th>Total nas carretas</th><th>Backlog</th><th>A trabalhar<br><small>carretas + backlog</small></th><th>Descarregado</th><th>Recebido<br><small>pela hora do bipe</small></th><th>Expedido</th><th>Excedente (XPT)</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
-      '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Descarregado = pacotes das TOs já tiradas das carretas (ainda não bipados). Recebido = só o que os auxiliares bipam. XPT de ontem que saiu hoje (' + nf(xptHoje().ontem || 0) + ') não entra nessa conta.</div></div>';
+      '<div style="font-size:12px;color:var(--text-muted);margin-top:6px">Descarregado = pacotes das TOs já tiradas das carretas (ainda não bipados). Recebido = só o que os auxiliares bipam. XPT de ontem que saiu hoje (' + nf(xptHoje().ontem || 0) + ') e XPT de outros dias que continua no piso (' + nf(xptHoje().pisoAntes || 0) + ') não entram nessa conta.</div></div>';
+  }
+  /* O que está no piso não some na virada do dia (regra do Giovani, 25/12/2026): sem leitura hoje, vale a do último dia que teve, com a data na tela.
+   * Um dia por vez, até 7 para trás, e só enquanto hoje não tem leitura: não abre o nó inteiro. pega(nó) devolve a leitura ou null; pronto(leitura, dia). */
+  function ultimaLeitura(no, day, pega, pronto) {
+    var db = fbdb(), n = 0; if (!db) return;
+    (function volta() {
+      if (++n > 7) return pronto(null, '');
+      var dia = new Date(Date.parse(day + 'T12:00:00Z') - n * 86400000).toISOString().slice(0, 10);
+      db.ref('giaFm/' + no + '/' + dia).once('value').then(function (sn) { return pega(sn.val() || {}); }).catch(function () { return null; }).then(function (v) { if (v) pronto(v, dia); else volta(); });
+    })();
+  }
+  function maisNova(o, vale) { var b = null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && vale(x) && (!b || Date.parse(x.at || 0) > Date.parse(b.at || 0))) b = x; }); return b; }
+  var dataHora = function (iso) { var t = Date.parse(iso); return t ? new Date(t).toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' às ') : '—'; };
+  /* pool do hub para quem mostra piso: a de hoje ou a última lida. semTo = XPT sem TO; na leitura de outro dia, sai dela o que já virou TO depois, para não contar o pacote duas vezes */
+  function poolPiso() {
+    poolBind(); var p = S.pool || S.poolAntes; if (!p) return null;
+    var velha = !S.pool, t0 = (Date.parse(p.at) || 0) / 1000, virou = 0;
+    if (velha) try { (D().merged().xpt || []).forEach(function (t) { if (t.c > t0) virou += t.q || 0; }); } catch (_) {}
+    return { p: p, velha: velha, quando: velha ? dataHora(p.at) : '', semTo: Math.max(0, Number(p.xpt || 0) - virou), virou: virou };
+  }
+  function poolBind() {
+    var db = fbdb(), day = S.day; if (!db || !day || S.poolDay === day) return; S.poolDay = day; S.pool = null;
+    if (S.poolOff) { try { S.poolOff(); } catch (_) {} }
+    var r = db.ref('giaFm/lmPool/' + day), sim = function () { return true; }, f = function (sn) {
+      S.pool = maisNova(sn.val() || {}, sim);
+      if (S.pool) S.poolAntes = null;
+      else if (S.poolBusca !== day) { S.poolBusca = day; ultimaLeitura('lmPool', day, function (o) { return maisNova(o, sim); }, function (v) { if (S.poolDay === day && !S.pool) S.poolAntes = v; }); }
+    };
+    r.on('value', f, function () {}); S.poolOff = function () { r.off('value', f); };
   }
   function poolKpis() {
-    var db = fbdb(), day = S.day; if (db && day && S.poolDay !== day) { S.poolDay = day; if (S.poolOff) { try { S.poolOff(); } catch (_) {} } var r = db.ref('giaFm/lmPool/' + day), f = function (sn) { var o = sn.val() || {}, b = null; Object.keys(o).forEach(function (k) { if (o[k] && (!b || Date.parse(o[k].at || 0) > Date.parse(b.at || 0))) b = o[k]; }); S.pool = b; }; r.on('value', f, function () {}); S.poolOff = function () { r.off('value', f); }; }
-    var p = S.pool;
+    var P = poolPiso(), p = P && P.p;
     if (!p) return '<div style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">XPT previsto e OFF na pool: aguardando a 1ª leitura da pool pela extensão 1.9.40 (a cada 15 min).</div>';
     var xs = Object.keys(p.estacao || {}).filter(function (k) { return /^XPT/i.test(k); }).sort(function (a, b) { return p.estacao[b] - p.estacao[a]; }).map(function (k) { return esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(p.estacao[k]); }).join(' · ');
-    var hora = new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' });
-    return '<div class="fm-kpis" style="margin:0 0 8px">' +
-      '<div class="fm-kpi warn"><small>XPT previsto (ainda no hub, na pool)</small><b>' + nf(p.xpt || 0) + '</b><span>' + (xs || 'nenhum XPT na pool') + '</span></div>' +
+    var hora = P.velha ? dataHora(p.at) : new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' });
+    return (P.velha ? avisoPiso(P.quando) : '') + '<div class="fm-kpis" style="margin:0 0 8px">' +
+      '<div class="fm-kpi warn"><small>XPT previsto (ainda no hub, na pool)</small><b>' + nf(P.semTo) + '</b><span>' + (xs || 'nenhum XPT na pool') + (P.virou ? ' · ' + nf(P.virou) + ' já em TO depois dessa leitura' : '') + '</span></div>' +
       '<div class="fm-kpi"><small>OFF na pool (endereço comercial)</small><b>' + nf(p.off != null ? p.off : (p.endereco || {}).Office || 0) + '</b><span>BRs na aba Inventário › OFF</span></div>' +
-      '<div class="fm-kpi"><small>Pool total</small><b>' + nf(p.total) + '</b><span>leitura das ' + hora + (p.completo === false ? ' (parcial)' : '') + '</span></div></div>';
+      '<div class="fm-kpi"><small>Pool total</small><b>' + nf(p.total) + '</b><span>' + (P.velha ? 'lido em ' : 'leitura das ') + hora + (p.completo === false ? ' (parcial)' : '') + '</span></div></div>';
   }
+  function avisoPiso(q) { return '<div style="font-size:12px;color:#fcd34d;margin:4px 0 6px">Ficou no piso, lido em ' + esc(q) + '. Hoje ainda não houve leitura; o número continua aqui até a próxima.</div>'; }
   function semRomaneio(M) {
     if (!M.sem.length) return '';
     var linhas = M.sem.map(function (i) { return '<tr><td><b>' + esc(i.v.n) + '</b><br><small style="color:var(--text-muted)">' + esc(ORIG(i.v)) + ' · SPX: ' + esc(spxOnda(i.v)) + '</small></td><td>' + esc(i.st) + '</td><td>' + dm(i.c.cheg) + '</td><td>' + nf(i.esp) + '</td><td>' + (i.pt != null ? nf(i.pt) : nf(i.ped) + ' <small>pend.</small>') + '</td></tr>'; }).join('');
@@ -673,15 +702,21 @@
     ref.on('value', fn, function () { S.bip = null; }); S.bipOff = function () { ref.off('value', fn); };
   }
   function bindBk(day) {
-    var db = fbdb(); if (!db || !canSee() || S.bkDay === day) return; S.bkDay = day; S.bk = null; S.bkLista = null;
+    var db = fbdb(); if (!db || !canSee() || S.bkDay === day) return; S.bkDay = day; S.bk = null; S.bkLista = null; S.bkHoje = null;
     if (S.bkOff) { try { S.bkOff(); } catch (_) {} }
-    var ref = db.ref('giaFm/lmBacklog/' + day), fn = function (sn) { var o = sn.val() || {}, b = null; S.bkLista = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x && x.semLog && x.naVolta != null; }).sort(function (a, c) { return Date.parse(c.at || 0) - Date.parse(a.at || 0); })[0] || null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && (x.bipados != null) && (!b || Date.parse(x.at || 0) > Date.parse(b.at || 0))) b = x; }); S.bk = b; };
+    var ref = db.ref('giaFm/lmBacklog/' + day), fn = function (sn) { var o = sn.val() || {}, b = null; S.bkLista = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x && x.semLog && x.naVolta != null; }).sort(function (a, c) { return Date.parse(c.at || 0) - Date.parse(a.at || 0); })[0] || null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && (x.bipados != null) && (!b || Date.parse(x.at || 0) > Date.parse(b.at || 0))) b = x; }); S.bk = b;
+      /* o que falta sair (BRs no hub em rotas pendentes) é piso: sem leitura hoje, fica a última. Os bipes são movimento do dia e zeram. */
+      var temN = function (x) { return x.naVolta != null; }; S.bkHoje = maisNova(o, temN);
+      if (S.bkHoje) S.bkAntes = null;
+      else if (S.bkBusca !== day) { S.bkBusca = day; ultimaLeitura('lmBacklog', day, function (v) { return maisNova(v, temN); }, function (v) { if (S.bkDay === day && !S.bkHoje) S.bkAntes = v; }); } };
     ref.on('value', fn, function () {}); S.bkOff = function () { ref.off('value', fn); };
   }
+  /* backlog que está no piso agora: { n, ats, at, velha, quando } ou null (nunca zero sem leitura) */
+  function bkPiso() { var x = S.bkHoje || S.bkAntes; return x ? { n: x.naVolta, ats: x.ats, at: Date.parse(x.at) || 0, velha: !S.bkHoje, quando: dataHora(x.at) } : null; }
   function bipStats() {
     var k = S.bk;
     if (k && k.bipados != null) return { n: k.bipados, naa: 0, ops: k.porOp || {}, horas: k.porHora || {}, ult: Date.parse(k.at || 0) || 0, spx: k };
-    var ev = S.bip; if (ev == null || (S.bkLista && !Object.keys(ev).length)) return null;      // sem acesso ao registro e sem bipe capturado: não há leitura, e não é zero
+    var ev = S.bip; if (ev == null || ((S.bkLista || (!S.bkHoje && S.bkAntes && S.bkAntes.semLog)) && !Object.keys(ev).length)) return null;      // sem acesso ao registro e sem bipe capturado: não há leitura, e não é zero
     var br = {}, aa = {}, ops = {}, horas = {}, ult = 0;
     Object.keys(ev).forEach(function (k) { var e = ev[k] || {}, b = e.br || k; var t = Date.parse(e.at || 0) || +String(k).split('_')[0] || 0;
       if (e.kind === 'AUTO_ADD') { aa[b] = 1; return; }
@@ -697,6 +732,8 @@
     var L = S.bkLista;
     /* login sem acesso ao registro de bipes: mostra o que ele vê (BRs nas rotas pendentes) e diz o que falta. Não é "bipado" e não troca o nome do cartão. */
     if (L && !(st && (st.spx || st.n || st.naa))) return head.replace('extensão nos PCs do recebimento', 'rotas pendentes no SPX') + '<div class="fm-kpis"><div class="fm-kpi"><small>Backlog bipado hoje</small><b>—</b><span>o login ligado ao SPX não tem acesso ao registro de bipes</span></div><div class="fm-kpi warn"><small>Pacotes no hub em rotas pendentes</small><b>' + nf(L.naVolta) + '</b><span>' + nf(L.ats) + ' rotas das últimas 48 h · lido às ' + new Date(L.at).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) + '</span></div></div></div>';
+    var B = bkPiso();
+    if (B && B.velha) head += avisoPiso(B.quando) + '<div class="fm-kpis"><div class="fm-kpi warn"><small>Pacotes no hub em rotas pendentes</small><b>' + nf(B.n) + '</b><span>' + (B.ats ? nf(B.ats) + ' rotas · ' : '') + 'lido em ' + esc(B.quando) + '</span></div></div>';
     if (st == null) return head + '<div style="font-size:13px;color:var(--text-muted)">Carregando…</div></div>';
     var ops = st.ops, horas = st.horas, ult = st.ult;
     if (st.spx) {
@@ -778,6 +815,6 @@
   setInterval(function () { try { inject(); var v = ['view-dashboard', 'view-descarga', 'view-xpt', 'view-inventario', 'view-romaneio'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); }); if (v && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolKpis, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolBind, poolPiso: poolPiso, bkPiso: bkPiso, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
