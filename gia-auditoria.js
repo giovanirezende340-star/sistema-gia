@@ -8,6 +8,7 @@
  *         c cidade, ms mesa, k0/k1 mesa ocupou e liberou, ub último bipe, nc não coube, ou outros removidos
  *   m/id  mesa: n nome, a ativa, o ocupada, d desde quando, at          fila: carros esperando
  *   giaFm/lmNoPiso/{rotas,est}  rotas de qualquer dia que não saíram, sem data (extensão 1.9.66): l[{at, g gaiola, q pacotes, dia, m tem motorista, v veículo, cid}]
+ *   e, na extensão que vier depois da 1.9.69, sai[{...mesmo item, h hora da liberação no SPX, s hora em que o G.ia viu, st 1 confirmada, 0 sumiu da lista, mo ID do motorista}] = as de outro dia liberadas hoje; est.sai = quantas
  *   giaFm/lmAudBR/<dia>/<AT> (só ao abrir a rota): f faltantes, c não coube, x outros
  * Sem a 1.9.58, rotas, tempos e operadores saem da leitura antiga da conferência (db.auditLive); o resto mostra "—".
  * Regra: sem leitura é "—" com a hora da última, nunca zero, e sem afirmar a causa. */
@@ -281,7 +282,7 @@
   /* ---------- quadradinhos do Ao vivo (desenho do Giovani, 26/12/2026): noshow e rotas de hoje, cada um em Campo Grande e Mobile, mais o total. Noshow = sempre rota de outro dia que ficou no piso.
    * Rotas de hoje = as da conferência do dia + as de hoje que o SPX já criou e ainda não entraram nela, cada AT uma vez; as que já saíram continuam na conta do dia. ---------- */
   function dodia(M) {
-    var N = M.hoje ? noPiso() : null, fora = {}, tem = {}, l; if (N) N.ns.forEach(function (r) { fora[r.at] = 1; });
+    var N = M.hoje ? noPiso() : null, fora = {}, tem = {}, l; if (N) N.ns.concat(N.sai).forEach(function (r) { fora[r.at] = 1; });
     l = M.l.filter(function (r) { if (r.vf || fora[r.at]) return false; tem[r.at] = 1; return true; });
     if (N) N.hoje.forEach(function (r) { if (!tem[r.at]) l.push({ at: r.at, g: r.g, s: 1, i: r.q, tot: r.q, x: 0, cid: r.cid, v: r.v, onda: '', dt: null, mob: MOB.indexOf(semAcento(r.cid)) >= 0 }); });
     return { cg: l.filter(function (r) { return !r.mob; }), mb: l.filter(function (r) { return r.mob; }) };
@@ -301,15 +302,23 @@
     if (!l.length) return ''; var A = anda(M, l), sc = l.filter(function (r) { return !r.cid; }).length;
     return kpi(id, 'Rotas ' + (M.hoje ? 'de hoje' : 'do dia') + ' ' + t, nf(A.n), [A.pct + '% conferidas', M.vivo && A.and.length ? A.and.length + ' conferindo' : '', M.atsOk ? nf(A.sai) + (A.sai === 1 ? ' já saiu' : ' já saíram') : '', !A.falta ? (A.fim ? 'terminou às ' + hm(A.fim) : '') : M.vivo ? termino(A.prev) : M.hoje ? ultima(M.at) : '', sc ? nf(sc) + ' sem a cidade lida' : ''].filter(Boolean).join(' · '), A.falta ? 'warn' : 'ok');
   }
-  function cartaoNoshow(M, N, id, t, l) {
-    if (!l.length) return ''; pedeDiasNs(N); var sem = l.filter(function (r) { return !r.m; }).length, conf = l.filter(function (r) { return conferidaNs(M, r); }).length, sab = l.filter(function (r) { return conferidaNs(M, r) != null; }).length, sc = l.filter(function (r) { return !r.cid; }).length;
-    return kpi(id, 'Noshow ' + t, nf(l.length), [nPac(soma(l, pacs)), 'desde ' + diaBR(ordNs(l)[0].dia), sab ? nf(conf) + (conf === 1 ? ' conferida' : ' conferidas') + (sab > conf ? ' e ' + nf(sab - conf) + ' a conferir' : '') + (l.length > sab ? ', ' + nf(l.length - sab) + ' sem leitura' : '') : 'conferência: — sem leitura', sem ? nf(sem) + ' sem motorista' : '', sc ? nf(sc) + ' sem a cidade lida' : '', N.velha ? 'leitura ' + quando(N.at) : ''].filter(Boolean).join(' · '), 'bad');
+  /* liberação do noshow (regra do Giovani, 26/12/2026): a conferida só espera a liberação do motorista; a não conferida segue o processo normal. Sem leitura de conferência fica à parte.
+   * ok liberadas hoje, duv sumiram da lista sem confirmação do SPX, esp conferidas no piso, conf a conferir, semL sem leitura. Previsão só com 5 liberações ou mais na última hora e todas com motorista. */
+  function andaNs(M, N, l, sai) {
+    var c = function (v) { return l.filter(function (r) { return conferidaNs(M, r) === v; }).length; }, ok = sai.filter(function (r) { return r.st; }), hs = ok.filter(function (r) { return r.h; }), ini = hs.reduce(function (m, r) { return !m || r.h < m ? r.h : m; }, 0), jan = Math.min(3600, N.at - ini), ult = hs.filter(function (r) { return r.h > N.at - 3600; }).length;
+    var o = { ok: ok.length, duv: sai.length - ok.length, eram: l.length + sai.length, esp: c(1), conf: c(0), semL: c(null), sem: l.filter(function (r) { return !r.m; }).length, prev: 0 };
+    o.pct = o.eram ? Math.floor(o.ok / o.eram * 100) : 0; o.fim = ok.reduce(function (m, r) { return Math.max(m, r.h || r.s); }, 0); if (l.length && !o.sem && !N.velha && ult >= 5 && jan >= 600) o.prev = N.at + l.length / (ult / jan); return o;
+  }
+  /* no dia em que o noshow acaba, o quadradinho fica com 0 e a hora em que terminou; no dia seguinte some */
+  function cartaoNoshow(M, N, id, t, bate) {
+    var l = N.ns.filter(bate), sai = N.sai.filter(bate); if (!l.length && !sai.length) return ''; pedeDiasNs(N); var L = andaNs(M, N, l, sai), sc = l.filter(function (r) { return !r.cid; }).length;
+    return kpi(id, 'Noshow ' + t, nf(l.length), [l.length ? nPac(soma(l, pacs)) : '', l.length ? 'desde ' + diaBR(ordNs(l)[0].dia) : '', N.temSai ? nf(L.ok) + ' de ' + nf(L.eram) + (L.ok === 1 ? ' liberada (' : ' liberadas (') + L.pct + '%)' : '', L.esp || L.conf ? [nf(L.esp) + (L.esp === 1 ? ' conferida' : ' conferidas') + ' esperando liberação', L.conf ? nf(L.conf) + ' a conferir' : '', L.semL ? nf(L.semL) + ' sem leitura' : ''].filter(Boolean).join(', ') : l.length ? 'conferência: — sem leitura' : '', L.sem ? nf(L.sem) + ' sem motorista' : '', L.duv ? nf(L.duv) + (L.duv === 1 ? ' saiu' : ' saíram') + ' da lista, a confirmar' : '', L.prev ? termino(L.prev) : !l.length && !L.duv && L.fim ? 'terminou às ' + hm(L.fim) : '', sc ? nf(sc) + ' sem a cidade lida' : '', N.velha ? 'leitura ' + quando(N.at) : ''].filter(Boolean).join(' · '), l.length ? 'bad' : 'ok');
   }
   function partesTotal(M) { var N = M.hoje ? noPiso() : null, H = dodia(M), ns = N ? N.ns : [], mb = function (r) { return r.mob; }; return [['Noshow Campo Grande', ns.filter(function (r) { return !r.mob; }).length], ['Noshow Mobile', ns.filter(mb).length], [(M.hoje ? 'Hoje' : 'Do dia') + ', Campo Grande', H.cg.length], [(M.hoje ? 'Hoje' : 'Do dia') + ', Mobile', H.mb.length]].filter(function (x) { return x[1]; }); }
   /* noshow some quando não há; leitura que falhou ou envelheceu sem nenhuma rota vira "—", para falha não parecer "sem noshow" */
   function quadradinhos(M) {
     var N = M.hoje ? noPiso() : null, H = dodia(M), l = [], perdeu = M.hoje && (N ? N.velha && !N.ns.length : S.npErro), n = soma(partesTotal(M), function (x) { return x[1]; }), nns = N ? N.ns.length : 0;
-    if (pode('noshow')) l.push(perdeu ? kpi('nsx', 'Noshow', '—', N ? 'última leitura ' + quando(N.at) : 'leitura falhou agora') : '', N ? cartaoNoshow(M, N, 'nscg', 'Campo Grande', N.ns.filter(function (r) { return !r.mob; })) : '', N ? cartaoNoshow(M, N, 'nsmb', 'Mobile', N.ns.filter(function (r) { return r.mob; })) : '');
+    if (pode('noshow')) l.push(perdeu ? kpi('nsx', 'Noshow', '—', N ? 'última leitura ' + quando(N.at) : 'leitura falhou agora') : '', N ? cartaoNoshow(M, N, 'nscg', 'Campo Grande', function (r) { return !r.mob; }) : '', N ? cartaoNoshow(M, N, 'nsmb', 'Mobile', function (r) { return r.mob; }) : '');
     if (pode('rotas')) l.push(cartaoHoje(M, 'hjcg', 'Campo Grande', H.cg)); if (pode('mobile')) l.push(cartaoHoje(M, 'hjmb', 'Mobile', H.mb));
     if (M.hoje && pode('xpt')) l.push(cartaoTo(toProntas()));
     if (pode('noshow') && pode('rotas') && (n || perdeu)) l.push(kpi('total', 'Total de rotas', perdeu ? '—' : nf(n), perdeu ? 'falta a leitura do noshow' : [nns ? nf(nns) + ' de noshow' : '', n - nns ? nf(n - nns) + (M.hoje ? ' de hoje' : ' do dia') : ''].filter(Boolean).join(' + ') + ' · sem o XPT'));
@@ -320,7 +329,7 @@
   function confNs(M, r) { var a = M.por[r.at], b = (S.ant[r.dia] || {})[r.at]; return a && a.s === 4 ? a : r.cf === 1 ? { s: 4, f: r.cq, t1: r.ct, o: r.co, n: r.cn } : b && b.s === 4 ? b : r.cf === 0 ? { s: 1 } : b && b.s ? b : a && a.s ? a : null; }
   function conferidaNs(M, r) { var c = confNs(M, r); return c ? (c.s === 4 ? 1 : 0) : null; }
   function pedeDiasNs(N) {
-    var d = {}; N.ns.forEach(function (r) { if (r.cf == null) d[r.dia] = 1; }); Object.keys(d).sort().slice(-2).forEach(function (k) {
+    var d = {}; N.ns.concat(N.sai).forEach(function (r) { if (r.cf == null) d[r.dia] = 1; }); Object.keys(d).sort().slice(-2).forEach(function (k) {
       if (S.ant[k] !== undefined || !fbdb()) return; S.ant[k] = null; var le = function (c) { return fbdb().ref(c).once('value').then(function (s) { return s.val(); }); };
       le('giaFm/lmAud/' + k + '/r').then(function (v) {
         if (v) return v;
@@ -334,7 +343,9 @@
   function roscaPct(t, partes, pct, legenda) { return GIA_VIZ.rosca(t, partes, legenda, pct + '%'); }
   function graficosVivo(M) {
     var N = M.hoje ? noPiso() : null, H = dodia(M), hj = H.cg.concat(H.mb), g = [], n4 = function (l) { return l.filter(function (r) { return r.s === 4; }).length; };
-    if (N && N.ns.length && pode('noshow')) {
+    if (N && N.temSai && N.ns.length + N.sai.length && pode('noshow')) {
+      var L = andaNs(M, N, N.ns, N.sai); g.push(roscaPct('Noshow: liberação dos motoristas', [{ l: 'Liberadas hoje', v: L.ok, c: VERDE }, { l: 'Conferidas, esperando liberação', v: L.esp, c: AZUL }, { l: 'A conferir', v: L.conf, c: AMARELO }, { l: 'Sem leitura da conferência', v: L.semL, c: CINZA }, { l: 'Saiu da lista, a confirmar', v: L.duv, c: LILAS }], L.pct, 'de ' + nf(L.eram) + ' rotas'));
+    } else if (N && N.ns.length && pode('noshow')) {
       var sab = N.ns.filter(function (r) { return conferidaNs(M, r) != null; }), ok = sab.filter(function (r) { return conferidaNs(M, r); }), mb = ok.filter(function (r) { return r.mob; }).length, semL = N.ns.length - sab.length;
       g.push(sab.length ? roscaPct('Noshow: conferidas', [{ l: 'Conferidas, Campo Grande', v: ok.length - mb, c: AZUL }, { l: 'Conferidas, Mobile', v: mb, c: LILAS }, { l: 'A conferir', v: sab.length - ok.length, c: AMARELO }, { l: 'Sem leitura', v: semL, c: CINZA }], Math.floor(ok.length / N.ns.length * 100), 'de ' + nf(N.ns.length) + ' rotas') :
         '<div class="fm-glass"><div class="fm-gt">Noshow: conferidas</div><div style="font-size:34px;font-weight:800;margin:14px 0 6px">—</div><div class="aud-nota">O G.ia não tem a leitura da conferência no dia dessas rotas.</div></div>');
@@ -382,7 +393,9 @@
    * Vem de giaFm/lmNoPiso/{rotas,est}, sem data (extensão 1.9.66). Noshow = rota de dia que já passou; a de hoje ainda pode sair e conta separado. ---------- */
   function noPiso() {
     var P = S.np; if (!P) return null; var h = hoje(), l = [].concat(P.l || []).filter(function (r) { return r && r.at && r.q > 0; }), o = { at: seg((S.npEst || {}).at) || seg(P.at), ns: l.filter(function (r) { return r.dia < h; }), hoje: l.filter(function (r) { return r.dia === h; }), depois: l.filter(function (r) { return r.dia > h; }) };
-    o.ns.forEach(function (r) { r.mob = MOB.indexOf(semAcento(r.cid)) >= 0; }); o.velha = agora() - o.at > 45 * 60; o.pac = soma(o.ns, pacs); return o;
+    var no = {}; o.ns.forEach(function (r) { no[r.at] = 1; });
+    o.temSai = (S.npEst || {}).sai != null; o.sai = !o.temSai ? [] : [].concat(P.sai || []).filter(function (r) { return r && r.at && !no[r.at] && r.dia < h && diaDe((r.h || r.s) * 1000) === h; });
+    o.ns.concat(o.sai).forEach(function (r) { r.mob = MOB.indexOf(semAcento(r.cid)) >= 0; }); o.velha = agora() - o.at > 45 * 60; o.pac = soma(o.ns, pacs); return o;
   }
   var pacs = function (r) { return r.q; }, nRotas = function (n) { return nf(n) + (n === 1 ? ' rota' : ' rotas'); }, nPac = function (n) { return nf(n) + (n === 1 ? ' pacote' : ' pacotes'); };
   var quando = function (s) { return !s ? '—' : diaDe(s * 1000) === hoje() ? hm(s) : diaBR(diaDe(s * 1000)) + ' às ' + hm(s); };
@@ -411,6 +424,11 @@
   function tabNs(l, lim) {
     return tab(['Gaiola', 'AT', 'Pacotes', 'Parada desde', 'Conferência', 'Motorista', 'Veículo', 'Cidade'], l.slice(0, lim).map(function (r) { var n = diasDe(r.dia); return ['<b>' + esc(r.g || '—') + '</b>', esc(r.at), nf(r.q), diaBR(r.dia) + (n > 0 ? ' · ' + n + (n === 1 ? ' dia' : ' dias') : ''), textoConf(r), r.m ? 'escalado' : '<span class="fm-chip wait">sem motorista</span>', esc(veic(r) || '—'), esc(r.cid || '—')]; }), 'Nenhuma rota aqui.');
   }
+  /* liberadas hoje, da mais nova para a mais antiga. Sem a hora do SPX, vai a hora em que o G.ia viu, com o nome certo */
+  var ordSai = function (l) { return l.slice().sort(function (a, b) { return (b.h || b.s) - (a.h || a.s) || String(a.g).localeCompare(String(b.g), 'pt', { numeric: true }); }); };
+  function tabSai(l, lim) {
+    return tab(['Gaiola', 'AT', 'Pacotes', 'Liberada', 'Conferência', 'Motorista', 'Veículo', 'Rota de', 'Cidade'], l.slice(0, lim).map(function (r) { return ['<b>' + esc(r.g || '—') + '</b>', esc(r.at), nf(r.q), !r.st ? '<span class="fm-chip wait">a confirmar</span><br><small>saiu da lista até ' + hm(r.s) + '</small>' : r.h ? hm(r.h) : '—<br><small>vista até ' + hm(r.s) + '</small>', textoConf(r), r.mo ? 'ID ' + esc(r.mo) : r.m ? 'sim' : '—', esc(veic(r) || '—'), diaBR(r.dia), esc(r.cid || '—')]; }), 'Nenhuma rota liberada hoje.');
+  }
   var ordNs = function (l) { return l.slice().sort(function (a, b) { return a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : String(a.g).localeCompare(String(b.g), 'pt', { numeric: true }); }); };
   function noshow(M) {
     var N = noPiso(); if (!N) return caixa('Rotas no piso (noshow)', '<div class="aud-nota">— ainda sem leitura das rotas que não saíram.</div>');
@@ -418,14 +436,14 @@
     N.ns.forEach(function (r) { var k = 'Rua ' + (String(r.g).split('-')[0] || '—'); rua[k] = (rua[k] || 0) + r.q; dias[r.dia] = (dias[r.dia] || 0) + 1; }); var ks = Object.keys(dias).sort();
     return '<div class="aud-nota">Leitura: ' + quando(N.at) + '. A rota fica aqui até o SPX registrar a saída, mesmo virando o dia.' + (N.depois.length ? ' ' + nRotas(N.depois.length) + ' de amanhã em diante, fora da conta.' : '') + '</div>' + kpis([
       cartaoNs(N), kpi('nspac', 'Pacotes nessas rotas', nf(N.pac), N.ns.length ? 'média de ' + nf(Math.round(N.pac / N.ns.length)) + ' por rota' : ''),
-      kpi('nssem', 'Sem motorista', nf(sem.length), nPac(soma(sem, pacs)), sem.length ? 'warn' : ''), kpi('nscom', 'Com motorista escalado', nf(com.length), nPac(soma(com, pacs)) + ' · não saíram'),
+      N.temSai ? kpi('nssai', 'Liberadas hoje', nf(N.sai.filter(function (r) { return r.st; }).length), nPac(soma(N.sai.filter(function (r) { return r.st; }), pacs)) + ' · de outro dia') : '', kpi('nssem', 'Sem motorista', nf(sem.length), nPac(soma(sem, pacs)), sem.length ? 'warn' : ''), kpi('nscom', 'Com motorista escalado', nf(com.length), nPac(soma(com, pacs)) + ' · não saíram'),
       mob.length ? kpi('nsmob', 'Do Mobile Hub', nf(mob.length), nPac(soma(mob, pacs))) : '', kpi('nshoje', 'De hoje, ainda sem sair', nf(N.hoje.length), nPac(soma(N.hoje, pacs)) + ' · ainda podem sair')
     ]) + GIA_VIZ.graficos([GIA_VIZ.rosca('Tem motorista?', [{ l: 'Com motorista, não saiu', v: com.length, c: AMARELO }, { l: 'Sem motorista', v: sem.length, c: VERMELHO }], 'rotas'), ks.length > 1 ? GIA_VIZ.barras('Rotas paradas, por dia da rota', ks.slice(-12).map(function (d) { return { l: diaBR(d), v: dias[d] }; }), LILAS, 'rotas') : '', GIA_VIZ.deitadas('Pacotes parados por rua', Object.keys(rua).sort(function (a, b) { return a.localeCompare(b, 'pt'); }).map(function (k) { return { l: k, v: rua[k] }; }), AZUL)]);
   }
   function noshowLista() {
-    var N = noPiso(); if (!N) return noshow(); var f = S.nsf || '', b = norm(S.q), l = ordNs(f === 'hoje' ? N.hoje : N.ns).filter(function (r) { return (f !== 'sem' || !r.m) && (f !== 'com' || r.m) && (f !== 'mob' || r.mob) && (f !== 'cg' || !r.mob) && (!b || norm([r.g, r.at, r.cid].join(' ')).indexOf(b) >= 0); });
-    return '<div class="aud-f"><input id="aud-q" class="form-control" placeholder="Gaiola, AT ou cidade" value="' + esc(S.q) + '" oninput="GIA_AUD.q(this.value)"></div><div class="aud-chips">' + [['', 'Todas'], ['sem', 'Sem motorista'], ['com', 'Com motorista'], ['cg', 'Campo Grande'], ['mob', 'Mobile Hub'], ['hoje', 'De hoje']].map(function (s) { return '<button type="button" class="' + (f === s[0] ? 'on' : '') + '" onclick="GIA_AUD.ns(\'' + s[0] + '\')">' + s[1] + '</button>'; }).join('') + '</div>' +
-      caixa(nRotas(l.length) + ' · ' + nPac(soma(l, pacs)), tabNs(l, S.lim) + (l.length > S.lim ? '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_AUD.mais()">Mostrar mais ' + Math.min(80, l.length - S.lim) + '</button>' : ''), 'Leitura: ' + quando(N.at) + '.');
+    var N = noPiso(); if (!N) return noshow(); var f = S.nsf || '', b = norm(S.q), l = (f === 'sai' ? ordSai(N.sai) : ordNs(f === 'hoje' ? N.hoje : N.ns)).filter(function (r) { return (f !== 'sem' || !r.m) && (f !== 'com' || r.m) && (f !== 'mob' || r.mob) && (f !== 'cg' || !r.mob) && (!b || norm([r.g, r.at, r.cid].join(' ')).indexOf(b) >= 0); });
+    return '<div class="aud-f"><input id="aud-q" class="form-control" placeholder="Gaiola, AT ou cidade" value="' + esc(S.q) + '" oninput="GIA_AUD.q(this.value)"></div><div class="aud-chips">' + [['', 'Todas'], ['sem', 'Sem motorista'], ['com', 'Com motorista'], ['cg', 'Campo Grande'], ['mob', 'Mobile Hub'], ['hoje', 'De hoje']].concat(N.temSai ? [['sai', 'Liberadas hoje']] : []).map(function (s) { return '<button type="button" class="' + (f === s[0] ? 'on' : '') + '" onclick="GIA_AUD.ns(\'' + s[0] + '\')">' + s[1] + '</button>'; }).join('') + '</div>' +
+      caixa(nRotas(l.length) + ' · ' + nPac(soma(l, pacs)), (f === 'sai' ? tabSai : tabNs)(l, S.lim) + (l.length > S.lim ? '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_AUD.mais()">Mostrar mais ' + Math.min(80, l.length - S.lim) + '</button>' : ''), 'Leitura: ' + quando(N.at) + '.');
   }
   var TELA = { vivo: vivo, noshow: noshow, noshowlista: noshowLista, avisos: telaAvisos, abertas: abertas, rotas: rotas, poucos: listaPoucos, ops: operadores, opslista: opsLista, faltas: faltas, faltasrotas: faltasRotas, veiculos: veiculos, mesas: mesas, docagem: docagem, docamesa: docaMesa, mobile: mobile, mobrotas: function (M) { return mobile(M, true); }, xpt: function (M) { return xpt(M); }, xptcid: function (M) { return xpt(M, 'cid'); } };
 
@@ -434,6 +452,7 @@
     var M = S.M, c = S.cart[id]; if (!M || !c) return null;
     var por = function (f) { return function (a, b) { return (f(b) || 0) - (f(a) || 0); }; }, L = function (t, l, nota) { return caixa(t, tabRotas(M, l, 60) + (l.length > 60 ? '<div class="aud-nota">Mostrando 60 de ' + nf(l.length) + '. O resto está na aba.</div>' : ''), nota); }, G = GIA_VIZ.graficos, com = function (k) { return M.l.filter(function (r) { return r[k] > 0; }).sort(por(function (r) { return r[k]; })); };
     var mob = M.l.filter(function (r) { return r.mob; }), ops = function () { return opsLista(M); }, mb = function (l, nota) { return function () { return [L('Rotas do Mobile Hub', l, nota), 'mobrotas']; }; }, xp = function (p, t, a) { return function () { return [caixa(t, xpt(M, p)), a || 'xpt']; }; }, mesa = function () { return [mesas(M, true), 'mesas']; };
+    var nsLib = function (f, bate) { return function () { var N = noPiso(), R = nsl(f, bate)(); if (!N || !R) return null; var l = ordSai(N.sai.filter(bate)); if (l.length) R[0] = caixa('Liberadas hoje: ' + nRotas(l.length) + ' · ' + nPac(soma(l, pacs)), tabSai(l, 15) + (l.length > 15 ? '<div class="aud-nota">As 15 mais novas. As ' + nf(l.length) + ' estão na aba Lista, em "Liberadas hoje".</div>' : '')) + '<div class="aud-nota">Ainda no piso:</div>' + R[0]; return R; }; };
     var nsl = function (f, bate, porPac) { return function () { var N = noPiso(); if (!N) return null; var l = f === 'hoje' ? ordNs(N.hoje) : ordNs(N.ns.filter(bate)); if (porPac) l.sort(function (a, b) { return b.q - a.q; }); return [caixa(nRotas(l.length) + ' · ' + nPac(soma(l, pacs)), tabNs(l, 60) + (l.length > 60 ? '<div class="aud-nota">Mostrando 60 de ' + nf(l.length) + '. O resto está na aba.</div>' : '')), 'noshowlista', f]; }; };
     var D = {
       mesas: mesa, livres: mesa, fila: mesa,
@@ -456,8 +475,9 @@
         return [conta + G([GIA_VIZ.deitadas('Pacotes por cidade', Object.keys(c).map(function (k) { return { l: k + ' · ' + nf(c[k].n) + (c[k].n === 1 ? ' TO' : ' TOs'), v: c[k].v }; }).sort(function (a, b) { return b.v - a.v; }), AZUL)]) + caixa(nTos(T.l.length) + ' · ' + nPac(T.pac), tabTos(T.l), 'Da mais antiga para a mais nova. Pacote de XPT fora de TO não entra aqui.') + xpt(M, 'cid'), 'xpt'];
       },
       ns: nsl('', function () { return true; }),
+      nssai: function () { var N = noPiso(); if (!N) return null; var l = ordSai(N.sai); return [caixa(nRotas(l.length) + ' · ' + nPac(soma(l, pacs)), tabSai(l, 60)), 'noshowlista', 'sai']; },
       hjcg: function () { return [telaHoje(M, dodia(M).cg), 'rotas', '']; }, hjmb: function () { return [telaHoje(M, dodia(M).mb), 'mobile']; },
-      nscg: nsl('cg', function (r) { return !r.mob; }), nsmb: nsl('mob', function (r) { return r.mob; }), nsx: function () { return [caixa('Noshow', '<div class="aud-nota">A última leitura das rotas no piso está velha ou falhou. Quando ela voltar, o número aparece aqui.</div>'), 'noshow']; },
+      nscg: nsLib('cg', function (r) { return !r.mob; }), nsmb: nsLib('mob', function (r) { return r.mob; }), nsx: function () { return [caixa('Noshow', '<div class="aud-nota">A última leitura das rotas no piso está velha ou falhou. Quando ela voltar, o número aparece aqui.</div>'), 'noshow']; },
       total: function () { var T = partesTotal(M); return [G([GIA_VIZ.deitadas('De onde vem o total', T.map(function (x) { return { l: x[0], v: x[1] }; }), AZUL)]) + '<div class="aud-nota">Cada rota conta uma vez só. O XPT não entra, porque sai em TO, não em rota.</div>', 'rotas', '']; },
             nspac: nsl('', function () { return true; }, true), nssem: nsl('sem', function (r) { return !r.m; }), nscom: nsl('com', function (r) { return r.m; }), nsmob: nsl('mob', function (r) { return r.mob; }), nshoje: nsl('hoje')
     };
