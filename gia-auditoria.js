@@ -26,6 +26,9 @@
   var hoje = function () { return diaDe(Date.now()); };
   var diaBR = function (d) { return d.slice(8) + '/' + d.slice(5, 7); };
   var agora = function () { return Math.floor(Date.now() / 1000); };
+  /* Cor do tempo de conferência da rota (regra do Giovani, 26/12/2026): verde até 5:00, amarelo de 5:01 a 7:00, vermelho de 7:01 em diante. */
+  var corTempo = function (s) { s = Math.floor(s); return s > 420 ? 'r' : s > 300 ? 'a' : 'v'; };
+  var relogio = function (s) { s = Math.max(0, Math.floor(s)); return s < 3600 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : dur(s); };
   var dur = function (s) { if (s == null || !isFinite(s)) return '—'; var m = Math.round(s / 60); return s < 60 ? Math.max(0, Math.round(s)) + ' s' : m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); };
   var media = function (l) { return l.length ? l.reduce(function (t, x) { return t + x; }, 0) / l.length : null; };
   var meio = function (l) { if (!l.length) return null; var a = l.slice().sort(function (x, y) { return x - y; }), k = a.length >> 1; return a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2; };
@@ -190,7 +193,7 @@
   function abertas(M) {
     var ag = agora(); if (!M.hoje) return caixa('Conferindo agora', '<div class="aud-nota">Só vale para o dia de hoje.</div>');
     return caixa('Conferindo agora', !M.vivo ? '<div class="aud-nota">— ' + ultima(M.at) + '</div>' : M.and.length ? '<div class="aud-cards">' + M.and.sort(function (a, b) { return (a.t0 || 0) - (b.t0 || 0); }).map(function (r) {
-      var t = r.t0 ? ag - r.t0 : 0; return '<button type="button" class="aud-c" onclick="GIA_AUD.rota(\'' + esc(r.at) + '\')"><span><b>' + esc(r.g) + '</b><em class="' + (t > 900 ? 'r' : t > 540 ? 'a' : 'v') + '">' + dur(t) + '</em></span>' + barra(r.b, r.i) + '<span>' + nf(r.b) + ' de ' + nf(r.i) + '</span><small>' + esc(quem(r)) + '</small><small>' + [r.ms, veic(r), r.x ? nf(r.x) + ' incorretos' : ''].filter(Boolean).map(esc).join(' · ') + '</small></button>'; }).join('') + '</div>' : '<div class="aud-nota">Nenhuma rota aberta agora.</div>', 'Verde até 9 min, amarelo até 15, vermelho acima. Metade das rotas de 24/12 levou até 8 min.');
+      var t = r.t0 ? ag - r.t0 : 0; return '<button type="button" class="aud-c" onclick="GIA_AUD.rota(\'' + esc(r.at) + '\')"><span><b>' + esc(r.g) + '</b><em class="' + corTempo(t) + '">' + relogio(t) + '</em></span>' + barra(r.b, r.i) + '<span>' + nf(r.b) + ' de ' + nf(r.i) + '</span><small>' + esc(quem(r)) + '</small><small>' + [r.ms, veic(r), r.x ? nf(r.x) + ' incorretos' : ''].filter(Boolean).map(esc).join(' · ') + '</small></button>'; }).join('') + '</div>' : '<div class="aud-nota">Nenhuma rota aberta agora.</div>', 'Verde até 5:00, amarelo de 5:01 a 7:00, vermelho de 7:01 em diante.');
   }
   var SITS = [['', 'Todas'], ['pend', 'A conferir'], ['and', 'Conferindo'], ['fim', 'Conferidas'], ['parada', 'Conferidas sem sair'], ['falta', 'Com faltante'], ['nc', 'Não coube'], ['x', 'Com incorreto'], ['pouco', POUCOS + ' ou menos'], ['vf', 'Ficou sem conferir']];
   function filtra(M) {
