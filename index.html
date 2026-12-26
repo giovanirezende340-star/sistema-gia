@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>G.ia — Gestão Inteligente de Alocação & Operação</title>
+  <link rel="icon" type="image/svg+xml" href="gia-logo.svg" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="gia-modulos.js?v=8"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -58,11 +59,7 @@
     }
     .brand-badge {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 70px; height: 70px; border-radius: 20px;
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(255, 255, 255, 0.1));
-      border: 1px solid rgba(186, 230, 253, 0.45);
-      font-size: 26px; font-weight: 900; color: #ffffff;
-      box-shadow: 0 0 32px rgba(56, 189, 248, 0.35);
+      width: 70px; height: 70px;
       margin-bottom: 14px; overflow: hidden;
     }
     .brand-badge img { width: 100%; height: 100%; object-fit: cover; }
@@ -133,9 +130,8 @@
     }
     .sidebar-logo {
       width: 38px; height: 38px; border-radius: 10px;
-      background: linear-gradient(135deg, var(--primary), #0284c7);
       display: flex; align-items: center; justify-content: center;
-      font-weight: 900; font-size: 15px; color: #fff; overflow: hidden; flex-shrink: 0;
+      overflow: hidden; flex-shrink: 0;
     }
     .sidebar-logo img { width: 100%; height: 100%; object-fit: cover; }
     .hub-selector {
@@ -408,9 +404,9 @@
   <canvas id="neural-canvas"></canvas>
 
   <div class="login-card">
-    <div class="brand-badge" id="login-logo-box">G.ia</div>
+    <div class="brand-badge" id="login-logo-box"><img src="gia-logo.svg" alt="" width="70" height="70" /></div>
     <h1>G.ia</h1>
-    <p class="sub">Gestão Inteligente de Alocação, Auditoria & Operação</p>
+    <p class="sub">Gestão Inteligente · Last Mile &amp; First Mile</p>
     <div class="form-group">
       <label>Usuário / Matrícula Operacional</label>
       <input type="text" id="login-user" class="form-control" placeholder="Seu e-mail ou OPS" />
@@ -431,7 +427,7 @@
 <div id="app-shell">
   <aside class="sidebar" id="mainSidebar">
     <div class="sidebar-header">
-      <div class="sidebar-logo" id="sidebar-logo">G.ia</div>
+      <div class="sidebar-logo" id="sidebar-logo"><img src="gia-logo.svg" alt="" width="38" height="38" /></div>
       <div>
         <div style="font-weight:800; font-size:17px;" id="sidebar-app-name">G.ia</div>
         <div style="font-size:11px; color:var(--text-muted);">Controle Logístico</div>
@@ -1059,20 +1055,12 @@
           <div class="panel-title"><span>Personalização White-Label (Identidade do Hub)</span></div>
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
             <div class="form-group">
-              <label>Nome do Sistema</label>
-              <input type="text" id="cfg-app-name" class="form-control" value="G.ia" />
-            </div>
-            <div class="form-group">
               <label>Nome do Hub / Unidade</label>
               <input type="text" id="cfg-hub-name" class="form-control" value="LM Hub_MS_Campo Grande" />
             </div>
             <div class="form-group">
               <label>Cor Principal do Tema</label>
               <input type="color" id="cfg-primary-color" class="form-control" style="height:42px; padding:4px;" value="#38bdf8" />
-            </div>
-            <div class="form-group">
-              <label>Logo Personalizada (Imagem)</label>
-              <input type="file" id="cfg-logo-file" accept="image/*" class="form-control" onchange="previewLogo(event)" />
             </div>
           </div>
           <button class="btn btn-primary" style="margin-top:10px;" onclick="salvarConfiguracoes()">Salvar Configurações</button>
@@ -1144,10 +1132,8 @@ const BASE_DOC_TITLE = 'G.ia — Gestão Inteligente de Alocação & Operação'
 
 const defaultDB = {
   config: {
-    appName: 'G.ia',
     hubName: 'LM Hub_MS_Campo Grande',
     primaryColor: '#38bdf8',
-    logoDataUrl: '',
     raioKm: 5,
     capPasseio: 2,
     capUtil: 10,
@@ -1863,23 +1849,13 @@ function irParaRotas() {
 }
 
 function aplicarIdentidadeVisual() {
-  const { appName, hubName, primaryColor, logoDataUrl, raioKm } = db.config;
+  // logo e nome são fixos no HTML (gia-logo.svg): antes vinham do navegador e cada PC mostrava uma marca
+  const { hubName, primaryColor, raioKm } = db.config;
   document.documentElement.style.setProperty('--primary', primaryColor);
-  document.getElementById('sidebar-app-name').textContent = appName;
   document.getElementById('display-hub-name').textContent = hubName;
   document.getElementById('ext-status-text').textContent = `Raio: ${raioKm} km | Auditoria Ativa`;
   document.getElementById('label-raio-atual').textContent = `${raioKm} km`;
 
-  const loginLogo = document.getElementById('login-logo-box');
-  const sideLogo = document.getElementById('sidebar-logo');
-  if (logoDataUrl) {
-    loginLogo.innerHTML = `<img src="${logoDataUrl}" alt="Logo" />`;
-    sideLogo.innerHTML = `<img src="${logoDataUrl}" alt="Logo" />`;
-  } else {
-    const shortName = appName.slice(0, 4).toUpperCase();
-    loginLogo.textContent = shortName;
-    sideLogo.textContent = shortName;
-  }
 }
 
 /* ================= 6. GEO, ROTAS & ALOCAÇÃO DE VOLUMOSOS ================= */
@@ -4042,7 +4018,7 @@ function exportarRomaneioExcel() {
       'Tipo Veículo': rAtual.vehicleType,
       'Status G.ia': statusLabel,
       'Status Auditoria': rAtual.auditStatus,
-      'Processado Por': `${db.config.appName} - ${db.config.hubName}`
+      'Processado Por': `G.ia - ${db.config.hubName}`
     };
   });
 
@@ -4054,22 +4030,10 @@ function exportarRomaneioExcel() {
 }
 
 /* ================= 10. CONFIGURAÇÕES, USUÁRIOS & LOGS ================= */
-function previewLogo(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    db.config.logoDataUrl = e.target.result;
-    aplicarIdentidadeVisual();
-  };
-  reader.readAsDataURL(file);
-}
-
 function salvarConfiguracoes() {
   db.config.raioKm = Number(document.getElementById('cfg-raio').value || 5);
   db.config.capPasseio = Number(document.getElementById('cfg-cap-passeio').value || 2);
   db.config.capUtil = Number(document.getElementById('cfg-cap-util').value || 10);
-  db.config.appName = document.getElementById('cfg-app-name').value.trim() || 'G.ia';
   db.config.hubName = document.getElementById('cfg-hub-name').value.trim() || 'LM Hub_MS_Campo Grande';
   db.config.primaryColor = document.getElementById('cfg-primary-color').value || '#38bdf8';
 
@@ -4266,7 +4230,6 @@ window.GIA_STORAGE_READY.then(function bootstrap() {
   document.getElementById('cfg-raio').value = db.config.raioKm;
   document.getElementById('cfg-cap-passeio').value = db.config.capPasseio;
   document.getElementById('cfg-cap-util').value = db.config.capUtil;
-  document.getElementById('cfg-app-name').value = db.config.appName;
   document.getElementById('cfg-hub-name').value = db.config.hubName;
   document.getElementById('cfg-primary-color').value = db.config.primaryColor;
   document.getElementById('dailyGoalInput').value = db.config.dailyGoal || 29000;
@@ -6007,6 +5970,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=110"></script>
+  <script src="gia-central.js?v=112"></script>
 </body>
 </html>
