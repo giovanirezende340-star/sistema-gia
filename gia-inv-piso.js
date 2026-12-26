@@ -63,7 +63,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
       if (!r[0]) return null;
       var l = [].concat(r[0].l || []).filter(function (x) { return x && x.at && x.q > 0 && x.dia < hoje; }), ds = {}; l.forEach(function (x) { ds[x.dia] = 1; });
       return Promise.all(Object.keys(ds).sort().slice(-7).map(function (d) { return le('giaFm/lmAud/' + d + '/r').then(function (v) { ds[d] = v || {}; }, function () { ds[d] = {}; }); })).then(function () {
-        l.forEach(function (x) { var c = (ds[x.dia] || {})[x.at]; x.conf = c && c.s ? (Number(c.s) === 4 ? 1 : 0) : null; });
+        l.forEach(function (x) { var c = (ds[x.dia] || {})[x.at]; x.conf = x.cf === 1 || x.cf === 0 ? x.cf : c && c.s ? (Number(c.s) === 4 ? 1 : 0) : null; });
         return { l: l, at: r[1] && r[1].at || r[0].at };
       });
     }).catch(function () { return null; });
