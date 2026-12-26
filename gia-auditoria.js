@@ -416,13 +416,6 @@
     if (o.falta && q && t1 > at - 3600 && agora() - at <= 25 * 60 && at - t0 >= 600) o.prev = at + o.falta / (q / (at - t0));
     return o;
   }
-  /* caminhões do XPT de hoje. A TO não traz motorista nem hora de saída: quem traz é a viagem (lmDescarga/saidas; cheg, c0, xata, v e mo chegam com a extensão que vier depois da 1.9.69). Sem a leitura, sem a caixa */
-  function caminhoesXpt() {
-    var D = global.GIA_DESC, m = D && D.merged ? D.merged() : null; if (!m || (!/^q2:/.test(m.saiDiag || '') && !(m.saidas || []).length)) return '';
-    var h0 = Date.parse(hoje() + 'T00:00:00-04:00') / 1000, l = (m.saidas || []).filter(function (x) { return x.st !== 100 && (x.atd || x.cheg || x.std || 0) >= h0 && (x.atd || x.cheg || x.std) < h0 + 86400; }).sort(function (a, b) { return (a.atd || a.std || 0) - (b.atd || b.std || 0); });
-    var sit = function (x) { return x.xata ? ['chegou no XPT', 'ok'] : x.atd ? ['saiu', 'ok'] : x.cpa ? ['carregado, esperando sair', 'wait'] : x.c0 ? ['carregando', 'wait'] : x.cheg ? ['caminhão no hub', 'wait'] : ['previsto para ' + hm(x.std), 'wait']; }, t = function (v) { return v ? hm(v) : '—'; };
-    return caixa('Caminhões do XPT hoje', l.length ? tab(['Cidade', 'Situação', 'Chegou no hub', 'Começou a carregar', 'Saiu', 'Chegou no XPT', 'Veículo', 'Motorista'], l.map(function (x) { var s = sit(x); return ['<b>' + esc(String(x.dest || '').replace(/^XPT[_-](MS[_-])?/i, '').replace(/_\d+$/, '')) + '</b>', '<span class="fm-chip ' + s[1] + '">' + s[0] + '</span>', t(x.cheg), t(x.c0), t(x.atd), t(x.xata), esc(x.v || '—'), x.mo ? 'ID ' + esc(x.mo) : '—']; })) : '<div class="aud-nota">O SPX ainda não mostra viagem de XPT para hoje.</div>', 'Vem da viagem no SPX. Leitura: ' + quando(Math.floor((m.at || 0) / 1000)) + '.');
-  }
   var nTos = function (n) { return nf(n) + (n === 1 ? ' TO pronta' : ' TOs prontas'); };
   var cartaoTo = function (T) {
     if (!T) return ''; var n = T.l.length, d = n ? diaDe(T.l[0].c * 1000) : '';
@@ -479,7 +472,7 @@
       toxpt: function () {
         var T = toProntas(); if (!T) return null; var c = {}; T.l.forEach(function (t) { var k = cidTo(t), x = c[k] || (c[k] = { l: k, v: 0, n: 0 }); x.v += t.q; x.n++; });
         var conta = T.pct == null ? '' : '<div class="aud-nota">' + T.pct + '% = ' + nf(T.saiu) + ' que já saíram hoje, de ' + nf(T.base) + ' (os que saíram + ' + nf(T.falta - (T.semTo || 0)) + ' em TO' + (T.semTo == null ? '' : ' + ' + nf(T.semTo) + ' ainda sem TO') + ').</div>';
-        return [conta + caminhoesXpt() + G([GIA_VIZ.deitadas('Pacotes por cidade', Object.keys(c).map(function (k) { return { l: k + ' · ' + nf(c[k].n) + (c[k].n === 1 ? ' TO' : ' TOs'), v: c[k].v }; }).sort(function (a, b) { return b.v - a.v; }), AZUL)]) + caixa(nTos(T.l.length) + ' · ' + nPac(T.pac), tabTos(T.l), 'Da mais antiga para a mais nova. Pacote de XPT fora de TO não entra aqui.') + xpt(M, 'cid'), 'xpt'];
+        return [conta + G([GIA_VIZ.deitadas('Pacotes por cidade', Object.keys(c).map(function (k) { return { l: k + ' · ' + nf(c[k].n) + (c[k].n === 1 ? ' TO' : ' TOs'), v: c[k].v }; }).sort(function (a, b) { return b.v - a.v; }), AZUL)]) + caixa(nTos(T.l.length) + ' · ' + nPac(T.pac), tabTos(T.l), 'Da mais antiga para a mais nova. Pacote de XPT fora de TO não entra aqui.') + xpt(M, 'cid'), 'xpt'];
       },
       ns: nsl('', function () { return true; }),
       nssai: function () { var N = noPiso(); if (!N) return null; var l = ordSai(N.sai); return [caixa(nRotas(l.length) + ' · ' + nPac(soma(l, pacs)), tabSai(l, 60)), 'noshowlista', 'sai']; },
