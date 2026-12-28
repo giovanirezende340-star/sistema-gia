@@ -699,7 +699,7 @@
   }
   async function fmSyncApi() {
     const c = cfg(); setLive('SINCRONIZANDO');
-    global.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_FM_DATA', hub: activeHub() }, '*');       // extensão/ponte
+    global.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_FM_DATA', hub: activeHub() }, global.location.origin);       // extensão/ponte
     if (!c.apiUrl) { setTimeout(() => { if (st.live.status === 'SINCRONIZANDO') setLive('AGUARDANDO', 'Nenhuma fonte configurada ou enviando dados'); fmRender(); }, 1500); return; }
     try {
       const headers = {}; String(c.apiHeaders || '').split('\n').forEach((ln) => { const i = ln.indexOf(':'); if (i > 0) headers[ln.slice(0, i).trim()] = ln.slice(i + 1).trim(); });
@@ -715,7 +715,7 @@
     const s = Number(cfg().syncSec || 0); if (s >= 10) st.syncTimer = setInterval(fmSyncApi, s * 1000);
   }
   global.addEventListener('message', (ev) => {
-    const d = ev.data; if (!d || d.source !== 'GIA_EXTENSION') return;
+    const d = ev.data; if (ev.source !== global || !d || d.source !== 'GIA_EXTENSION') return;   // só aceita da própria página (a extensão fala por ela)
     if (d.type === 'FM_DATA' && d.payload) { fmIngestLiveData(d.payload); fmRender(); }
   });
 
@@ -1974,7 +1974,7 @@
     if (!manager) return;
     const val = () => ({ extVersion: $('fm-ex-ver').value.trim(), extLink: $('fm-ex-link').value.trim(), extNotes: $('fm-ex-notes').value, extUrls: $('fm-ex-urls').value });
     $('fm-ex-save').onclick = async () => { const v = val(); saveCfg(v); try { await fbSet('giaAccess/ext', { ...v, updatedAt: nowIso() }); } catch (_) {} safeLog('EXT_CONFIG', '-', `Extensão v${v.extVersion} configurada`); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = 'Salvo'; };
-    $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, '*'); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
+    $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, global.location.origin); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
     $('fm-ex-notify').onclick = async () => {
       const v = val(); let users = {}; try { users = (await fbGet('giaAccess/users')) || {}; } catch (_) {}
       const targets = Object.values(users).filter((u) => u.phone && u.role === 'ANALISTA');

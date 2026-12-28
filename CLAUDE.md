@@ -54,6 +54,8 @@ Você atua como a equipe técnica do **G.IA**, sistema logístico do hub (LM e F
 - **SPX:** só leitura, e só no login do próprio Giovani. Não operar no login de outra pessoa.
 - O banco é o **Firebase Realtime Database**, não o Firestore. As regras ficam no console do Firebase, fora do repositório.
 - O código da extensão também não está aqui. Ela só lê o SPX e grava em `giaFm/*`.
+- **Conversa com a extensão:** todo `postMessage` do G.ia para a extensão usa `window.location.origin` (nunca `'*'`), e quem escuta a extensão confere `event.source === window`. Não voltar ao `'*'`.
+- **Realocação por raio removida (decisão do Giovani, 28/12/2026):** a tela "Realocar (Não Coube)" e o raio em Configurações saíram; o time de frota tem programa próprio. Os contadores de volumoso realocado continuam lendo o que já existe.
 - **Versões:** ao mudar um módulo, subir o `?v=` dele em `gia-central.js` e o `?v=` do `gia-central.js` no `index.html`. Sem isso os PCs continuam com a versão antiga.
 - **Marca:** a logo é uma só, `gia-logo.svg`, usada no login, no menu, em `mesa.html`, em `curso.html` e no ícone da aba. Logo e nome não ficam em Configurações nem no navegador: antes a logo salva num PC só aparecia nele. Para trocar, muda-se esse arquivo.
 - **Visual:** `gia-visual.css` dá o mesmo estilo (o do FM) às telas do LM. Cor e cartão se mudam ali; ao mudar, subir o `?v=` dele no `index.html`.
