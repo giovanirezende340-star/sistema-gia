@@ -384,7 +384,7 @@
   /* ================= 2) LOGIN NA NUVEM, SENHA PROVISÓRIA ================= */
   function startSession(u) {
     try { currentUser = u; } catch (_) {}
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}   // vale em todas as abas até Sair (28/12)
     safeLog('LOGIN', '-', `Acesso ao painel G.ia (${u.role} · ${u.hubName || ''})`);
     iniciarApp();
     if (String(u.role || '').toUpperCase() === 'EXTERNO') setTimeout(() => { try { global.openView('view-romaneio'); } catch (_) {} }, 600);
