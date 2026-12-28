@@ -123,9 +123,10 @@
   /* Backlog pelas ATs do romaneio: linha com LH Trip = BACKLOG. Não usa a pool nem pesquisa no SPX. */
   function backlogAT() {
     var T; try { T = typeof giaDayInput === 'function' ? giaDayInput().turnos : {}; } catch (_) { T = {}; }
-    var ats = {}, tot = 0, geral = 0, ondas = {}, q = (S.brq || '').toUpperCase().trim();
+    var ats = {}, tot = 0, geral = 0, ondas = {}, q = (S.brq || '').toUpperCase().trim(), visto = new Set();
     ['AM1', 'AM2', 'PM'].forEach(function (id) {
       ((T[id] || {}).pacotes || []).forEach(function (p) {
+        var b = String(p.spxTn || '').toUpperCase().replace(/\s/g, ''); if (!b || visto.has(b)) return; visto.add(b);      // BR em duas ondas conta uma vez, na primeira (regra do Giovani, 28/12/2026)
         var k = id + '|' + p.at, a = ats[k] || (ats[k] = { k: k, onda: id, at: p.at, cage: p.cageOriginal, rota: p.rotaNome, n: 0, br: [] }); a.n++; geral++;
         if (/backlog/i.test(p.lhTrip || '')) { a.br.push(p.spxTn); tot++; ondas[id] = (ondas[id] || 0) + 1; }
       });
