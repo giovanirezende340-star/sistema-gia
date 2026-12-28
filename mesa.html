@@ -153,7 +153,7 @@
  *   giaFm/mesaOps/<dia>/<nº do OPS> {mesa, ops, at, id}  quem está em qual mesa; o id é desta entrada: mudou, é porque o OPS entrou em outro lugar.
  *   giaPcs/<uid>  computador liberado (gia-pcs.js). O login daqui é só deste navegador, num app separado ('mesa'): entrar ou sair do G.ia no mesmo PC não perde a liberação.
  * O curso (curso.html) abre em outra aba com login próprio: não mexe na sessão nem na leitura desta página.
- * Só grava o pedido de liberação do PC, mesaOps, o botão "Peguei" e a pergunta da barra de dúvidas. Nenhum dado de cliente aqui. */
+ * Só grava o pedido de liberação do PC, mesaOps, o botão "Peguei", a hora em que o aviso chegou aqui (avisado e avisoOrigem, uma vez por pacote) e a pergunta da barra de dúvidas. Nenhum dado de cliente aqui. */
 (function () {
   'use strict';
   const GIA_FIREBASE_CONFIG = {
@@ -166,7 +166,7 @@
   appId: '1:531983000643:web:0a7b50cf0ba3a58861a0f6'
 };
   var TZ = 'America/Campo_Grande', CHAVE = 'GIA_MESA_SESSION_V1', $ = function (i) { return document.getElementById(i); };
-  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {}, separados: {} }, banco = null, pisca = null;
+  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, marcados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {}, separados: {} }, banco = null, pisca = null;
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var dig = function (v) { return String(v || '').replace(/\D/g, ''); }, nat = function (v) { return String(v || '').toUpperCase().trim(); };
   var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
@@ -302,6 +302,11 @@
   /* barra de dúvidas (gia-duvidas.js). Se o arquivo não carregar, a mesa segue normal */
   var duvidas = window.GIA_DUVIDAS ? GIA_DUVIDAS.mesa({ banco: function () { return banco; }, som: som, quem: function () { if (!S.ses) return null; var d = dig(S.ses.ops); return { ops: S.ses.ops, d: d, nome: nomeDe(d), mesa: S.ses.mesa }; } }) : function () { $('duvida').style.display = 'none'; };
   function som(um) { try { var A = window.AudioContext || window.webkitAudioContext; S.ctx = S.ctx || new A(); var c = S.ctx; if (c.resume) c.resume(); (um === 1 ? [660] : [880, 1174.66]).forEach(function (f, i) { var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.17); }); } catch (_) {} }
+  /* prova de que o aviso chegou nesta mesa: grava só a primeira vez, com a hora do servidor (o relógio do PC pode estar errado). Mede o resultado em gia-avisos.js */
+  function marcar(k, campo) {
+    var c = S.dia + campo + k, ja = S.inc[k] && S.inc[k][campo]; if (ja || S.marcados[c] || !banco || !S.online) return; S.marcados[c] = 1; var d = dig(S.ses.ops), eu = { at: firebase.database.ServerValue.TIMESTAMP, mesa: S.ses.mesa, ops: d, nome: nomeDe(d) };
+    banco.ref('giaFm/incorretos/' + S.dia + '/' + k + '/' + campo).transaction(function (v) { return v ? undefined : eu; }, null, false).catch(function () { setTimeout(function () { delete S.marcados[c]; }, 60000); });
+  }
   function piscar(n) { if (!n) { clearInterval(pisca); pisca = null; document.title = 'Mesa · G.ia'; return; } if (!pisca) { var f = 0; pisca = setInterval(function () { document.title = (f = !f) ? '🚨 BUSCAR PACOTE' : 'Mesa · G.ia'; }, 800); } }
   function relogio() { document.querySelectorAll('[data-ini]').forEach(function (e) { var i = Number(e.dataset.ini); if (i) e.textContent = dur(Date.now() - i); }); }
   function por(id, h) { var e = $(id); if (e.__h !== h) { e.innerHTML = h; e.__h = h; } }
@@ -322,6 +327,7 @@
     var sep = separar(d);
     por('separar', sep.length ? '<div class="cx separar"><h2>Pacote de outra rota com você' + (sep.length > 1 ? ' (' + sep.length + ')' : '') + '</h2>' + sep.map(function (o) { return '<div class="sep"><div><b>' + esc(o.r.br) + '</b><p>' + o.t + ' Bipado na ' + esc(o.r.achadoEm) + '.</p></div><button class="btn btn-secondary" data-separei="' + esc(o.k) + '">Separei</button></div>'; }).join('') + '</div>' : '');
     var sepNovo = sep.filter(function (o) { return !S.avisados['s' + o.k]; }); if (sepNovo.length) { sepNovo.forEach(function (o) { S.avisados['s' + o.k] = 1; }); if (!busca.length) som(1); }
+    busca.forEach(function (o) { marcar(o.k, 'avisado'); }); sep.forEach(function (o) { marcar(o.k, 'avisoOrigem'); });
     var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: novos[0].r.br + ' está na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
     var ts = [], lin = feitas.map(function (x) { var t = x.i && x.f > x.i ? x.f - x.i : 0; if (t) ts.push(t); return '<tr><td><b>' + esc(x.g) + '</b></td><td>' + nf(x.tot) + '</td><td>' + dur(t) + '</td><td>' + nf(x.m) + '</td><td>' + nf(x.x) + '</td><td>' + (x.f ? new Date(x.f).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</td></tr>'; }).join('');
     $('t-feitas').textContent = 'Rotas feitas hoje: ' + (fonte ? feitas.length : '—') + (ts.length ? ' · média ' + dur(ts.reduce(function (a, b) { return a + b; }, 0) / ts.length) + ' por rota' : '');
