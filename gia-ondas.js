@@ -541,7 +541,7 @@
     var funil = '<div class="fm-kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:4px 0">' +
       etapa('1 · Na carreta (a descarregar)', semLeitura ? '—' : nf(o.falta), nf(o.tosFalta) + ' TOs de ' + nf(o.tosEsp) + ' · ' + pend + ' carreta(s) pendente(s)', '#f59e0b') +
       etapa('2 · Descarregado (a receber)', semLeitura ? '—' : (o.est ? '≈ ' : '') + nf(o.rec), (semLeitura ? 'aguardando a 1ª leitura das carretas' : 'de ' + nf(o.pedSPX) + ' nas carretas (' + pctT(o.pctSPX) + ')' + (piso != null ? ' · no piso ≈ ' + nf(piso) + ' aguardando bipagem' : '') + (o.parcial ? ' · parcial' : '')), '#38bdf8') +
-      etapa('3 · Recebido (produção do dia)', recebido == null ? '—' : nf(recebido), 'Tarefas RT ' + (rt == null ? '—' : nf(rt)) + ' · Backlog ' + (bkN == null ? '—' : nf(bkN)) + (bkPrev ? ' de ' + nf(bkPrev) + ' previstos' : '') + ' · pela hora do bipe', '#22c55e') +
+      etapa('3 · Recebido (produção do dia)', recebido == null ? '—' : nf(recebido), 'Tarefas RT ' + (rt == null ? '—' : nf(rt)) + ' · Backlog ' + (bkN == null ? '—' : nf(bkN) + (bkParado(bk) ? ' (leitura parada desde ' + new Date(bkParado(bk).desde).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) + ')' : '')) + (bkPrev ? ' de ' + nf(bkPrev) + ' previstos' : '') + ' · pela hora do bipe', '#22c55e') +
       etapa('4 · Expedido', expedido(w), w ? 'rotas validadas ' + nf(w.routesValidated) + ' / ' + nf(w.routesExpected) : 'sem dados de rotas', '#a78bfa') + '</div>';
     var pctRec = recebido != null && o.romaneio ? recebido / o.romaneio * 100 : null;
     var excR = excRotulo(o, dsh), exc = dsh && dsh.lh != null && o.pedSPX != null && !o.parcial ? Math.max(0, o.pedSPX - dsh.lh) : o.exc;
@@ -725,6 +725,19 @@
       var hh = new Date(t).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit' }); horas[hh] = (horas[hh] || 0) + 1; });
     return { n: Object.keys(br).length, naa: Object.keys(aa).length, ops: ops, horas: horas, ult: ult };
   }
+  /* conferência do backlog parada (aprovado pelo Giovani em 28/12/2026): leitura do SPX sem gravar há mais de 20 min com BR ainda na fila.
+   * O número de bipados então é parcial: a tela diz desde quando e não o trata como total. */
+  var BK_PARADO_MS = 20 * 60000;
+  function bkParado(st) {
+    var k = st && st.spx; if (!k || !k.at) return null;
+    var t = Date.parse(k.at) || 0, fila = (k.naVolta || 0) - (k.conferidos || 0);
+    return t && Date.now() - t > BK_PARADO_MS && fila > 0 ? { desde: t, conf: k.conferidos || 0, naVolta: k.naVolta || 0, volta: k.volta || 1 } : null;
+  }
+  function avisoBkParado(p) {
+    if (!p) return '';
+    var h = new Date(p.desde).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+    return '<div style="padding:8px 10px;border-radius:10px;margin:6px 0;background:rgba(245,158,11,.14);color:#fcd34d;font-size:12px;line-height:1.5">A conferência do backlog está parada desde ' + h + ' (volta ' + nf(p.volta) + ', ' + nf(p.conf) + ' de ' + nf(p.naVolta) + ' BRs conferidos). O número de bipados é só do que foi conferido até lá, não o total. Ela volta sozinha quando o PC do LM voltar a ler.</div>';
+  }
   function backlogCard(M, st) {
     var prev = 0;
     try { C().overviewModel().waves.forEach(function (w) { (w.lhs || []).forEach(function (l) { if (/backlog/i.test(l.id)) prev += l.expected || 0; }); }); } catch (_) {}
@@ -742,7 +755,7 @@
       var pctC = k.naVolta ? k.conferidos / k.naVolta * 100 : null;
       var prevDash = 0, temDash = false; M.ondas.forEach(function (o) { if (!o.loaded) return; var d = dashDe(M, o.id); if (d && d.backlog != null) { prevDash += d.backlog; temDash = true; } });
       var prevD = temDash ? prevDash : prev, fontePrev = temDash ? 'dashboard do romaneio' : 'linhas BACKLOG do romaneio';
-      return head.replace('extensão nos PCs do recebimento', 'conferência no SPX · ' + (k.ok === false ? 'erro' : 'volta ' + (k.volta || 1))) +
+      return head.replace('extensão nos PCs do recebimento', 'conferência no SPX · ' + (k.ok === false ? 'erro' : 'volta ' + (k.volta || 1))) + avisoBkParado(bkParado(st)) +
         (k.ok === false ? '<div style="font-size:12px;color:#fca5a5;margin-bottom:6px">Última tentativa com erro: ' + esc(k.msg || '') + ' (mantidos os números já conferidos)</div>' : '') +
         '<div class="fm-kpis">' +
         '<div class="fm-kpi ok"><small>Backlog bipado hoje</small><b>' + nf(k.bipados) + '</b><span>de ' + (prevD ? nf(prevD) + ' de backlog previsto (' + fontePrev + ') · ' + pctT(k.bipados / prevD * 100) : '—') + '</span></div>' +
@@ -804,7 +817,7 @@
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
         bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, amanha: jw ? jw.amanha : 0, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
-        recebido: o.rec != null ? o.rec : null };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
+        recebido: o.rec != null ? o.rec : null, carretas: o.pedSPX != null ? o.pedSPX : null, bkParado: bkParado(bk) };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
     });
     return out;
   }
