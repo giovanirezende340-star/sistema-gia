@@ -177,10 +177,10 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   };
   var REM = { naocoube: ['Não coube no veículo', '#f97316'], duplicado: ['Pacote duplicado', '#38bdf8'], etiqueta: ['Etiqueta avariada', '#eab308'], avaria: ['Avaria', '#ef4444'], endereco: ['Problema no endereço', '#f97316'], devolucao: ['Devolução iniciada', '#38bdf8'], rede: ['Mudança na rede do SPX', '#94a3b8'], faltante: ['Marcado como faltante', '#ef4444'], insucesso: ['Voltou da rota', '#a78bfa'], piso: ['Bipado de volta no piso', '#38bdf8'], outro: ['Motivo a conferir no SPX', '#94a3b8'], sem: ['Sem motivo no SPX', '#94a3b8'] };
   Object.keys(REM).forEach(function (k) { if (!ABRE['rem_' + k]) ABRE['rem_' + k] = ['Removidos ontem: ' + REM[k][0].toLowerCase(), ['removidos'], function (a) { return a[1] === k; }]; });
-  Object.assign(ABRE, { pVolta: ['Voltaram da rota e não foram recebidos', ['!volta']], pEnd: ['Endereço errado, ainda não resolvido', ['!endereco']], pNao: ['No hub e sem bipe na última contagem', ['!naoBip']], pXpt: ['XPT no piso', ['!xpt']], pMob: ['Mobile Hub no piso', ['!mobile']], pVelho: ['No hub desde outro dia', ['!velhos']], pRem: ['Removidos da rota e ainda no hub', ['!removidos']] });
+  Object.assign(ABRE, { pVolta: ['Voltaram da rota e não foram recebidos', ['!volta']], pAva: ['Avaria no hub', ['!avaria']], pEnd: ['Endereço errado, ainda não resolvido', ['!endereco']], pNao: ['No hub e sem bipe na última contagem', ['!naoBip']], pXpt: ['XPT no piso', ['!xpt']], pMob: ['Mobile Hub no piso', ['!mobile']], pVelho: ['No hub desde outro dia', ['!velhos']], pRem: ['Removidos da rota e ainda no hub', ['!removidos']] });
   Object.keys(REM).forEach(function (k) { ABRE['prem_' + k] = ['Removidos e ainda no hub: ' + REM[k][0].toLowerCase(), ['!removidos'], function (a) { return a[2] === k; }]; });
   /* aba dona de cada lista de BRs. Quem recebeu só algumas abas (gia-modulos.js) vê o número no cartão, mas só abre a lista de aba que tem */
-  var DONA = { romBk: 'fila', semBk: 'fila', parados: 'parados', d4: 'parados', d23: 'parados', semBipe: 'parados', alerta: 'fila', semrota: 'fila', comrota: 'fila', soc: 'reversa', devolucao: 'reversa', liquidacao: 'reversa', reversa: 'reversa', stf: 'reversa', insucesso: 'voltas', endereco: 'voltas', pVolta: 'voltas', pEnd: 'voltas', pRem: 'removidos', pNao: 'pendentes', pXpt: 'pendentes', pMob: 'pendentes', pVelho: 'pendentes', removidos: 'removidos', naocoube: 'removidos' };
+  var DONA = { pAva: 'tratativas', romBk: 'fila', semBk: 'fila', parados: 'parados', d4: 'parados', d23: 'parados', semBipe: 'parados', alerta: 'fila', semrota: 'fila', comrota: 'fila', soc: 'reversa', devolucao: 'reversa', liquidacao: 'reversa', reversa: 'reversa', stf: 'reversa', insucesso: 'voltas', endereco: 'voltas', pVolta: 'voltas', pEnd: 'voltas', pRem: 'removidos', pNao: 'pendentes', pXpt: 'pendentes', pMob: 'pendentes', pVelho: 'pendentes', removidos: 'removidos', naocoube: 'removidos' };
   function podeAba(id) { var m = global.GIA_MODULOS; return !(m && m.podeAba) || m.podeAba('view-inventario', id); }
   /* a aba que libera a lista: '' = sem trava (a lista de roteirizar é da própria aba aberta) */
   function dona(g) { return g === 'pool' ? '' : DONA[g] || (/^p?rem_/.test(g) ? 'removidos' : 'tratativas'); }
@@ -199,6 +199,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     var hr = g === 'parados' || g === '!velhos' ? noRom(a) : null; if (hr) return ['Roteirizado hoje: ' + hr[0] + (hr[1] ? ', gaiola ' + hr[1] : '') + (hr[2] ? ', ' + hr[2] : '')].concat(g === '!velhos' ? ['No hub desde ' + dm(a[1]) + ', ' + faz(a[1])] : [tempo(a[1]) ? tempo(a[1]) + ' no hub' : 'Tempo no hub: —', a[3] ? 'Bipou: ' + a[3] : 'Quem bipou: —']);
     if (g === '!volta') return ['Voltou em ' + dm(a[1]) + ', ' + faz(a[1]) + ', e não foi recebido de volta', 'Motivo: ' + motivo(a[2])[0]].concat(Number(a[3]) > 1 ? 'Já voltou ' + a[3] + ' vezes' : []);
     if (g === '!endereco') return ['Marcado em ' + dm(a[1]) + ', ' + faz(a[1]), 'Motivo: ' + motivo(a[2])[0], a[3] === 'v' ? 'Ainda não foi recebido de volta' : PSIT[a[3]] || 'Já foi recebido no hub'];
+    if (g === '!avaria') return ['Chegou ao hub em ' + dm(a[1]) + ', ' + faz(a[1]), destino(a[2]), 'Em avaria no SPX'];
     if (g === '!removidos') return ['Removido em ' + dm(a[1]) + ', ' + faz(a[1]) + ', e ainda no hub', 'Motivo: ' + (REM[a[2]] || REM.outro)[0]];
     if (g.charAt(0) === '!') return ['No hub desde ' + dm(a[1]) + ', ' + faz(a[1]), destino(a[2])].concat(PSIT[a[3]] || []);
     if (g.charAt(0) === '@') return [!a[1] ? 'Na lista de roteirizar do SPX' : /atrasados$/.test(g) && /^\d+$/.test(a[1]) ? 'Coleta em ' + dm(dia(Number(a[1]) * 1000)) : (/outrohub$/.test(g) ? 'Estação: ' : /naoRecebido$/.test(g) ? 'Situação no SPX: ' : '') + a[1]];   // lista de roteirizar (pool)
@@ -340,6 +341,13 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   var semRota = function () { return S.rua && S.rua.ats === 0 ? 'Nenhuma rota saiu hoje até as ' + hora(S.rua.at) + '.' : ''; };
 
   var varrida = function () { return S.pend ? 'Varredura ' + quando(S.pend.at) + '.' : ''; };
+  /* avaria pela varredura (extensão 1.9.73: sit.a e a lista !avaria). Vale a leitura mais nova entre a varredura e a contagem do piso, nunca as duas somadas.
+   * Antes da 1.9.73 não existe sit.a: fica a contagem do piso. */
+  function avariaVarr() {
+    var P = S.pend; if (!P || !P.sit || P.sit.a == null) return null;
+    var vAt = Date.parse(P.at || 0) || 0, cAt = S.lista && S.lista.fim ? S.lista.fim * 1000 : 0;
+    return vAt >= cAt ? { n: Number(P.sit.a) || 0, at: P.at } : null;
+  }
   /* cartões usados em mais de uma aba: um texto só, a mesma conta */
   var C = {
     alerta: function () {
@@ -349,7 +357,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     semrota: function () { return cartao(daFila('semrota'), 'Atrasados sem rota', 'No hub há 1 dia ou mais e fora de qualquer rota aberta.', 'Roteirizar hoje, do mais antigo para o mais novo.', ab('semrota'), 'bad'); },
     d4: function () { var p = parados(); return cartao(p && p.d4, 'Parados há 4 dias ou mais', 'Foram bipados no piso' + (daFila('saiu') ? ', contando os que saíram depois.' : ' e seguem no hub.'), 'Tratar primeiro, do mais antigo para o mais novo.', ab('d4'), 'bad'); },
     liquidacao: function () { return cartao(doPiso('liquidacao'), 'Liquidação', 'O SPX pede processo de liquidação.', 'Separar para liquidação.', ab('liquidacao')); },
-    avaria: function () { return cartao(sit('avaria'), 'Avaria', 'O SPX marca o pacote como danificado.', 'Levar para a área de tratativas.', ab('avaria'), 'warn'); },
+    avaria: function () { var v = avariaVarr(); if (v) return cartao(v.n, 'Avaria', 'Em avaria no hub, de qualquer dia. Cada BR uma vez. ' + varrida(), 'Levar para a área de tratativas.', ab('pAva'), 'warn'); return cartao(sit('avaria'), 'Avaria', 'O SPX marca o pacote como danificado.' + (S.lista ? ' Contagem de ' + dm(S.lista.dia) + '.' : ''), 'Levar para a área de tratativas.', ab('avaria'), 'warn'); },
     outroHub: function () { return cartao(doPiso('outroHub'), 'Outro hub', 'O SPX pede para mandar à estação correta.', 'Mandar para a estação certa.', ab('outroHub'), 'warn'); },
     endereco: function () { if (S.pend) return cartao(S.pend.listas.endereco, 'Endereço errado', 'De qualquer dia, até resolver. ' + varrida(), 'Abrir o BR e ver as tentativas.', ab('pEnd'), 'warn'); return cartao(deEndereco(), 'Endereço errado', S.rua ? semRota() || 'Voltaram hoje por endereço não encontrado ou mudança.' : 'Sem leitura das entregas de hoje.', 'Abrir o BR e ver as tentativas.', ab('endereco'), 'warn'); },
     naocoube: function () { if (S.pendRem) return cartao((S.pendRem.mot || {}).naocoube || 0, 'Não coube no veículo', 'Removidos de qualquer dia que ainda estão no hub. ' + varrida(), 'Colocar na próxima rota.', ab('prem_naocoube'), 'warn'); var R = S.rem, rm = R && R.motivos || {}, tem = R && R.n != null; return cartao(tem ? rm.naocoube || 0 : null, 'Não coube no veículo', tem ? 'Removidos ontem, ' + dm(R.dia) + '.' + (rm.outro ? ' Outros ' + nf(rm.outro) + ' com motivo a conferir.' : '') : 'Sem leitura dos removidos de ontem.', 'Colocar na próxima rota.', ab('naocoube'), 'warn'); },
@@ -477,7 +485,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
       nota('O tempo conta desde o primeiro recebimento no hub: receber de novo não zera. Quem não foi bipado vem sem tempo parado no SPX, por isso fica em cartão separado. Atrasado de 1 dia que já tem rota entra só no número.');
   }
   function telaTratativas() {
-    var l = S.lista, pr = [['Entregues, no piso', sit('entregue')], ['Avaria', sit('avaria')], ['Perdidos achados', sit('perdido')], ['Rota ou hub errado', doPiso('rotaErrada')], ['Outro hub', doPiso('outroHub')], ['Outras exceções', doPiso('excecao')]].filter(function (x) { return x[1]; }).sort(function (a, b) { return b[1] - a[1]; });
+    var l = S.lista, av = avariaVarr(), pr = [['Entregues, no piso', sit('entregue')], ['Avaria', av ? av.n : sit('avaria')], ['Perdidos achados', sit('perdido')], ['Rota ou hub errado', doPiso('rotaErrada')], ['Outro hub', doPiso('outroHub')], ['Outras exceções', doPiso('excecao')]].filter(function (x) { return x[1]; }).sort(function (a, b) { return b[1] - a[1]; });
     return origem() + '<div class="ip-g">' + C.entregues() + C.avaria() + cartao(sit('perdido'), 'Perdidos achados no piso', 'O SPX marca perdido, mas o pacote foi bipado aqui.', 'Separar e corrigir no SPX.', ab('perdido'), 'warn') + cartao(doPiso('rotaErrada'), 'Rota ou hub errado', 'Achados fora do lugar na contagem.', 'Levar para o lugar certo.', ab('rotaErrada'), 'warn') + C.outroHub() + cartao(doPiso('excecao'), 'Outras exceções da contagem', 'O SPX marcou exceção na contagem.', 'Conferir no SPX.', ab('excecao'), 'warn') + '</div>' +
       graficos([grafico('Tratativas por tipo', l, function () { return pr.length ? barras(pr.map(function (x) { return [x[0], x[1], '#f59e0b', '']; })) : '<p style="font-size:12px;color:var(--text-muted)">Nenhuma tratativa nesta contagem.</p>'; })]) +
       nota('O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');
