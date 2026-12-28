@@ -1490,7 +1490,7 @@ function fazerLogin() {
   }
   document.getElementById('login-error').style.display = 'none';
   currentUser = found;
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(found));
+  localStorage.setItem(SESSION_KEY, JSON.stringify(found));   // vale em todas as abas até Sair (decisão do Giovani, 28/12)
   registrarLog('LOGIN', '-', 'Acesso ao painel G.ia');
   iniciarApp();
 }
@@ -1502,7 +1502,7 @@ function mostrarSenha(ver) {
 }
 
 function sair() {
-  sessionStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY); try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
   currentUser = null;
   isMesaMode = false;
   stopMesaBlink();
@@ -4127,11 +4127,11 @@ window.GIA_STORAGE_READY.then(function bootstrap() {
     return;
   }
 
-  const savedSession = sessionStorage.getItem(SESSION_KEY);
+  const savedSession = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);   // a da aba ainda vale para quem entrou antes da troca
   if (savedSession) {
     try {
       currentUser = JSON.parse(savedSession);
-      if (!currentUser || (String(currentUser.id).toLowerCase() === 'admin' && !currentUser.cloud)) { currentUser = null; sessionStorage.removeItem(SESSION_KEY); throw new Error('sessão do admin antigo'); }
+      if (!currentUser || (String(currentUser.id).toLowerCase() === 'admin' && !currentUser.cloud)) { currentUser = null; localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); throw new Error('sessão do admin antigo'); }
       iniciarApp();
       return;
     } catch {}
@@ -5850,6 +5850,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=113"></script>
+  <script src="gia-central.js?v=114"></script>
 </body>
 </html>
