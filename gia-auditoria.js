@@ -5,7 +5,8 @@
  *   est   hora da leitura, falhas, horas das mesas e dos veículos
  *   r/AT  g gaiola, vt, s 1 a conferir · 2 conferindo · 4 conferida, i/f/b pacotes inicial, final e bipados, m faltantes, x incorretos,
  *         t0/t1 começo e fim, o/n OPS e nome, vf a conferência fechou sem esta rota, v veículo, a situação da AT, sai hora da saída,
- *         c cidade, ms mesa, k0/k1 mesa ocupou e liberou, ub último bipe, nc não coube, ou outros removidos
+ *         c cidade, ms mesa, k0/k1 mesa ocupou e liberou, ub último bipe, nc não coube, ou outros removidos,
+ *         vo faltantes que voltaram para a mesma rota depois do fechamento
  *   m/id  mesa: n nome, a ativa, o ocupada, d desde quando, at          fila: carros esperando
  *   giaFm/lmNoPiso/{rotas,est}  rotas de qualquer dia que não saíram, sem data (extensão 1.9.66): l[{at, g gaiola, q pacotes, dia, m tem motorista, v veículo, cid}]
  *   e, na extensão que vier depois da 1.9.69, sai[{...mesmo item, h hora da liberação no SPX, s hora em que o G.ia viu, st 1 confirmada, 0 sumiu da lista, mo ID do motorista}] = as de outro dia liberadas hoje; est.sai = quantas
@@ -123,7 +124,10 @@
   var poucas = function (M) { return M.l.filter(function (r) { return !r.vf && r.tot > 0 && r.tot <= POUCOS; }); };
   /* mesa que fechou a rota com mais de 5 pacotes a menos (pedido do Giovani, 28/12/2026): faltantes + não coube + outros tirados.
    * O faltante chega na leitura seguinte ao fechamento; o "não coube" só depois, quando a extensão lê a rota. */
-  var aMenos = function (r) { return (Number(r.m) || 0) + (Number(r.nc) || 0) + (Number(r.ou) || 0); };
+  /* vo = faltantes que voltaram para a mesma rota depois de a mesa fechar (extensão nova); o faltante do SPX não se corrige sozinho. */
+  var volta = function (r) { return Math.min(Number(r.vo) || 0, Number(r.m) || 0); };
+  var fechouSem = function (r) { return (Number(r.m) || 0) + (Number(r.nc) || 0) + (Number(r.ou) || 0); };
+  var aMenos = function (r) { return fechouSem(r) - volta(r); };
   var comMenos = function (M) { return M.fim.filter(function (r) { return aMenos(r) > MENOS; }); };
   /* pacotes desta rota que outra mesa bipou e que não voltaram para ela: { rota onde está: quantos } */
   function emOutraRota(M) {
@@ -133,8 +137,9 @@
   }
   /* o que se sabe do motivo. O SPX só escreve motivo do que foi tirado; do faltante, não. */
   function porque(r, fora) {
-    var l = [], f = fora[norm(r.at)] || {}, gs = Object.keys(f).sort(function (a, b) { return f[b] - f[a]; }), n = Math.min(Number(r.m) || 0, soma(gs, function (g) { return f[g]; })), resto = (Number(r.m) || 0) - n;
+    var l = [], f = fora[norm(r.at)] || {}, gs = Object.keys(f).sort(function (a, b) { return f[b] - f[a]; }), v = volta(r), n = Math.min((Number(r.m) || 0) - v, soma(gs, function (g) { return f[g]; })), resto = (Number(r.m) || 0) - v - n;
     if (r.i && r.b != null && r.b < r.i / 2) l.push('Fechou com só ' + nf(r.b) + ' de ' + nf(r.i) + ' bipados');
+    if (v) l.push('Fechou com ' + nf(fechouSem(r)) + ' a menos; ' + nf(v) + (v === 1 ? ' voltou' : ' voltaram') + ' para a rota depois');
     if (n) l.push(nf(n) + (n === 1 ? ' bipado' : ' bipados') + ' em outra rota: ' + gs.slice(0, 3).join(', ') + (gs.length > 3 ? ' e mais ' + (gs.length - 3) : ''));
     if (r.nc) l.push(nf(r.nc) + (r.nc === 1 ? ' não coube' : ' não couberam') + ' no veículo');
     if (r.ou) l.push(nf(r.ou) + (r.ou === 1 ? ' tirado' : ' tirados') + ' por outro motivo');
@@ -270,8 +275,8 @@
       GIA_VIZ.graficos([GIA_VIZ.rosca('Por que o pacote não foi', [{ l: 'Faltante', v: sm('m'), c: AMARELO }, { l: 'Não coube', v: M.novo ? sm('nc') : null, c: AZUL }, { l: 'Outros removidos', v: M.novo ? sm('ou') : null, c: LILAS }], 'pacotes'), top.length ? GIA_VIZ.barras('Faltantes por hora da conferência', porHora(M, F, function (r) { return r.t1; }, function (r) { return r.m; }), AMARELO, 'pacotes') : '', GIA_VIZ.deitadas('Rotas com mais faltantes', top.slice(0, 8).map(function (r) { return { l: r.g + (r.cid ? ' · ' + r.cid : ''), v: r.m }; }), AMARELO)]);
   }
   function telaMenos(M) {
-    var f = comMenos(M).sort(function (a, b) { return aMenos(b) - aMenos(a); }), fora = emOutraRota(M);
-    return caixa(nf(f.length) + ' de ' + nf(M.fim.length) + ' rotas fechadas · ' + nf(soma(f, aMenos)) + ' pacotes a menos', tab(['Gaiola', 'Fechou', 'A menos', 'Por quê', 'Quem fechou', 'Mesa', 'Saiu'], f.slice(0, S.lim).map(function (r) {
+    var f = M.fim.filter(function (r) { return fechouSem(r) > MENOS; }).sort(function (a, b) { return aMenos(b) - aMenos(a); }), vs = soma(f, volta), fora = emOutraRota(M);
+    return caixa(nf(f.length) + ' de ' + nf(M.fim.length) + ' rotas fechadas · ' + nf(soma(f, aMenos)) + ' pacotes a menos' + (vs ? ' · ' + nf(vs) + ' voltaram depois' : ''), tab(['Gaiola', 'Fechou', 'A menos', 'Por quê', 'Quem fechou', 'Mesa', 'Saiu'], f.slice(0, S.lim).map(function (r) {
       var ab = S.ab === r.at; return { html: '<tr class="aud-l" onclick="GIA_AUD.abre(\'' + esc(r.at) + '\')"><td><b>' + (ab ? '▾ ' : '▸ ') + esc(r.g) + '</b></td><td>' + hm(r.t1) + '</td><td><b>' + nf(aMenos(r)) + '</b> de ' + nf(r.i) + '</td><td class="aud-pq">' + porque(r, fora).map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</td><td>' + esc(quem(r)) + '</td><td>' + esc(r.ms || '—') + '</td><td>' + (r.sai ? hm(r.sai) : '—') + '</td></tr>' + (ab ? '<tr><td colspan="7">' + detalhe(r) + '</td></tr>' : '') };
     }), 'Nenhuma rota fechada com mais de ' + MENOS + ' a menos até agora.') + (f.length > S.lim ? '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_AUD.mais()">Mostrar mais ' + Math.min(80, f.length - S.lim) + '</button>' : ''), 'A menos = faltantes, não coube e outros tirados. Toque na rota para ver os BRs. O "não coube" chega alguns minutos depois do fechamento.');
   }
