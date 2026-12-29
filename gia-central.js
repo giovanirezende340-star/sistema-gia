@@ -202,6 +202,10 @@
     .gia-note{color:var(--text-muted);font-size:11.5px;line-height:1.6;}
     .gia-warn{color:var(--yellow-vol);}
     .day-wave.state-live{border-color:var(--primary);}
+    .gia-pb{margin:12px 0 8px;}.gia-pb-l{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12px;color:var(--text-muted);}
+    .gia-pb-l b{font-size:22px;line-height:1.1;font-weight:800;color:var(--primary);font-variant-numeric:tabular-nums;}.gia-pb-l b.sem{color:var(--text-muted);}
+    .gia-pb-t{height:12px;margin-top:6px;border-radius:12px;background:rgba(148,163,184,.22);overflow:hidden;}.gia-pb-t.sem{background:rgba(148,163,184,.12);}
+    .gia-pb-t i{display:block;height:100%;border-radius:inherit;background:var(--primary);}
     .gia-wave-rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;}
     .gia-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
     .gia-total-order-first{order:-1;}
@@ -832,6 +836,11 @@
   }
   const releaseText = (w) => (!w.routesExpected ? '—' : w.releaseUnknownRoutes ? (w.releaseKnown ? `≥ ${num(w.releaseKnown)}` : T('Não apurado')) : num(w.releaseKnown));
   const pctText = (p) => (p === null ? '—' : `${p.toLocaleString(locale(), { maximumFractionDigits: 1 })}%`);
+  /* Barra azul dos cartões de recebimento (pedido do Giovani, 28/12/2026): enche conforme o processo anda e mostra a porcentagem.
+     Não calcula nada: recebe a porcentagem do cartão. null = sem leitura: trilho vazio e "—", nunca zero.
+     Arredonda para baixo, para não mostrar 100% enquanto ainda falta pacote. */
+  const pctBarra = (p) => pctText(p === null ? null : Math.floor(p * 10 + 1e-6) / 10);
+  const barraHtml = (pct, rotulo) => `<div class="gia-pb"><div class="gia-pb-l"><span>${esc(rotulo)}</span><b class="${pct === null ? 'sem' : ''}">${pctBarra(pct)}</b></div><div class="gia-pb-t${pct === null ? ' sem' : ''}"><i style="width:${pct === null ? 0 : Math.max(0, Math.min(100, pct)).toFixed(1)}%"></i></div></div>`;
   const ringHtml = (pct, color, caption, sub) => `<div class="gia-ring-item"><div class="day-ring" style="--ring-pct:${pct === null ? 0 : Math.max(0, Math.min(100, pct))}%;--ring-color:${color};"><div><strong>${pctText(pct)}</strong></div></div><div class="gia-ring-cap"><b>${esc(caption)}</b>${esc(sub)}</div></div>`;
   const kpi = (label, value, hint, cls) => `<article class="day-kpi"><span class="day-label">${esc(label)}</span><strong class="${cls || ''}">${value}</strong><small>${esc(hint || '')}</small></article>`;
 
@@ -919,7 +928,7 @@
       <div class="day-wave-stats">${topo}<div><small>${esc(T('Recebidos na onda'))}</small><strong class="${rv ? 'day-blue' : 'not-known'}">${rv ? (rv.est ? '≈ ' : '') + num(rv.value) : '—'}</strong></div>
       <div><small>${esc(T('Pacotes em rotas validadas'))}</small><strong class="day-green">${releaseText(w)}</strong></div><div><small>${esc(T('Rotas finalizadas / totais'))}</small><strong>${num(w.routesValidated)} / ${num(w.routesExpected)}</strong></div></div>
       <div class="day-wave-rule"><div class="day-wave-mini"><span>${esc(T('Volumosos identificados'))}</span><b>${num(w.volumosos)}</b></div><div class="day-wave-mini"><span>${esc(T('LHs previstas'))}</span><b>${num(w.lhs.filter((l) => !/backlog/i.test(l.id)).length)}</b></div>
-      <div class="day-wave-progress"><i style="width:${recvPct === null ? 0 : recvPct}%"></i></div><div class="day-wave-mini"><span>${esc(c ? 'Recebido × roteirizado' : T('Recebimento × previsto'))}</span><b>${pctText(recvPct)}</b></div></div>
+      ${barraHtml(recvPct, c ? 'Recebido × roteirizado' : T('Recebimento × previsto'))}</div>
       <div class="day-wave-footer"><button class="btn btn-secondary btn-sm" data-act="lhs" data-wave="${w.id}">${esc(T('Ver LHs e diferenças'))}</button>${close}</div>
       ${c && ((c.roteirizado != null && !c.rotArq) || (c.backlog != null && !c.bkArq)) ? '<div class="day-footnote">≈ contado pelo romaneio: a dashboard do arquivo não trouxe este número.</div>' : ''}
       ${w.finalizedAt ? `<div class="day-footnote">${esc(T('Encerrado __GIA0__ · contagens preservadas', new Date(w.finalizedAt).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande' })))}</div>` : ''}${ui.open[w.id] ? lhTable(w) : ''}</article>`;
@@ -1050,7 +1059,7 @@
     const badge = w.state === 'live' ? `<span class="badge badge-progress">${esc(T('AO VIVO'))}</span>` : `<span class="badge badge-validated">${esc(T('CONCLUÍDA'))}</span>`;
     return `<article class="kpi-card"><div class="panel-title" style="margin-bottom:6px;"><span class="label" style="font-size:13px;">${title}</span>${badge}</div>
       <div class="val">${done === null ? '—' : (rv.est ? '≈ ' : '') + num(done)} <span style="font-size:15px;color:var(--text-muted);">/ ${num(goal)}</span></div>
-      <div class="progress-wrap"><div class="progress-bar" style="width:${pct.toFixed(1)}%;"></div></div>
+      ${barraHtml(done !== null && goal ? pct : null, T('Recebimento × previsto'))}
       <div class="hint">${esc(T('Meta (previsto)'))}: ${num(goal)} · ${left === null ? '—' : esc(T('Faltam __GIA0__ (__GIA1__%)', num(left), (goal ? 100 - pct : 0).toFixed(1)))}</div>
       <div class="hint">${esc(T('Ritmo da onda'))}: <strong style="color:var(--green-ok);">${rate !== undefined ? num(rate) : '—'} /h</strong>${eta ? ` · ${esc(eta)}` : ''}</div>
       <div class="hint">${esc(recvHint(w, m))}</div></article>`;
@@ -1091,7 +1100,16 @@
     set('gia-op-title', T('Ranking e produção por hora — operador'));
     set('gia-export-today', T('Exportar Excel'));
     const model = m.hm;
-    if (!model || !(model.operators.length || model.lista)) return;
+    /* a mesma barra no "Progresso da Meta Diária" */
+    const barraMeta = (p) => { const b = document.getElementById('recProgressBar'), t = b && b.parentElement; if (!t) return; let c = document.getElementById('gia-meta-pb'); if (!c) { c = document.createElement('div'); c.id = 'gia-meta-pb'; t.style.display = 'none'; t.after(c); } c.innerHTML = barraHtml(p, 'Recebido × meta do dia'); };
+    if (!model || !(model.operators.length || model.lista)) {
+      const v = Number(db.receive && db.receive.totalRecebido || 0), g = Number(document.getElementById('dailyGoalInput')?.value || 0);
+      if (v > 0 && g > 0) { barraMeta(Math.min(100, v / g * 100)); return; }
+      /* sem leitura nenhuma: a tela dizia "0" e "0,00% concluído" */
+      barraMeta(null); set('recFraction', `— / ${num(g)}`); set('recPctText', 'Sem leitura do recebimento'); set('recRemainingText', '');
+      set('kpiDone', '—'); set('kpiDonePct', 'Sem leitura'); set('kpiLeft', '—'); set('kpiLeftPct', ''); set('kpiTotalRate', '—'); set('kpiEta', '');
+      return;
+    }
     const goal = Math.max(1, Number(db.config.dailyGoal || 29000));
     const { hour, minute } = cgNow();
     const rate = (o) => (minute >= 10 ? Math.round((o.h[hour] || 0) * 60 / minute) : o.h[(hour + 23) % 24] || 0);
@@ -1101,7 +1119,7 @@
     // elementos originais da tela (o texto em português é traduzido pelo runtime de idiomas, como antes)
     set('recFraction', `${num(done)} / ${num(goal)}`);
     const bar = document.getElementById('recProgressBar'); if (bar) bar.style.width = `${pct.toFixed(2)}%`;
-    set('recPctText', `${fmtPct(pct)}% concluído`); set('recRemainingText', `Faltam ${num(left)} (${fmtPct(100 - pct)}%)`);
+    barraMeta(pct); set('recPctText', `${fmtPct(pct)}% concluído`); set('recRemainingText', `Faltam ${num(left)} (${fmtPct(100 - pct)}%)`);
     set('kpiGoal', num(goal)); set('kpiDone', num(done)); set('kpiDonePct', `${fmtPct(pct)}% concluído`); set('kpiLeft', num(left)); set('kpiLeftPct', `${fmtPct(100 - pct)}% restante`);
     set('kpiTotalRate', `${num(totalRate)} /h`);
     set('kpiEta', left === 0 ? 'Meta concluída!' : totalRate ? `Previsão: ~${(left / totalRate).toFixed(1)}h no ritmo atual` : 'Aguardando ritmo...');
