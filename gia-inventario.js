@@ -25,7 +25,7 @@
   /* ---------- sub-abas ---------- */
   /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
   var GRUPOS = [
-    ['Analista', [['resumo', 'O dia em ordem'], ['pendentes', 'Pendentes no piso'], ['fila', 'Fila do backlog'], ['parados', 'Parados'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
+    ['Analista', [['resumo', 'Visão do inventário'], ['parados', 'Pacotes atrasados'], ['ficou', 'Ficaram das rotas'], ['ficourotas', 'Rotas a menos'], ['pendentes', 'Pendentes no piso'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
     ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
     ['Falta captar', [['semfonte', 'Ainda sem leitura']]] /* não vai para o menu enquanto não houver leitura (ver visivel) */
@@ -34,7 +34,7 @@
    * Quem não vê o módulo mas tem acesso à tela avulsa continua com o botão próprio dela. */
   var ENCAIXES = [['erros', 'Sorting e etiqueta', 'view-erros', '[data-err-nav]']];
   /* nomes antigos que hoje moram dentro das telas novas: um atalho antigo continua abrindo no lugar certo */
-  var MUDOU = { stf: 'reversa', bipe: 'parados', sweeper: 'contagens', avarias: 'tratativas', trat: 'tratativas', lost: 'tratativas', liquidez: 'reversa', retorno: 'voltas', reemb: 'semfonte', dupl: 'semfonte', descarte: 'semfonte', espera: 'voltas', coube: 'removidos', autoadd: 'semfonte' };
+  var MUDOU = { fila: 'parados', stf: 'reversa', bipe: 'contagens', sweeper: 'contagens', avarias: 'tratativas', trat: 'tratativas', lost: 'tratativas', liquidez: 'reversa', retorno: 'voltas', reemb: 'semfonte', dupl: 'semfonte', descarte: 'semfonte', espera: 'voltas', coube: 'removidos', autoadd: 'semfonte' };
   var SEMFONTE = [['reemb', 'Reembalados'], ['dupl', 'Duplicados'], ['descarte', 'Descarte'], ['autoadd', 'Auto-add']];
   var FONTE = {
     atrasados: ['F2 Rastreio de pedidos + F4 Detalhes de ocorrências', 'Pedidos › Rastreio de pedidos (#/orderTracking), Station Atual = LM Campo Grande'],
@@ -60,9 +60,10 @@
   var EXPLICA = {
     backlog: 'Pacotes de backlog que entraram nas ATs de hoje, contados pelo romaneio.',
     erros: 'Bipe o BR e toque no motivo: sorting, etiqueta ou XPT.',
-    resumo: 'O que olhar primeiro hoje. Toque num cartão para abrir.',
-    fila: 'Atrasados na ordem de chegada: quem está sem rota, quem já tem e quem não saiu no dia.',
-    parados: 'Quem está no hub há mais de um dia e qual é a próxima ação.',
+    resumo: 'O que ficou no hub, o que ficou das rotas e o que foi produzido. Toque num cartão para abrir.',
+    parados: 'Todo o backlog do piso, do mais antigo para o mais novo, e o que aconteceu com ele.',
+    ficou: 'O que estava planejado nas rotas e não subiu, e por quê.',
+    ficourotas: 'Da rota que mais deixou pacote para a que menos deixou. Toque numa rota para ver os BRs.',
     tratativas: 'Avaria, entregue mas no piso, perdido achado e pacote no lugar errado.',
     pendentes: 'Tudo o que ficou no hub e desde que dia. Só sai daqui quando sai do hub ou é resolvido.',
     voltas: 'Quem voltou da rota, hoje e nos outros dias, e o motivo de cada volta.',
@@ -272,7 +273,7 @@
   function encaixado(e) { var b = doc.querySelector(e[3]); return !!(libera(e[2]) && $(e[2]) && b && b.style.display !== 'none'); }
   /* só a sub-aba liberada em Permissões (gia-modulos.js). Sem o arquivo, vale o módulo inteiro */
   var MOD = function () { return global.GIA_MODULOS; };
-  function pode(id) { return !(MOD() && MOD().podeAba) || MOD().podeAba('view-inventario', id); }
+  function pode(id) { return !(MOD() && MOD().podeAba) || MOD().podeAba('view-inventario', id) || id === 'parados' && MOD().podeAba('view-inventario', 'fila'); }
   function padrao() { if (pode('resumo')) return 'resumo'; var g = grupos()[0]; return g ? g[1][0][0] : ''; }
   if (MOD() && MOD().abas) MOD().abas('view-inventario', [].concat.apply([], GRUPOS.map(function (g) { return g[1]; })).filter(function (x) { return x[0] !== 'semfonte'; }));
   /* aba que nunca teve leitura não aparece: decisão do Giovani, 25/12 */
