@@ -120,13 +120,9 @@
   }
 
 
-  /* ---------- identidade visual do login (mantém a animação de fundo; só troca logo e subtítulo) ---------- */
-  const LOGO_SVG = '<svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="G.ia"><defs><linearGradient id="gialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1c44"/><stop offset="1" stop-color="#1d5fb8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gialg)"/><path d="M69 69.2A28 28 0 1 1 69 36.8" fill="none" stroke="#fff" stroke-width="11.5" stroke-linecap="butt"/><rect x="47" y="48.5" width="21" height="11" fill="#fff"/><circle cx="70.5" cy="54" r="6.4" fill="#ffb800"/><rect x="66" y="27" width="5" height="9" rx="1.5" fill="#38bdf8"/><rect x="74" y="21" width="5" height="15" rx="1.5" fill="#38bdf8"/><rect x="82" y="14" width="5" height="22" rx="1.5" fill="#ffb800"/></svg>';
+  /* ---------- identidade visual do login (logo e subtítulo já vêm no index.html; aqui só o aviso do curso) ---------- */
   function brandLogin() {
-    const box = doc.getElementById('login-logo-box');
-    if (box && !box.dataset.gia) { box.dataset.gia = '1'; box.innerHTML = LOGO_SVG; box.style.padding = '0'; box.style.background = 'transparent'; box.style.border = '0'; box.style.boxShadow = 'none'; box.style.overflow = 'hidden'; }
     const sub = doc.querySelector('#login-screen .login-card .sub');
-    if (sub && !sub.dataset.gia) { sub.dataset.gia = '1'; sub.textContent = 'Gestão Inteligente · Last Mile & First Mile'; }
     if (sub && /[?&]curso=/.test(global.location.search) && !doc.getElementById('gia-curso-banner')) { const b = doc.createElement('div'); b.id = 'gia-curso-banner'; b.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,184,0,.15);border:1px solid rgba(255,184,0,.5);font-size:13px'; b.innerHTML = '🏆 <b>Curso G.ia</b> — entre com seu OPS e senha. Se ainda não tem acesso, use <b>Solicitar acesso</b> e aguarde a aprovação.'; sub.parentNode.insertBefore(b, sub.nextSibling); }
   }
 
@@ -388,7 +384,7 @@
   /* ================= 2) LOGIN NA NUVEM, SENHA PROVISÓRIA ================= */
   function startSession(u) {
     try { currentUser = u; } catch (_) {}
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}   // vale em todas as abas até Sair (28/12)
     safeLog('LOGIN', '-', `Acesso ao painel G.ia (${u.role} · ${u.hubName || ''})`);
     iniciarApp();
     if (String(u.role || '').toUpperCase() === 'EXTERNO') setTimeout(() => { try { global.openView('view-romaneio'); } catch (_) {} }, 600);
@@ -703,7 +699,7 @@
   }
   async function fmSyncApi() {
     const c = cfg(); setLive('SINCRONIZANDO');
-    global.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_FM_DATA', hub: activeHub() }, '*');       // extensão/ponte
+    global.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_FM_DATA', hub: activeHub() }, global.location.origin);       // extensão/ponte
     if (!c.apiUrl) { setTimeout(() => { if (st.live.status === 'SINCRONIZANDO') setLive('AGUARDANDO', 'Nenhuma fonte configurada ou enviando dados'); fmRender(); }, 1500); return; }
     try {
       const headers = {}; String(c.apiHeaders || '').split('\n').forEach((ln) => { const i = ln.indexOf(':'); if (i > 0) headers[ln.slice(0, i).trim()] = ln.slice(i + 1).trim(); });
@@ -719,7 +715,7 @@
     const s = Number(cfg().syncSec || 0); if (s >= 10) st.syncTimer = setInterval(fmSyncApi, s * 1000);
   }
   global.addEventListener('message', (ev) => {
-    const d = ev.data; if (!d || d.source !== 'GIA_EXTENSION') return;
+    const d = ev.data; if (ev.source !== global || !d || d.source !== 'GIA_EXTENSION') return;   // só aceita da própria página (a extensão fala por ela)
     if (d.type === 'FM_DATA' && d.payload) { fmIngestLiveData(d.payload); fmRender(); }
   });
 
@@ -1978,7 +1974,7 @@
     if (!manager) return;
     const val = () => ({ extVersion: $('fm-ex-ver').value.trim(), extLink: $('fm-ex-link').value.trim(), extNotes: $('fm-ex-notes').value, extUrls: $('fm-ex-urls').value });
     $('fm-ex-save').onclick = async () => { const v = val(); saveCfg(v); try { await fbSet('giaAccess/ext', { ...v, updatedAt: nowIso() }); } catch (_) {} safeLog('EXT_CONFIG', '-', `Extensão v${v.extVersion} configurada`); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = 'Salvo'; };
-    $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, '*'); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
+    $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, global.location.origin); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
     $('fm-ex-notify').onclick = async () => {
       const v = val(); let users = {}; try { users = (await fbGet('giaAccess/users')) || {}; } catch (_) {}
       const targets = Object.values(users).filter((u) => u.phone && u.role === 'ANALISTA');

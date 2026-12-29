@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>G.ia — Gestão Inteligente de Alocação & Operação</title>
+  <link rel="icon" type="image/svg+xml" href="gia-logo.svg" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="gia-modulos.js?v=8"></script>
+  <script src="gia-modulos.js?v=9"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -58,11 +59,7 @@
     }
     .brand-badge {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 70px; height: 70px; border-radius: 20px;
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(255, 255, 255, 0.1));
-      border: 1px solid rgba(186, 230, 253, 0.45);
-      font-size: 26px; font-weight: 900; color: #ffffff;
-      box-shadow: 0 0 32px rgba(56, 189, 248, 0.35);
+      width: 70px; height: 70px;
       margin-bottom: 14px; overflow: hidden;
     }
     .brand-badge img { width: 100%; height: 100%; object-fit: cover; }
@@ -133,9 +130,8 @@
     }
     .sidebar-logo {
       width: 38px; height: 38px; border-radius: 10px;
-      background: linear-gradient(135deg, var(--primary), #0284c7);
       display: flex; align-items: center; justify-content: center;
-      font-weight: 900; font-size: 15px; color: #fff; overflow: hidden; flex-shrink: 0;
+      overflow: hidden; flex-shrink: 0;
     }
     .sidebar-logo img { width: 100%; height: 100%; object-fit: cover; }
     .hub-selector {
@@ -408,9 +404,9 @@
   <canvas id="neural-canvas"></canvas>
 
   <div class="login-card">
-    <div class="brand-badge" id="login-logo-box">G.ia</div>
+    <div class="brand-badge" id="login-logo-box"><img src="gia-logo.svg" alt="" width="70" height="70" /></div>
     <h1>G.ia</h1>
-    <p class="sub">Gestão Inteligente de Alocação, Auditoria & Operação</p>
+    <p class="sub">Gestão Inteligente · Last Mile &amp; First Mile</p>
     <div class="form-group">
       <label>Usuário / Matrícula Operacional</label>
       <input type="text" id="login-user" class="form-control" placeholder="Seu e-mail ou OPS" />
@@ -431,7 +427,7 @@
 <div id="app-shell">
   <aside class="sidebar" id="mainSidebar">
     <div class="sidebar-header">
-      <div class="sidebar-logo" id="sidebar-logo">G.ia</div>
+      <div class="sidebar-logo" id="sidebar-logo"><img src="gia-logo.svg" alt="" width="38" height="38" /></div>
       <div>
         <div style="font-weight:800; font-size:17px;" id="sidebar-app-name">G.ia</div>
         <div style="font-size:11px; color:var(--text-muted);">Controle Logístico</div>
@@ -452,7 +448,6 @@
           <button class="nav-item" onclick="openView('view-rotas', 'Produtividade / Rotas & Gaiolas', this)">Rotas & Gaiolas (P-XX)</button>
           <button class="nav-item" onclick="openView('view-recebimento', 'Produtividade / Recebimento & Ritmo', this)">Recebimento (Meta & Ritmo)</button>
           <button class="nav-item" onclick="openView('view-coleta', 'Produtividade / Coleta Campo Azul', this)">Coleta de Volumosos</button>
-          <button class="nav-item" onclick="openView('view-realocar', 'Produtividade / Realocar Não Coube', this)">Realocar (Não Coube)</button>
           <button class="nav-item" onclick="openView('view-salvamento', 'Produtividade / Estação de Salvamento', this)">Salvamento / Etiqueta PDF</button>
           <button class="nav-item" onclick="openView('view-mapa', 'Produtividade / Mapa da Rota', this)">Mapa Estilo Circuit</button>
         </div>
@@ -771,25 +766,6 @@
         </div>
       </section>
 
-      <!-- ==================== 5. REALOCAR (NÃO COUBE) ==================== -->
-      <section id="view-realocar" class="view-section">
-        <div class="panel-box">
-          <div class="panel-title">
-            <span>Realocação Inteligente — Pacote que Não Coube no Veículo</span>
-            <span style="font-size:12px; color:var(--primary);">Raio de desvio configurado: <strong id="label-raio-atual">5 km</strong></span>
-          </div>
-          <p style="color:var(--text-muted); font-size:13px; margin-bottom:14px;">
-            Bipe o <strong>SPX TN</strong> que não coube no carro. O <strong>G.ia</strong> ignora rotas <strong>Validadas (já saíram)</strong> e lista as melhores rotas abertas dentro do raio de desvio:
-          </p>
-          <div style="display:flex; gap:10px; max-width:560px; margin-bottom:16px; flex-wrap:wrap;">
-            <input type="text" id="input-bip-realocar" class="form-control" style="flex:1; min-width:220px;" placeholder="Bipe o SPX TN que não coube..." onkeydown="if(event.key==='Enter') buscarRotasAlternativas()" />
-            <button class="btn btn-primary" onclick="buscarRotasAlternativas()">Buscar Rotas</button>
-          </div>
-          <div id="realocar-origem-info"></div>
-          <div id="realocar-opcoes-lista"></div>
-        </div>
-      </section>
-
       <!-- ==================== 6. SALVAMENTO / PDF ==================== -->
       <section id="view-salvamento" class="view-section">
         <div class="panel-box" style="max-width:720px;">
@@ -1032,18 +1008,8 @@
       <!-- ==================== 11. CONFIGURAÇÕES ==================== -->
       <section id="view-config" class="view-section">
         <div class="panel-box">
-          <div class="panel-title"><span>Regras Operacionais & Raio de Desvio</span></div>
+          <div class="panel-title"><span>Regras Operacionais</span></div>
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
-            <div class="form-group">
-              <label>Raio Máximo de Desvio da Rota (km)</label>
-              <select id="cfg-raio" class="form-control">
-                <option value="5">5 km (Padrão)</option>
-                <option value="6">6 km</option>
-                <option value="8">8 km</option>
-                <option value="10">10 km</option>
-                <option value="15">15 km (Extremo)</option>
-              </select>
-            </div>
             <div class="form-group">
               <label>Limite Volumosos — Carro de Passeio</label>
               <input type="number" id="cfg-cap-passeio" class="form-control" value="2" min="1" max="20" />
@@ -1059,20 +1025,12 @@
           <div class="panel-title"><span>Personalização White-Label (Identidade do Hub)</span></div>
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
             <div class="form-group">
-              <label>Nome do Sistema</label>
-              <input type="text" id="cfg-app-name" class="form-control" value="G.ia" />
-            </div>
-            <div class="form-group">
               <label>Nome do Hub / Unidade</label>
               <input type="text" id="cfg-hub-name" class="form-control" value="LM Hub_MS_Campo Grande" />
             </div>
             <div class="form-group">
               <label>Cor Principal do Tema</label>
               <input type="color" id="cfg-primary-color" class="form-control" style="height:42px; padding:4px;" value="#38bdf8" />
-            </div>
-            <div class="form-group">
-              <label>Logo Personalizada (Imagem)</label>
-              <input type="file" id="cfg-logo-file" accept="image/*" class="form-control" onchange="previewLogo(event)" />
             </div>
           </div>
           <button class="btn btn-primary" style="margin-top:10px;" onclick="salvarConfiguracoes()">Salvar Configurações</button>
@@ -1144,10 +1102,8 @@ const BASE_DOC_TITLE = 'G.ia — Gestão Inteligente de Alocação & Operação'
 
 const defaultDB = {
   config: {
-    appName: 'G.ia',
     hubName: 'LM Hub_MS_Campo Grande',
     primaryColor: '#38bdf8',
-    logoDataUrl: '',
     raioKm: 5,
     capPasseio: 2,
     capUtil: 10,
@@ -1474,7 +1430,7 @@ function saveDB(syncToExtension = true) {
     catch (secondError) { giaStorageStatus(`Não foi possível guardar a configuração local: ${secondError.message}`, true); }
   }
   giaQueueLargeCheckpoint(syncToExtension);
-  if (syncToExtension) window.postMessage({ source: 'GIA_WEB_APP', type: 'SAVE_SHARED_PATCH', patch: { webState: { dailyGoal: db.config.dailyGoal, mesas: db.mesasAtivas, routeHistory: db.historicoRotasMesa, alerts: db.alertasSalvamento } } }, '*');
+  if (syncToExtension) window.postMessage({ source: 'GIA_WEB_APP', type: 'SAVE_SHARED_PATCH', patch: { webState: { dailyGoal: db.config.dailyGoal, mesas: db.mesasAtivas, routeHistory: db.historicoRotasMesa, alerts: db.alertasSalvamento } } }, window.location.origin);
 }
 window.addEventListener('beforeunload', () => { if (giaStorageTimer) giaFlushLargeState().catch(() => {}); });
 
@@ -1534,7 +1490,7 @@ function fazerLogin() {
   }
   document.getElementById('login-error').style.display = 'none';
   currentUser = found;
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(found));
+  localStorage.setItem(SESSION_KEY, JSON.stringify(found));   // vale em todas as abas até Sair (decisão do Giovani, 28/12)
   registrarLog('LOGIN', '-', 'Acesso ao painel G.ia');
   iniciarApp();
 }
@@ -1546,7 +1502,7 @@ function mostrarSenha(ver) {
 }
 
 function sair() {
-  sessionStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY); try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
   currentUser = null;
   isMesaMode = false;
   stopMesaBlink();
@@ -1863,36 +1819,15 @@ function irParaRotas() {
 }
 
 function aplicarIdentidadeVisual() {
-  const { appName, hubName, primaryColor, logoDataUrl, raioKm } = db.config;
+  // logo e nome são fixos no HTML (gia-logo.svg): antes vinham do navegador e cada PC mostrava uma marca
+  const { hubName, primaryColor } = db.config;
   document.documentElement.style.setProperty('--primary', primaryColor);
-  document.getElementById('sidebar-app-name').textContent = appName;
   document.getElementById('display-hub-name').textContent = hubName;
-  document.getElementById('ext-status-text').textContent = `Raio: ${raioKm} km | Auditoria Ativa`;
-  document.getElementById('label-raio-atual').textContent = `${raioKm} km`;
+  document.getElementById('ext-status-text').textContent = 'Auditoria Ativa';
 
-  const loginLogo = document.getElementById('login-logo-box');
-  const sideLogo = document.getElementById('sidebar-logo');
-  if (logoDataUrl) {
-    loginLogo.innerHTML = `<img src="${logoDataUrl}" alt="Logo" />`;
-    sideLogo.innerHTML = `<img src="${logoDataUrl}" alt="Logo" />`;
-  } else {
-    const shortName = appName.slice(0, 4).toUpperCase();
-    loginLogo.textContent = shortName;
-    sideLogo.textContent = shortName;
-  }
 }
 
 /* ================= 6. GEO, ROTAS & ALOCAÇÃO DE VOLUMOSOS ================= */
-function haversineKm(lat1, lon1, lat2, lon2) {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 function getLimiteVolumosos(vehicleType) {
   return vehicleType === 'PASSEIO' ? Number(db.config.capPasseio || 2) : Number(db.config.capUtil || 10);
 }
@@ -2108,83 +2043,6 @@ function renderTabelaVolumosos() {
   }).join('');
 }
 
-function buscarRotasAlternativas() {
-  const code = document.getElementById('input-bip-realocar').value.trim().toUpperCase();
-  const infoBox = document.getElementById('realocar-origem-info');
-  const listBox = document.getElementById('realocar-opcoes-lista');
-  listBox.innerHTML = '';
-
-  if (!code) return;
-  const pkg = db.pacotes.find((p) => p.spxTn.toUpperCase() === code);
-  if (!pkg) {
-    infoBox.innerHTML = `<div style="color:#f87171;">Pacote <strong>${code}</strong> não encontrado no romaneio.</div>`;
-    return;
-  }
-
-  const rotaOrigem = db.rotas.find((r) => r.cage === pkg.rotaAtual);
-  infoBox.innerHTML = `
-    <div class="panel-box" style="background:var(--bg-input); margin-bottom:14px;">
-      Pacote: <strong>${pkg.spxTn}</strong> · Bairro: <strong>${pkg.neighborhood || '-'}</strong> · Rota Atual: <strong>${pkg.rotaAtual}</strong> (${rotaOrigem ? rotaOrigem.rota : ''})
-    </div>
-  `;
-
-  const raioMax = Number(db.config.raioKm || 5);
-  const candidatas = [];
-
-  for (const r of db.rotas) {
-    if (r.cage === pkg.rotaAtual) continue;
-    if (r.auditStatus === 'VALIDATED') continue;
-    const dist = haversineKm(pkg.lat, pkg.lng, r.centerLat, r.centerLng);
-    if (dist <= raioMax) {
-      const vol = contarVolumososRota(r.cage);
-      const lim = getLimiteVolumosos(r.vehicleType);
-      candidatas.push({ rota: r, dist, volCount: vol.totalVol, lim });
-    }
-  }
-
-  candidatas.sort((a, b) => a.dist - b.dist || a.volCount - b.volCount);
-
-  if (!candidatas.length) {
-    listBox.innerHTML = `<div style="color:#fca5a5;">Nenhuma rota aberta (não validada) encontrada dentro do raio de <strong>${raioMax} km</strong>. Aumente o raio em <strong>Configurações</strong> se necessário.</div>`;
-    return;
-  }
-
-  listBox.innerHTML = candidatas.map((c) => `
-    <div class="alt-option">
-      <div>
-        <strong style="font-size:16px;">${c.rota.cage}</strong> — ${c.rota.rota} ${badgeVeiculo(c.rota.vehicleType)} ${badgeAuditoria(c.rota.auditStatus)}
-        <div style="font-size:12.5px; color:var(--text-muted); margin-top:4px;">
-          Distância estimada: <strong style="color:var(--primary);">${c.dist.toFixed(1)} km</strong> · Volumosos na rota: <strong>${c.volCount}/${c.lim}</strong>
-        </div>
-      </div>
-      <button class="btn btn-primary btn-sm" onclick="confirmarRealocacao('${pkg.spxTn}', '${c.rota.cage}', ${c.dist.toFixed(1)})">
-        Transferir para ${c.rota.cage}
-      </button>
-    </div>
-  `).join('');
-}
-
-function confirmarRealocacao(spxTn, targetCage, distKm) {
-  const pkg = db.pacotes.find((p) => p.spxTn === spxTn);
-  const targetRota = db.rotas.find((r) => r.cage === targetCage);
-  if (!pkg || !targetRota) return;
-  if (targetRota.auditStatus === 'VALIDATED') {
-    alert('Esta rota já foi Validada e está bloqueada.');
-    return;
-  }
-
-  if (!pkg.rotaOriginal) pkg.rotaOriginal = pkg.rotaAtual;
-  const prevCage = pkg.rotaAtual;
-  pkg.rotaAtual = targetCage;
-  pkg.tipo = 'VOLUMOSO_REALOCADO';
-  pkg.volumosoAt = new Date().toLocaleTimeString('pt-BR');
-
-  registrarLog('REALOCACAO', pkg.spxTn, `Transferido de ${prevCage} para ${targetCage} (${distKm} km) — Marcação VERMELHA`);
-  saveDB(true);
-  buscarRotasAlternativas();
-  renderAll();
-}
-
 /* ================= 7. RECEBIMENTO, AUDITORIA & MESAS ================= */
 function salvarMetaRecebimento() {
   const val = Number(document.getElementById('dailyGoalInput').value);
@@ -2241,7 +2099,7 @@ function triggerNextAuditPage() {
     source: 'GIA_WEB_APP',
     type: 'SAVE_SHARED_PATCH',
     patch: { triggerNextAuditPage: true }
-  }, '*');
+  }, window.location.origin);
 }
 
 function upsertMesaRoute() {
@@ -4042,7 +3900,7 @@ function exportarRomaneioExcel() {
       'Tipo Veículo': rAtual.vehicleType,
       'Status G.ia': statusLabel,
       'Status Auditoria': rAtual.auditStatus,
-      'Processado Por': `${db.config.appName} - ${db.config.hubName}`
+      'Processado Por': `G.ia - ${db.config.hubName}`
     };
   });
 
@@ -4054,26 +3912,13 @@ function exportarRomaneioExcel() {
 }
 
 /* ================= 10. CONFIGURAÇÕES, USUÁRIOS & LOGS ================= */
-function previewLogo(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    db.config.logoDataUrl = e.target.result;
-    aplicarIdentidadeVisual();
-  };
-  reader.readAsDataURL(file);
-}
-
 function salvarConfiguracoes() {
-  db.config.raioKm = Number(document.getElementById('cfg-raio').value || 5);
   db.config.capPasseio = Number(document.getElementById('cfg-cap-passeio').value || 2);
   db.config.capUtil = Number(document.getElementById('cfg-cap-util').value || 10);
-  db.config.appName = document.getElementById('cfg-app-name').value.trim() || 'G.ia';
   db.config.hubName = document.getElementById('cfg-hub-name').value.trim() || 'LM Hub_MS_Campo Grande';
   db.config.primaryColor = document.getElementById('cfg-primary-color').value || '#38bdf8';
 
-  registrarLog('CONFIG_SALVA', '-', `Raio: ${db.config.raioKm} km | Hub: ${db.config.hubName}`);
+  registrarLog('CONFIG_SALVA', '-', `Hub: ${db.config.hubName}`);
   saveDB(true);
   aplicarIdentidadeVisual();
   renderAll();
@@ -4142,7 +3987,7 @@ function renderLogs() {
 
 /* ================= 11. PONTE COM EXTENSÃO CHROME ================= */
 function requestSync() {
-  window.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_SYNC' }, '*');
+  window.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_SYNC' }, window.location.origin);
 }
 
 window.addEventListener('message', (event) => {
@@ -4263,10 +4108,8 @@ function renderAll() {
 
 window.GIA_STORAGE_READY = giaRestoreLargeState();
 window.GIA_STORAGE_READY.then(function bootstrap() {
-  document.getElementById('cfg-raio').value = db.config.raioKm;
   document.getElementById('cfg-cap-passeio').value = db.config.capPasseio;
   document.getElementById('cfg-cap-util').value = db.config.capUtil;
-  document.getElementById('cfg-app-name').value = db.config.appName;
   document.getElementById('cfg-hub-name').value = db.config.hubName;
   document.getElementById('cfg-primary-color').value = db.config.primaryColor;
   document.getElementById('dailyGoalInput').value = db.config.dailyGoal || 29000;
@@ -4284,11 +4127,11 @@ window.GIA_STORAGE_READY.then(function bootstrap() {
     return;
   }
 
-  const savedSession = sessionStorage.getItem(SESSION_KEY);
+  const savedSession = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);   // a da aba ainda vale para quem entrou antes da troca
   if (savedSession) {
     try {
       currentUser = JSON.parse(savedSession);
-      if (!currentUser || (String(currentUser.id).toLowerCase() === 'admin' && !currentUser.cloud)) { currentUser = null; sessionStorage.removeItem(SESSION_KEY); throw new Error('sessão do admin antigo'); }
+      if (!currentUser || (String(currentUser.id).toLowerCase() === 'admin' && !currentUser.cloud)) { currentUser = null; localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); throw new Error('sessão do admin antigo'); }
       iniciarApp();
       return;
     } catch {}
@@ -6007,6 +5850,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=108"></script>
+  <script src="gia-central.js?v=114"></script>
 </body>
 </html>

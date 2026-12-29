@@ -18,7 +18,7 @@
     ['view-inventario', 'Inventário', 'INVENTARIO'], ['view-erros', 'Erros de Sorting e Etiqueta', 'INVENTARIO'],
     ['view-dashboard', 'Visão Geral do Dia', 'PRODUTIVIDADE'], ['view-rotas', 'Rotas & Gaiolas', 'PRODUTIVIDADE'], ['view-recebimento', 'Recebimento (Meta & Ritmo)', 'PRODUTIVIDADE'],
     ['view-descarga', 'Descarregamento', 'PRODUTIVIDADE'], ['view-xpt', 'XPT expedido', 'PRODUTIVIDADE'], ['view-escalas', 'Escalas & Produção', 'PRODUTIVIDADE'],
-    ['view-coleta', 'Coleta de Volumosos', 'PRODUTIVIDADE'], ['view-realocar', 'Realocar (Não Coube)', 'PRODUTIVIDADE'], ['view-salvamento', 'Salvamento / Etiqueta PDF', 'PRODUTIVIDADE'], ['view-mapa', 'Mapa Estilo Circuit', 'PRODUTIVIDADE'],
+    ['view-coleta', 'Coleta de Volumosos', 'PRODUTIVIDADE'], ['view-salvamento', 'Salvamento / Etiqueta PDF', 'PRODUTIVIDADE'], ['view-mapa', 'Mapa Estilo Circuit', 'PRODUTIVIDADE'],
     ['view-auditoria', 'Gestão de Auditoria', 'AUDITORIA'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo', 'AUDITORIA'], ['view-auditoria-operadores', 'Operadores & Histórico', 'AUDITORIA'],
     ['view-auditoria-alertas', 'Alertas de Tempo & Pacotes', 'AUDITORIA'], ['view-incorretos', 'Incorretos na conferência', 'AUDITORIA'], ['view-salvamento-pacotes', 'Salvamento de Pacotes', 'AUDITORIA'],
     ['view-logs', 'Histórico & Rastreabilidade', 'AUDITORIA'], ['view-historico', 'Histórico por Data', 'PRODUTIVIDADE'],

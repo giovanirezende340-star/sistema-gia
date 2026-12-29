@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
   <title>Mesa · G.ia</title>
+  <link rel="icon" type="image/svg+xml" href="gia-logo.svg" />
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
@@ -51,11 +52,7 @@
     }
     .brand-badge {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 70px; height: 70px; border-radius: 20px;
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(255, 255, 255, 0.1));
-      border: 1px solid rgba(186, 230, 253, 0.45);
-      font-size: 26px; font-weight: 900; color: #ffffff;
-      box-shadow: 0 0 32px rgba(56, 189, 248, 0.35);
+      width: 70px; height: 70px;
       margin-bottom: 14px; overflow: hidden;
     }
     .brand-badge img { width: 100%; height: 100%; object-fit: cover; }
@@ -97,6 +94,7 @@
     .dentro { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .cx { background: rgba(10, 17, 34, 0.86); border: 1px solid rgba(186, 230, 253, 0.2); border-radius: 16px; padding: 18px; }
     .topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .marca { display: flex; align-items: center; gap: 12px; } .marca b { display: block; font-size: 17px; font-weight: 800; line-height: 1.3; } .marca small { font-size: 11px; color: var(--text-muted); } .t-mesa { flex: 1; min-width: 180px; padding-left: 14px; border-left: 1px solid var(--border); }
     .topo h1 { font-size: 22px; } .topo p { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
     .acoes { display: flex; gap: 8px; flex-wrap: wrap; } a.btn { text-decoration: none; white-space: nowrap; }
     .convite { display: flex; gap: 12px; justify-content: space-between; align-items: center; font-size: 14px; line-height: 1.4; color: #cbd5e1; text-align: left; } .convite b { color: #fff; } .login-card .convite { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(186, 230, 253, .2); font-size: 13px; }
@@ -121,7 +119,7 @@
 <div id="login-screen">
   <canvas id="neural-canvas"></canvas>
   <form class="login-card" id="mesa-form">
-    <div class="brand-badge" style="padding:0;border:0;background:transparent;box-shadow:none"><svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="G.ia"><defs><linearGradient id="gialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1c44"/><stop offset="1" stop-color="#1d5fb8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gialg)"/><path d="M69 69.2A28 28 0 1 1 69 36.8" fill="none" stroke="#fff" stroke-width="11.5" stroke-linecap="butt"/><rect x="47" y="48.5" width="21" height="11" fill="#fff"/><circle cx="70.5" cy="54" r="6.4" fill="#ffb800"/><rect x="66" y="27" width="5" height="9" rx="1.5" fill="#38bdf8"/><rect x="74" y="21" width="5" height="15" rx="1.5" fill="#38bdf8"/><rect x="82" y="14" width="5" height="22" rx="1.5" fill="#ffb800"/></svg></div>
+    <div class="brand-badge"><img src="gia-logo.svg" alt="" width="70" height="70" /></div>
     <h1>G.ia</h1>
     <p class="sub">Acesso da Mesa</p>
     <div class="form-group"><label for="mesa">Mesa</label><select id="mesa" class="form-control"></select></div>
@@ -134,7 +132,7 @@
   </form>
 </div>
 <main id="painel"><div class="dentro">
-  <div class="cx topo"><div><h1 id="t-mesa"></h1><p id="t-lida"></p></div><div class="acoes"><button class="btn btn-secondary btn-sm" id="b-som">Testar som</button><button class="btn btn-secondary btn-sm" id="b-sair">Trocar mesa / OPS</button></div></div>
+  <div class="cx topo"><div class="marca"><img src="gia-logo.svg" alt="" width="38" height="38" /><div><b>G.ia</b><small>Controle Logístico</small></div></div><div class="t-mesa"><h1 id="t-mesa"></h1><p id="t-lida"></p></div><div class="acoes"><button class="btn btn-secondary btn-sm" id="b-som">Testar som</button><button class="btn btn-secondary btn-sm" id="b-sair">Trocar mesa / OPS</button></div></div>
   <div class="cx" id="aviso" role="status"></div>
   <div class="cx pc" data-pc hidden></div>
   <div id="buscar" style="display:contents" aria-live="assertive"></div>
