@@ -64,7 +64,7 @@
     parados: 'Todo o backlog do piso, do mais antigo para o mais novo, e o que aconteceu com ele.',
     ficou: 'O que estava planejado nas rotas e não subiu, e por quê.',
     ficourotas: 'Da rota que mais deixou pacote para a que menos deixou. Toque numa rota para ver os BRs.',
-    tratativas: 'Avaria, entregue mas no piso, perdido achado e pacote no lugar errado.',
+    tratativas: 'Tudo o que está aberto no SPX, avaria, entregue mas no piso, perdido achado e pacote no lugar errado.',
     pendentes: 'Tudo o que ficou no hub e desde que dia. Só sai daqui quando sai do hub ou é resolvido.',
     voltas: 'Quem voltou da rota, hoje e nos outros dias, e o motivo de cada volta.',
     removidos: 'O que foi tirado das rotas e ainda está no hub, e por quê.',

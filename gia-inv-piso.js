@@ -5,6 +5,8 @@
  *   giaFm/lmPisoLista/ultima      resumo da última contagem com pelo menos 20% bipado
  *   giaFm/lmPisoFifo/ultima       atrasados: sem rota, com rota, e roteirizados que não saíram no dia
  *   giaFm/lmPisoBR/ultima/<grupo> BRs do grupo, só quando a pessoa abre a lista
+ *   giaFm/lmPend/tickets e lmPendBR/ultima/tickets   tickets de avaria da tela de tratativas do SPX (só com o login que a abre; extensão 1.9.78).
+ *   giaFm/lmPend/trat { at, n, tipos, sit } e lmPendBR/ultima/trat (BR|tipo|motivo|criado|situação)   tudo o que está aberto na tela Pedido de Execução do SPX. Cada tratativa num tipo só; a soma dos cartões é o total.
  *   giaFm/lmPend/ultima e /removidos, giaFm/lmPendBR/ultima/<grupo>   varredura do hub inteiro, às 20:00 ou pelo botão (extensão 1.9.66; botão a partir da 1.9.72): o que ficou no hub e desde que dia.
  *                                 Regra do Giovani: o que está no piso continua na tela até sair ou ser resolvido; só o movimento do dia zera
  *   giaFm/lmTraj/<BR>             trajeto do BR, só quando a pessoa abre o BR
@@ -45,7 +47,8 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     S.busy = true; var hoje = dia(Date.now()), ontem = dia(Date.now() - D);
     var le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); };
     le('giaFm/lmPiso/' + hoje).then(function (h) { return recente(h, 'contagens') ? [hoje, h] : le('giaFm/lmPiso/' + ontem).then(function (o) { return recente(o, 'contagens') ? [ontem, o, h] : [hoje, h]; }); }).then(function (r) {
-      return Promise.all([le('giaFm/lmPisoLista/ultima'), le('giaFm/lmPisoFifo/ultima'), ultPool(le, 0), le('giaFm/lmPend/ultima'), le('giaFm/lmPend/removidos'), noPiso(le), le('giaFm/lmVarrPedido'), le('giaFm/lmPend/andamento')]).then(function (tres) {
+      return Promise.all([le('giaFm/lmPisoLista/ultima'), le('giaFm/lmPisoFifo/ultima'), ultPool(le, 0), le('giaFm/lmPend/ultima'), le('giaFm/lmPend/removidos'), noPiso(le), le('giaFm/lmVarrPedido'), le('giaFm/lmPend/andamento'), le('giaFm/lmPend/tickets').catch(function () { return null; }), le('giaFm/lmPend/trat').catch(function () { return null; })]).then(function (tres) {
+        var tk = tres[8] && tres[8].at && tres[8].dia ? tres[8] : null; if ((S.tk && S.tk.at) !== (tk && tk.at)) delete S.br['!tickets']; S.tk = tk; var tr = tres[9] && tres[9].at && tres[9].tipos ? tres[9] : null; if ((S.trat && S.trat.at) !== (tr && tr.at)) delete S.br['!trat']; S.trat = tr;
         S.vped = tres[6] || null; S.vand = tres[7] || null;
         S.np = tres[5]; var l = tres[0], pool = tres[2]; S.pend = tres[3] && tres[3].listas && tres[3].sit ? tres[3] : null; S.pendRem = S.pend && tres[4] && tres[4].n != null ? tres[4] : null;
         if (S.varr !== (S.pend && S.pend.at)) { S.varr = S.pend && S.pend.at; Object.keys(S.br).forEach(function (g) { if (g.charAt(0) === '!') delete S.br[g]; }); }
@@ -108,7 +111,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   try { veio = JSON.parse(global.localStorage.getItem(VEIO) || '{}') || {}; } catch (_) { veio = {}; }
   function vi(k, leu) { k = String(k).replace(/ em \d\d\/\d\d$/, ''); if (leu && !veio[k]) { veio[k] = 1; try { global.localStorage.setItem(VEIO, JSON.stringify(veio)); } catch (_) {} } return !!veio[k]; }
   /* sub-aba só entra no menu quando a fonte dela já veio */
-  function mostra(id) { return id === 'resumo' || !!TELA[id] && vi('aba ' + id, { pendentes: S.pend || S.np, emrota: S.rua, voltas: S.rua, fila: S.fifo, removidos: S.rem && S.rem.n != null, contagens: S.piso, parados: S.lista || S.fifo, ficou: ficM(), ficourotas: ficM(), tratativas: S.lista, reversa: S.lista }[id]); }
+  function mostra(id) { return id === 'resumo' || !!TELA[id] && vi('aba ' + id, { pendentes: S.pend || S.np, emrota: S.rua, voltas: S.rua, fila: S.fifo, removidos: S.rem && S.rem.n != null, contagens: S.piso, parados: S.lista || S.fifo, ficou: ficM(), ficourotas: ficM(), tratativas: S.lista || S.trat, reversa: S.lista }[id]); }
 
   /* ---------- botão "Fazer varredura agora" (pedido do Giovani, 28/12/2026) ----------
    * A varredura automática roda uma vez por dia, às 20:00. O botão pede uma a mais, na hora: grava giaFm/lmVarrPedido e o PC do LM atende.
@@ -122,23 +125,25 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     }).catch(function () {});
   }
   function vigiaVarr(n) { clearTimeout(S.vt); if (n > 90) return; S.vt = setTimeout(function () { leVarr().then(function () { tela(); redesenha(); if (S.vped && !(S.pend && msAt(S.pend.at) >= msAt(S.vped.at))) vigiaVarr(n + 1); }); }, 20000); }
-  function pedeVarr() {
-    var d = db(), pd = S.vped; if (!d || !euAdmin() || S.vpede) return;
-    if (pd && !(S.pend && msAt(S.pend.at) >= msAt(pd.at)) && Date.now() - msAt(pd.at) < 30 * 60000) return;      // já tem pedido esperando: dá 30 min ao PC do LM
+  function pedeVarr(mod) {
+    var d = db(); if (!d || !euAdmin() || S.vpede || (global.GIA_VARR && global.GIA_VARR.espera())) return;      // já tem pedido esperando: dá 30 min ao PC do LM
     S.vpede = true; redesenha();
     var u = (typeof currentUser !== 'undefined' && currentUser) || {}, por = String(u.name || u.username || u.id || '').slice(0, 60);
     /* um campo por vez, a hora por último: a regra do banco libera gravar dentro de giaFm/<nó>, e não o nó inteiro. A extensão só age quando vê a hora nova */
-    d.ref('giaFm/lmVarrPedido/por').set(por).then(function () { return d.ref('giaFm/lmVarrPedido/at').set(firebase.database.ServerValue.TIMESTAMP); }).then(function () { S.vpede = false; S.vErro = ''; return leVarr(); }).then(function () { redesenha(); vigiaVarr(0); })
+    d.ref('giaFm/lmVarrPedido/mod').set(mod === 'inv' ? 'inv' : '').then(function () { return d.ref('giaFm/lmVarrPedido/por').set(por); }).then(function () { return d.ref('giaFm/lmVarrPedido/at').set(firebase.database.ServerValue.TIMESTAMP); }).then(function () { S.vpede = false; S.vErro = ''; return leVarr(); }).then(function () { redesenha(); vigiaVarr(0); })
       .catch(function (e) { S.vpede = false; S.vErro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco não aceitou o pedido. Entre de novo no G.ia e tente outra vez.' : 'Sem conexão com o banco. Tente de novo.'; redesenha(); });
   }
   /* linha da varredura: quando foi a última, se há pedido esperando e o botão */
   function varrLinha() {
-    var P = S.pend, pd = S.vped, A = S.vand, feita = P ? msAt(P.at) : 0, esp = pd && msAt(pd.at) > feita, h = [];
+    var P = S.pend, pd = S.vped && !/^(aud|prod)$/.test(S.vped.mod || '') ? S.vped : null, A = S.vand, feita = P ? msAt(P.at) : 0, esp = pd && msAt(pd.at) > feita, h = [];
     h.push(P ? 'Última varredura: ' + qd(P.at) + '.' : 'Ainda sem varredura lida.');
     h.push('A automática roda todo dia às 20:00.');
     if (esp) h.push('Pedido ' + qd(pd.at) + (pd.por ? ' por ' + esc(pd.por) : '') + (A && A.ok && A.relendo && msAt(A.at) >= msAt(pd.at) ? ': relendo os números do dia no SPX.' : A && A.ok && A.esp && !A.pronto && msAt(A.at) >= msAt(pd.at) ? ': lendo o hub inteiro, ' + nf(A.lidos) + ' de ' + nf(A.esp) + '.' : ': esperando o PC do LM.'));
     if (S.vErro) h.push('<b style="color:#fca5a5">' + esc(S.vErro) + '</b>');
-    var trava = esp && Date.now() - msAt(pd.at) < 30 * 60000, bt = euAdmin() ? '<button type="button" class="btn btn-primary btn-sm" ' + (trava || S.vpede ? 'disabled ' : '') + 'onclick="GIA_INV_PISO.pedeVarr()">' + (S.vpede ? 'Pedindo…' : trava ? 'Varredura pedida' : 'Fazer varredura agora') + '</button>' : '';
+    var outra = !esp && global.GIA_VARR ? global.GIA_VARR.andando('inv') : ''; if (outra) h.push(esc(outra));
+    var trava = global.GIA_VARR ? global.GIA_VARR.espera() : esp && Date.now() - msAt(pd.at) < 30 * 60000, qual = pd && pd.mod === 'inv' ? 'inv' : '';
+    var um = function (m, nome, cor) { return '<button type="button" class="btn ' + cor + ' btn-sm" ' + (trava || S.vpede ? 'disabled ' : '') + 'onclick="GIA_INV_PISO.pedeVarr(\'' + m + '\')">' + (trava && esp && qual === m ? 'Varredura pedida' : nome) + '</button>'; };
+    var bt = euAdmin() ? '<span style="display:flex;gap:8px;flex-wrap:wrap">' + um('inv', 'Varredura do Inventário', 'btn-primary') + um('', 'Varredura completa', 'btn-secondary') + '</span>' : '';
     return '<div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-bottom:10px"><span>' + h.join(' ') + '</span>' + bt + '</div>' + (global.GIA_VARR ? global.GIA_VARR.painel(function () { redesenha(); }) : '');
   }
 
@@ -180,13 +185,18 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   };
   var REM = { naocoube: ['Não coube no veículo', '#f97316'], duplicado: ['Pacote duplicado', '#38bdf8'], etiqueta: ['Etiqueta avariada', '#eab308'], avaria: ['Avaria', '#ef4444'], endereco: ['Problema no endereço', '#f97316'], devolucao: ['Devolução iniciada', '#38bdf8'], rede: ['Mudança na rede do SPX', '#94a3b8'], faltante: ['Marcado como faltante', '#ef4444'], insucesso: ['Voltou da rota', '#a78bfa'], piso: ['Bipado de volta no piso', '#38bdf8'], outro: ['Motivo a conferir no SPX', '#94a3b8'], sem: ['Sem motivo no SPX', '#94a3b8'] };
   Object.keys(REM).forEach(function (k) { if (!ABRE['rem_' + k]) ABRE['rem_' + k] = ['Removidos ontem: ' + REM[k][0].toLowerCase(), ['removidos'], function (a) { return a[1] === k; }]; });
-  Object.assign(ABRE, { pVolta: ['Voltaram da rota e não foram recebidos', ['!volta']], pAva: ['Avaria no hub', ['!avaria']], pEnd: ['Endereço errado, ainda não resolvido', ['!endereco']], pNao: ['No hub e sem bipe na última contagem', ['!naoBip']], pXpt: ['XPT no piso', ['!xpt']], pMob: ['Mobile Hub no piso', ['!mobile']], pVelho: ['No hub desde outro dia', ['!velhos']], pRem: ['Removidos da rota e ainda no hub', ['!removidos']] });
+  Object.assign(ABRE, { pVolta: ['Voltaram da rota e não foram recebidos', ['!volta']], pAva: ['Avaria no hub', ['!avaria']], tkDia: ['Tickets de avaria criados no dia', ['!tickets'], function (a) { return !!S.tk && tkDe(a) === S.tk.dia; }], tkAb: ['Tickets de avaria não resolvidos', ['!tickets'], function (a) { return !a[4]; }], pEnd: ['Endereço errado, ainda não resolvido', ['!endereco']], pNao: ['No hub e sem bipe na última contagem', ['!naoBip']], pXpt: ['XPT no piso', ['!xpt']], pMob: ['Mobile Hub no piso', ['!mobile']], pVelho: ['No hub desde outro dia', ['!velhos']], pRem: ['Removidos da rota e ainda no hub', ['!removidos']] });
   Object.keys(REM).forEach(function (k) { ABRE['prem_' + k] = ['Removidos e ainda no hub: ' + REM[k][0].toLowerCase(), ['!removidos'], function (a) { return a[2] === k; }]; });
+  /* tratativas abertas no SPX: [nome, o que é, o que fazer]. A ordem é a da tela */
+  var TRAT = { liq: ['Liquidação a tratar', 'Novo TN, confirmação ou pacote duplicado.', 'Confirmar ou imprimir a etiqueta nova no SPX.'], rota: ['Etiqueta a trocar, a rota mudou', 'O SPX mudou o caminho do pacote.', 'Reetiquetar.'], tic: ['Esperando resposta do ticket', 'Avaria e embalagem vazia já enviadas ao SPX.', 'Aguardar a resposta e concluir.'],
+    rev: ['Reversa a iniciar', 'O SPX pediu para devolver o pacote.', 'Separar e devolver.'], stf: ['Confisco (STF) a concluir', 'Falta mandar à estação de confisco.', 'Mandar para a estação de confisco.'], ava: ['Avaria a tratar', 'Registrada e ainda sem ticket.', 'Abrir o ticket no SPX.'], desc: ['Descarte a concluir', 'Avaria final ou fraude.', 'Colocar na gaiola de salvados.'],
+    end: ['Endereço a confirmar', 'O SPX espera a correção do endereço.', 'Tratar na tela de tratativas.'], etq: ['Etiqueta avariada', 'Falta reimprimir.', 'Reetiquetar.'], fora: ['Fora da área de entrega', 'O SPX diz que o destino não é nosso.', 'Realocar no SPX.'], out: ['Outras tratativas', 'Motivo sem grupo no G.ia.', 'Conferir no SPX.'] };
+  Object.keys(TRAT).forEach(function (k) { ABRE['trat_' + k] = [TRAT[k][0], ['!trat'], function (a) { return a[1] === k || k === 'out' && !TRAT[a[1]]; }]; }); ABRE.tratTudo = ['Tratativas abertas no SPX', ['!trat']];
   /* aba dona de cada lista de BRs. Quem recebeu só algumas abas (gia-modulos.js) vê o número no cartão, mas só abre a lista de aba que tem */
   var DONA = { pAva: 'tratativas', romBk: 'parados', semBk: 'parados', parados: 'parados', d1: 'parados', d47: 'parados', d8: 'parados', d4: 'parados', d23: 'parados', semBipe: 'contagens', alerta: 'parados', semrota: 'parados', comrota: 'parados', soc: 'reversa', devolucao: 'reversa', liquidacao: 'reversa', reversa: 'reversa', stf: 'reversa', insucesso: 'voltas', endereco: 'voltas', pVolta: 'voltas', pEnd: 'voltas', pRem: 'removidos', pNao: 'pendentes', pXpt: 'pendentes', pMob: 'pendentes', pVelho: 'pendentes', removidos: 'removidos', naocoube: 'removidos' };
   function podeAba(id) { var m = global.GIA_MODULOS; return !(m && m.podeAba) || m.podeAba('view-inventario', id) || id === 'parados' && m.podeAba('view-inventario', 'fila'); }   // 'fila' foi juntada em 'parados': quem só tinha a antiga continua entrando
   /* a aba que libera a lista: '' = sem trava (a lista de roteirizar é da própria aba aberta) */
-  function dona(g) { return g === 'pool' ? '' : /^fic/.test(g) ? 'ficou' : DONA[g] || (/^p?rem_/.test(g) ? 'removidos' : 'tratativas'); }
+  function dona(g) { return g === 'pool' ? '' : /^(trat|tk[DA])/.test(g) ? 'tratativas' : /^fic/.test(g) ? 'ficou' : DONA[g] || (/^p?rem_/.test(g) ? 'removidos' : 'tratativas'); }
   function podeLista(g) { var d = dona(g); return !d || podeAba(d); }
   var tempo = function (v) { var n = Number(v); return v === '' || v == null || isNaN(n) ? '' : n < 24 ? n + ' h' : Math.floor(n / 24) + 'd ' + (n % 24) + 'h'; };
   var ONDE = { piso: 'no piso', motorista: 'com o motorista', avaria: 'avariado', entregue: 'entregue no SPX', conferir: 'conferir' }, PQ = { naocoube: 'não coube no veículo', duplicado: 'pacote duplicado', etiqueta: 'etiqueta avariada', avaria: 'avaria', endereco: 'problema no endereço', devolucao: 'devolução iniciada', rede: 'mudança na rede do SPX', outra: 'ocorrência a conferir no SPX', faltante: 'marcado como faltante' };
@@ -198,11 +208,14 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   var faz = function (d) { var n = Math.round((Date.parse(dia(Date.now())) - Date.parse(d)) / D); return !(n > 0) ? 'hoje' : n === 1 ? 'há 1 dia' : 'há ' + n + ' dias'; };
   var PSIT = { r: 'Já está numa rota que ainda não saiu', t: 'Já está numa TO que ainda não saiu', v: 'Voltou da rota e não foi recebido', d: 'Devolução iniciada no SPX' };
   var destino = function (d) { var p = String(d || '').split('-'), n = p.slice(1).join('-'); return p[0] === 'XPT' ? 'XPT ' + n : p[0] === 'MB' ? 'Mobile Hub ' + (n === 'anastacio' ? 'Anastácio' : n.charAt(0).toUpperCase() + n.slice(1)) : p[0] === 'OUTRO' ? 'Destino em outro hub' : 'Destino LM Campo Grande'; };
+  var tkDe = function (a) { return Number(a[3]) ? dia(Number(a[3])) : ''; }, tkQd = function (v) { return Number(v) ? dm(dia(Number(v))) + ' às ' + hora(Number(v) / 1000) : '—'; };
   function detalhe(g, a) {
     var hr = g === 'parados' || g === '!velhos' ? noRom(a) : null; if (hr) return ['Roteirizado hoje: ' + hr[0] + (hr[1] ? ', gaiola ' + hr[1] : '') + (hr[2] ? ', ' + hr[2] : '')].concat(g === '!velhos' ? ['No hub desde ' + dm(a[1]) + ', ' + faz(a[1])] : [tempo(a[1]) ? tempo(a[1]) + ' no hub' : 'Tempo no hub: —', a[3] ? 'Bipou: ' + a[3] : 'Quem bipou: —']);
     if (g === 'fic') return ['Rota ' + a[1], FIC[a[2]][1] + (a[3] ? ' (bipado na rota ' + a[3] + ')' : '')];
     if (g === '!volta') return ['Voltou em ' + dm(a[1]) + ', ' + faz(a[1]) + ', e não foi recebido de volta', 'Motivo: ' + motivo(a[2])[0]].concat(Number(a[3]) > 1 ? 'Já voltou ' + a[3] + ' vezes' : []);
     if (g === '!endereco') return ['Marcado em ' + dm(a[1]) + ', ' + faz(a[1]), 'Motivo: ' + motivo(a[2])[0], a[3] === 'v' ? 'Ainda não foi recebido de volta' : PSIT[a[3]] || 'Já foi recebido no hub'];
+    if (g === '!trat') return [(TRAT[a[1]] || TRAT.out)[0] + (a[2] ? ': ' + a[2] : ''), 'Aberta em ' + tkQd(a[3]) + (tkDe(a) ? ', ' + faz(tkDe(a)) : '')];
+    if (g === '!tickets') return ['Ticket ' + (a[1] || '—') + (a[2] ? ' · ' + a[2] : ''), 'Criado em ' + tkQd(a[3]), a[4] ? 'Resolvido em ' + tkQd(a[4]) : 'Ainda não resolvido'];
     if (g === '!avaria') return ['Chegou ao hub em ' + dm(a[1]) + ', ' + faz(a[1]), destino(a[2]), 'Em avaria no SPX'];
     if (g === '!removidos') return ['Removido em ' + dm(a[1]) + ', ' + faz(a[1]) + ', e ainda no hub', 'Motivo: ' + (REM[a[2]] || REM.outro)[0]];
     if (g.charAt(0) === '!') return ['No hub desde ' + dm(a[1]) + ', ' + faz(a[1]), destino(a[2])].concat(PSIT[a[3]] || []);
@@ -362,6 +375,18 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     },
     semrota: function () { return cartao(daFila('semrota'), 'Atrasados sem rota', 'No hub há 1 dia ou mais e fora de qualquer rota aberta.', 'Roteirizar hoje, do mais antigo para o mais novo.', ab('semrota'), 'bad'); },
     liquidacao: function () { return cartao(doPiso('liquidacao'), 'Liquidação', 'O SPX pede processo de liquidação.', 'Separar para liquidação.', ab('liquidacao')); },
+    /* tickets de avaria da tela de tratativas do SPX (giaFm/lmPend/tickets { at, dia, n criados no dia, ab não resolvidos de qualquer dia }; lista lmPendBR/ultima/tickets BR|ticket|tipo|criado|resolvido, em ms).
+     * Só entra na tela depois da primeira leitura. Um ticket criado hoje e ainda aberto está nos dois cartões, e o texto diz isso. */
+    tickets: function () {
+      var T = S.tk; if (!T) return ''; var hj = T.dia === dia(Date.now()), li = ' Lido ' + quando(T.at) + '.', num = function (v) { return typeof v === 'number' ? v : null; };
+      return cartao(num(T.n), 'Tickets de avaria do dia', 'Criados ' + (hj ? 'hoje' : 'em ' + dm(T.dia)) + ' na tela de tratativas do SPX.' + li, '', T.n ? ab('tkDia') : '', T.n ? 'warn' : '') +
+        cartao(num(T.ab), 'Tickets de avaria não resolvidos', 'De qualquer dia. Inclui os do dia que ainda estão abertos.' + li, T.ab ? 'Resolver na tela de tratativas do SPX.' : '', T.ab ? ab('tkAb') : '', T.ab ? 'bad' : '');
+    },
+    tratTudo: function () { var T = S.trat; return T ? cartao(T.n, 'Tratativas abertas no SPX', 'De qualquer dia, até resolver. É a soma de todos os tipos. Lido ' + quando(T.at) + '.', 'Ver por tipo.', vai('tratativas'), T.n ? 'warn' : '') : ''; },
+    trat: function () {
+      var T = S.trat, X; if (!T) return ''; X = {}; Object.keys(T.tipos).forEach(function (k) { var c = TRAT[k] ? k : 'out'; X[c] = (X[c] || 0) + T.tipos[k]; });
+      return bloco('Tratativas abertas no SPX: ' + nf(T.n), Object.keys(TRAT).filter(function (k) { return X[k]; }).sort(function (a, b) { return X[b] - X[a]; }).map(function (k) { return cartao(X[k], TRAT[k][0], TRAT[k][1], TRAT[k][2], ab('trat_' + k), 'warn'); }), '', 'Cada uma num cartão só. Lido ' + quando(T.at));
+    },
     avaria: function () { var v = avariaVarr(); if (v) return cartao(v.n, 'Pacotes com avaria', 'Marcados com avaria no SPX e ainda no hub, de qualquer dia. Não é a lista de tickets. ' + varrida(), 'Levar para a área de tratativas.', ab('pAva'), 'warn'); return cartao(sit('avaria'), 'Pacotes com avaria', 'Marcados com avaria no SPX. Não é a lista de tickets.' + (S.lista ? ' Contagem de ' + dm(S.lista.dia) + '.' : ''), 'Levar para a área de tratativas.', ab('avaria'), 'warn'); },
     outroHub: function () { return cartao(doPiso('outroHub'), 'Outro hub', 'O SPX pede para mandar à estação correta.', 'Mandar para a estação certa.', ab('outroHub'), 'warn'); },
     endereco: function () { if (S.pend) return cartao(S.pend.listas.endereco, 'Endereço errado', 'De qualquer dia, até resolver. ' + varrida(), 'Abrir o BR e ver as tentativas.', ab('pEnd'), 'warn'); return cartao(deEndereco(), 'Endereço errado', S.rua ? semRota() || 'Voltaram hoje por endereço não encontrado ou mudança.' : 'Sem leitura das entregas de hoje.', 'Abrir o BR e ver as tentativas.', ab('endereco'), 'warn'); },
@@ -551,7 +576,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     return topoPiso() + (S.pend || euAdmin() ? varrLinha() : '') + carregando() +
       bloco('O que foi bipado no piso', g ? [cartao(g.bkl, 'Backlog', 'Todos atrasados. Mobile, XPT e reversa que ficaram já estão aqui dentro.', 'Ver por dias e tratar.', vai('parados'), 'bad'), cartao(g.hub, 'Pacote de outro hub', 'Outro hub ou rota errada.', 'Mandar para a estação certa.', hub ? ab(hub) : '', 'warn'), cartao(g.exc, 'Exceções', 'O SPX marcou exceção na contagem.', 'Conferir no SPX.', doPiso('excecao') === g.exc ? ab('excecao') : vai('tratativas'), 'warn'), cartao(g.liq, 'Liquidação no piso', 'O SPX pede processo de liquidação.', 'Separar para liquidação.', doPiso('liquidacao') === g.liq ? ab('liquidacao') : vai('reversa')), cartao(g.proc, 'Já processados', 'O SPX já marcava como processados quando foram bipados.', '', '')] : [], '', g ? ct + ' · somam os ' + nf(g.n + g.proc) + ' bipados' : '') +
       bloco('Dentro do backlog', [cartao(M[1], 'Mobile que ficou', M[2], '', vai('turno'), 'warn'), cartao(X[1], 'XPT que ficou', X[2], '', vai('turno'), 'warn'), cartao(somaReversa(), 'Reversa', 'Voltam para o SoC ou para o vendedor.', 'Separar e despachar.', ab('reversa'))], '', 'Já contados no backlog, não some') +
-      bloco('Avarias e o que já tem destino', [C.avaria(), rotasPresas(vai('pendentes')), cartao(xptTO(), 'XPT em TO no piso', 'Pacotes em TO, de todos os dias, até sair.', 'Mandar na próxima saída do XPT.', '', 'warn')], '', 'Fora da divisão da contagem') +
+      bloco('Avarias e o que já tem destino', [C.tickets(), C.tratTudo(), C.avaria(), rotasPresas(vai('pendentes')), cartao(xptTO(), 'XPT em TO no piso', 'Pacotes em TO, de todos os dias, até sair.', 'Mandar na próxima saída do XPT.', '', 'warn')], '', 'Fora da divisão da contagem') +
       (F ? bloco('Ficaram das rotas', [cartao(F.n, 'Ficaram das rotas', 'De ' + nf(F.plan) + ' planejados. Parte já está no backlog acima.', 'Ver o motivo de cada um.', vai('ficou'), 'bad'), cartao(F.mais5, 'Rotas com mais de 5 a menos', 'De ' + nf(F.conf) + ' rotas conferidas.', 'Ver rota por rota.', vai('ficourotas'), 'warn'), cartao(F.inc, 'Pacotes incorretos', 'Bipados na rota errada. Cada BR uma vez.', '', vai('ficou'), 'warn')], '', ficDe(F)) : '') +
       (N ? bloco('Produzido no dia', [cartao(N.desc, 'Liquidação produzida', 'Pacotes em TO de descarte.', '', vai('turno'), 'ok'), cartao(soc, 'Enviados ao SoC', 'Pacotes em TO, sem o descarte.', '', vai('turno'), 'ok')], '', N.dia ? dm(N.dia) : '') : '') +
       bloco('O que chega hoje', [E.rom == null ? cartao('Sem romaneio', 'Roteirizados no romaneio', 'Nenhum carregado hoje. Em dia sem processo é normal.', '', "GIA_INV_PISO.ir('view-romaneio')") : '',
@@ -592,7 +617,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   }
   function telaTratativas() {
     var l = S.lista, av = avariaVarr(), pr = [['Entregues, no piso', sit('entregue')], ['Avaria', av ? av.n : sit('avaria')], ['Perdidos achados', sit('perdido')], ['Rota ou hub errado', doPiso('rotaErrada')], ['Outro hub', mesmoHub() ? 0 : doPiso('outroHub')], ['Outras exceções', doPiso('excecao')]].filter(function (x) { return x[1]; }).sort(function (a, b) { return b[1] - a[1]; });
-    return origem() + '<div class="ip-g">' + C.entregues() + C.avaria() + cartao(sit('perdido'), 'Perdidos achados no piso', 'O SPX marca perdido, mas o pacote foi bipado aqui.', 'Separar e corrigir no SPX.', ab('perdido'), 'warn') + cartao(doPiso('rotaErrada'), 'Rota ou hub errado', mesmoHub() ? 'Achados fora do lugar na contagem. São os mesmos do pacote de outro hub.' : 'Achados fora do lugar na contagem.', 'Levar para o lugar certo.', ab('rotaErrada'), 'warn') + (mesmoHub() ? '' : C.outroHub()) + cartao(doPiso('excecao'), 'Outras exceções da contagem', 'O SPX marcou exceção na contagem.', 'Conferir no SPX.', ab('excecao'), 'warn') + '</div>' +
+    return C.trat() + (S.trat ? '<div style="height:14px"></div>' : '') + origem() + '<div class="ip-g">' + C.entregues() + C.tickets() + C.avaria() + cartao(sit('perdido'), 'Perdidos achados no piso', 'O SPX marca perdido, mas o pacote foi bipado aqui.', 'Separar e corrigir no SPX.', ab('perdido'), 'warn') + cartao(doPiso('rotaErrada'), 'Rota ou hub errado', mesmoHub() ? 'Achados fora do lugar na contagem. São os mesmos do pacote de outro hub.' : 'Achados fora do lugar na contagem.', 'Levar para o lugar certo.', ab('rotaErrada'), 'warn') + (mesmoHub() ? '' : C.outroHub()) + cartao(doPiso('excecao'), 'Outras exceções da contagem', 'O SPX marcou exceção na contagem.', 'Conferir no SPX.', ab('excecao'), 'warn') + '</div>' +
       graficos([grafico('Tratativas por tipo', l, function () { return pr.length ? barras(pr.map(function (x) { return [x[0], x[1], '#f59e0b', '']; })) : '<p style="font-size:12px;color:var(--text-muted)">Nenhuma tratativa nesta contagem.</p>'; })]) +
       nota('O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');
   }
