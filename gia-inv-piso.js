@@ -465,7 +465,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     S.np.l.forEach(function (x) { (x.m ? g.com : g.sem).push(x); (x.conf === 1 ? g.conf : x.conf === 0 ? g.falta : g.nao).push(x); }); return g;
   }
   /* ---------- o que ficou das rotas e por quê (pedido do Giovani, 28/12/2026) ----------
-   * Fonte: a conferência das mesas (lmAud: i planejado, m faltantes, nc não coube, ou outros; lmAudBR: os BRs), os incorretos do dia e a contagem do piso feita depois.
+   * Fonte: a conferência das mesas (lmAud: i planejado, m faltantes, vo os que voltaram para a rota depois de fechar, nc não coube, ou outros; lmAudBR: os BRs, com os que voltaram em v), os incorretos do dia e a contagem do piso feita depois.
    * Vale o último dia com rota conferida, até 5 dias atrás, sempre com a data. Cada pacote que ficou de uma rota tem um motivo só, e os motivos somam o total. */
   var FIC = { piso: ['Estava no piso e a mesa não achou', 'Faltou na rota e foi bipado no piso depois', '#fbbf24', 'Separar na rua certa antes de abrir a rota.'], outra: ['Foi parar em outra rota', 'Faltou na rota dele e apareceu em outra', '#fb7185', 'Rever a separação: o pacote entrou na gaiola errada.'], sumiu: ['Sem localização', 'Faltou na rota e não apareceu no piso nem em outra rota', '#ef4444', 'Procurar no hub. Alguns podem ter subido depois da conferência.'],
     falta: ['Faltou na rota', 'Faltou na rota. Ainda não houve contagem do piso depois', '#fbbf24', 'O motivo sai depois da contagem do piso.'], coube: ['Não coube no veículo', 'Não coube no veículo', '#f97316', 'Colocar na próxima rota.'], outro: ['Outro motivo', 'Tirado da rota por outro motivo do SPX', '#94a3b8', 'Conferir no SPX.'], lendo: ['Motivo ainda não lido', 'O SPX ainda não entregou os BRs', '#64748b', ''] };
@@ -485,10 +485,11 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     Object.keys(F.inc || {}).forEach(function (c) { var v = F.inc[c]; if (!v || !v.br) return; var b = String(v.br).toUpperCase(); if (!inc[b]) { o.inc++; inc[b] = String(v.detectado || '?'); } });
     Object.keys(F.r).forEach(function (at) {
       var x = F.r[at], b = F.b[at] || {}, m = {}, g; if (!x || x.i == null) return; if (Number(x.s) !== 4) { o.abertas++; return; }
-      var q = { f: Number(x.m) || 0, c: Number(x.nc) || 0, x: Number(x.ou) || 0 }, n = q.f + q.c + q.x; g = x.g || at; o.conf++; o.plan += Number(x.i) || 0; o.n += n; if (n > 5) o.mais5++;
+      var vt = {}; brs(b.v).forEach(function (y) { vt[y] = 1; });       // faltantes que voltaram para a mesma rota depois de a mesa fechar: subiram
+      var q = { f: (Number(x.m) || 0) - Math.min(Number(x.vo) || 0, Number(x.m) || 0), c: Number(x.nc) || 0, x: Number(x.ou) || 0 }, n = q.f + q.c + q.x; g = x.g || at; o.conf++; o.plan += Number(x.i) || 0; o.n += n; if (n > 5) o.mais5++;
       var poe = function (br, t, r) { m[t] = (m[t] || 0) + 1; o.mot[t] = (o.mot[t] || 0) + 1; if (u[br]) o.rep++; u[br] = 1; li.push(br + '|' + g + '|' + t + '|' + (r || '') + '|' + at); };
       ['f', 'c', 'x'].forEach(function (z) {
-        var l = brs(b[z]).slice(0, q[z]); l.forEach(function (br) { if (z === 'c') return poe(br, 'coube'); if (z === 'x') return poe(br, 'outro'); inc[br] ? poe(br, 'outra', inc[br]) : no[br] ? poe(br, 'piso') : poe(br, dep ? 'sumiu' : 'falta'); });
+        var l = brs(b[z]).filter(function (y) { return z !== 'f' || !vt[y]; }).slice(0, q[z]); l.forEach(function (br) { if (z === 'c') return poe(br, 'coube'); if (z === 'x') return poe(br, 'outro'); inc[br] ? poe(br, 'outra', inc[br]) : no[br] ? poe(br, 'piso') : poe(br, dep ? 'sumiu' : 'falta'); });
         if (l.length < q[z]) { m.lendo = (m.lendo || 0) + q[z] - l.length; o.mot.lendo = (o.mot.lendo || 0) + q[z] - l.length; }
       });
       var rua = /^[A-Z]+/i.exec(g); if (n && rua) o.rua[rua[0].toUpperCase()] = (o.rua[rua[0].toUpperCase()] || 0) + n;
@@ -565,7 +566,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     var c = contaDia(), T = {}; try { T = global.GIA_INV_ROM().turnos || {}; } catch (_) {} var k = [F, c]; if (DT.v && DT.k[0] === F && DT.k[1] === c) return DT.v;
     var lk = global.GIA_ONDAS && GIA_ONDAS.lhKey || function (x) { return String(x || '').toUpperCase().replace(/\s/g, ''); }, fora = {}, u = {}, o = { saiu: 0, espera: 0, ficou: 0, rota: 0, sem: 0, temSai: false };
     Object.keys(F.r).forEach(function (a) { var r = F.r[a]; if (r && (r.sai || r.a >= 3)) o.temSai = true; });
-    Object.keys(F.b).forEach(function (a) { var b = F.b[a] || {}, s = fora[lk(a)] = {}; [b.f, b.c, b.x].forEach(function (l) { String(l || '').split(',').forEach(function (x) { if (x) s[lk(x.split('|')[0])] = 1; }); }); });
+    Object.keys(F.b).forEach(function (a) { var b = F.b[a] || {}, s = fora[lk(a)] = {}; [b.f, b.c, b.x].forEach(function (l) { String(l || '').split(',').forEach(function (x) { if (x) s[lk(x.split('|')[0])] = 1; }); }); String(b.v || '').split(',').forEach(function (x) { if (x) delete s[lk(x.split('|')[0])]; }); });
     S.ondas.filter(function (w) { return !(global.GIA_ROM_REPETIDO || {})[w.id]; }).forEach(function (w) { ((T[w.id] || {}).pacotes || []).forEach(function (p) {
       var b = lk(p.spxTn), lh = p.lhTrip || ''; if (!b || u[b]) return; u[b] = 1; if (!(/backlog/i.test(lh) || w.sobraLH && w.sobraLH[lk(lh)])) return;
       var at = lk(p.at), r = F.r[at]; if (fora[at] && fora[at][b]) o.ficou++; else if (r && (r.sai || r.a >= 3)) o.saiu++; else o.espera++;
