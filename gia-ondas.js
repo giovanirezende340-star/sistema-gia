@@ -662,6 +662,7 @@
   var XHUB = { at: '', lido: 0, busy: false, v: null };
   function xptHub(p) {
     if (!Number(p.xpt || 0)) return { n: 0, est: {} };
+    if (p.xptHub != null) return { n: Number(p.xptHub) || 0, est: p.xptEst || {} };      // extensão 1.9.76 já manda a conta: não baixa as listas
     var db = fbdb(), dia = p.at ? new Date(Date.parse(p.at)).toLocaleDateString('en-CA', { timeZone: TZ }) : '';
     if (db && dia && !XHUB.busy && XHUB.at !== p.at && Date.now() - XHUB.lido > 30 * 60000) {
       XHUB.busy = true; XHUB.lido = Date.now();
@@ -870,7 +871,8 @@
   /* extensão 1.9.75: rom = { n, bip, conf } das linhas BACKLOG do romaneio, BR por BR (a lista não encolhe quando o pacote sai). Vem num total só:
    * usa quando uma única onda carregada tem backlog; com mais de uma, segue a divisão pela hora do bipe */
   function bkRom(M, bk, o) {
-    var r = bk && bk.spx && bk.spx.rom, com = M.ondas.filter(function (x) { return x.loaded && x.backlogRom > 0; });
+    var r = bk && bk.spx && bk.spx.rom, po = r && r.o && r.o[o.id]; if (po && po.n > 0 && po.bip != null) return po;      // extensão 1.9.76: por onda
+    var com = M.ondas.filter(function (x) { return x.loaded && x.backlogRom > 0; });
     return r && r.n > 0 && r.bip != null && com.length === 1 && com[0] === o ? r : null;
   }
   function cards(cm) {
