@@ -25,7 +25,7 @@
   /* ---------- sub-abas ---------- */
   /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
   var GRUPOS = [
-    ['Analista', [['resumo', 'Visão do inventário'], ['parados', 'Pacotes atrasados'], ['ficou', 'Ficaram das rotas'], ['ficourotas', 'Rotas a menos'], ['pendentes', 'Pendentes no piso'], ['tratativas', 'Tratativas'], ['onhold', 'On hold'], ['quemtratou', 'Quem tratou'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
+    ['Analista', [['resumo', 'Visão do inventário'], ['parados', 'Pacotes atrasados'], ['ficou', 'Ficaram das rotas'], ['ficourotas', 'Rotas a menos'], ['pendentes', 'Pendentes no piso'], ['tratativas', 'Tratativas'], ['onhold', 'On hold'], ['quemtratou', 'Quem tratou'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['devolucao', 'Devolução dos motoristas'], ['devolmot', 'Pacotes por motorista'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
     ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
     ['Falta captar', [['semfonte', 'Ainda sem leitura']]] /* não vai para o menu enquanto não houver leitura (ver visivel) */
@@ -68,6 +68,8 @@
     ficourotas: 'Da rota que mais deixou pacote para a que menos deixou. Toque numa rota para ver os BRs.',
     tratativas: 'Tudo o que está aberto no SPX, avaria, entregue mas no piso, perdido achado e pacote no lugar errado.',
     pendentes: 'Tudo o que ficou no hub e desde que dia. Só sai daqui quando sai do hub ou é resolvido.',
+    devolucao: 'Do que saiu no dia, o que não foi entregue e se o hub já recebeu de volta.',
+    devolmot: 'Quantos pacotes estão no nome de cada motorista e se ele entregou no dia.',
     voltas: 'Quem voltou da rota, hoje e nos outros dias, e o motivo de cada volta.',
     removidos: 'O que foi tirado das rotas e ainda está no hub, e por quê.',
     contagens: 'Quanto do piso foi bipado em cada contagem e quem bipou.',
@@ -279,7 +281,7 @@
   function padrao() { if (pode('resumo')) return 'resumo'; var g = grupos()[0]; return g ? g[1][0][0] : ''; }
   if (MOD() && MOD().abas) MOD().abas('view-inventario', [].concat.apply([], GRUPOS.map(function (g) { return g[1]; })).filter(function (x) { return x[0] !== 'semfonte'; }));
   /* aba que nunca teve leitura não aparece: decisão do Giovani, 25/12 */
-  function visivel(id) { var P = global.GIA_INV_PISO; if (P && CAT[id] && id !== 'backlog') return P.veio('Esperando roteirizar no SPX', P.state.pool || Object.keys(S.pool).some(function (d) { return S.pool[d]; })); if (P && (id === 'devxpt' || id === 'fmlm')) return P.veio('aba ' + id, invViagens(S.ym || nowYm(), id === 'devxpt' ? 'x' : 'f').length); return id === 'semfonte' ? false : P && P.tem(id) ? P.mostra(id) : true; }
+  function visivel(id) { var P = global.GIA_INV_PISO, DV = global.GIA_DEVOL; if (/^devol(ucao|mot)$/.test(id)) return !!DV && DV.mostra(); if (P && CAT[id] && id !== 'backlog') return P.veio('Esperando roteirizar no SPX', P.state.pool || Object.keys(S.pool).some(function (d) { return S.pool[d]; })); if (P && (id === 'devxpt' || id === 'fmlm')) return P.veio('aba ' + id, invViagens(S.ym || nowYm(), id === 'devxpt' ? 'x' : 'f').length); return id === 'semfonte' ? false : P && P.tem(id) ? P.mostra(id) : true; }
   function grupos() { var base = GRUPOS.map(function (g) { return [g[0], g[1].filter(function (x) { return pode(x[0]) && visivel(x[0]); })]; }).filter(function (g) { return g[1].length; }); var l = ENCAIXES.filter(encaixado).map(function (e) { return [e[0], e[1]]; }); return l.length ? base.slice(0, 1).concat([['Erros', l]], base.slice(1)) : base; }
   function devolve() { var h = doc.querySelector('.content-scroll'); ENCAIXES.forEach(function (e) { var v = $(e[2]); if (h && v && v.closest('#inv-root')) { v.classList.remove('active'); h.appendChild(v); } }); }
   /* passa pelo openView para a tela ligar e desligar as leituras dela, como se fosse aberta pelo menu */
@@ -303,8 +305,8 @@
     var ym = S.ym || nowYm(), mes = S.sub !== 'backlog' && CAT[S.sub] || /^(visao|missort|devxpt|fmlm)$/.test(S.sub); /* só estas leem o mês escolhido */
     var tabs = []; grupos().forEach(function (g) { tabs.push({ sep: g[0] }); g[1].forEach(function (x) { tabs.push([x[0], x[1], '']); }); });
     var menu = V().side(tabs, S.sub, 'GIA_INV.sub');
-    var campo = doc.activeElement && /^inv-(bt|piso)-q$/.test(doc.activeElement.id) ? doc.activeElement.id : '', foco = campo ? doc.activeElement.selectionStart : -1, rolagem = (root.querySelector('.fm-side') || {}).scrollLeft || 0;
-    var body = enc ? '<div id="inv-encaixe"></div>' : S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : S.sub === 'turno' ? turno() : piso(S.sub);
+    var campo = doc.activeElement && /^inv-(bt|piso|dev)-q$/.test(doc.activeElement.id) ? doc.activeElement.id : '', foco = campo ? doc.activeElement.selectionStart : -1, rolagem = (root.querySelector('.fm-side') || {}).scrollLeft || 0;
+    var body = enc ? '<div id="inv-encaixe"></div>' : S.sub === 'backlog' ? backlogAT() : CAT[S.sub] ? poolSub(S.sub) : S.sub === 'visao' ? visao() : S.sub === 'missort' ? missort() : S.sub === 'devxpt' ? viagensSub('x', 'Devoluções XPT') : S.sub === 'fmlm' ? viagensSub('f', 'Viagens FM/LM') : S.sub === 'semfonte' ? semFonte() : S.sub === 'turno' ? turno() : global.GIA_DEVOL && GIA_DEVOL.tem(S.sub) ? (GIA_DEVOL.aoMudar(render), GIA_DEVOL.html(S.sub)) : piso(S.sub);
     root.innerHTML = '<div class="fm-main"><div class="fm-glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><div style="font-size:20px;font-weight:800">' + esc(nomeSub(S.sub)) + '</div><div style="font-size:12px;color:var(--text-muted)">' + esc(EXPLICA[S.sub] || 'Cada sub-aba conta o seu próprio número; um BR pode aparecer em mais de uma (nunca some sub-abas).') + (mes ? ' · ' + esc(ymLabel(ym)) : '') + '</div></div>' + (!mes ? '' : '<label style="font-size:12px">Mês <input type="month" value="' + esc(ym) + '" onchange="GIA_INV.mes(this.value)" class="form-control" style="width:auto;display:inline-block"></label>') + '</div>' +
       (tabs.length > 2 ? '<div class="fm-layout">' + menu : '<div>') + '<div style="min-width:0">' + body + '</div></div></div>';
     if (MOD() && MOD().semAtalho) MOD().semAtalho(root, 'view-inventario', function (f) {

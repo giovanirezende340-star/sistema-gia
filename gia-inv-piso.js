@@ -714,7 +714,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   global.GIA_INV_PISO = {
     tem: function (id) { return !!TELA[id]; }, veio: vi,
     mostra: function (id) { if (!S.lido) try { carrega(); } catch (_) { S.busy = false; } return mostra(id); },
-    peca: peca, barras: barras,
+    peca: peca, barras: barras, motivo: motivo,
     html: function (id) { try { carrega(); } catch (_) { S.busy = false; } return semLeitura() + TELA[id](); },
     aoMudar: function (f) { redesenha = f; },
     /* lista de roteirizar: mesma tela cheia, com os BRs do dia escolhido */
