@@ -91,9 +91,9 @@
     var sem = 'sem leitura', tl = n.tosL || [], td = tl.filter(function (k) { return k[1]; }).map(function (k) { return nf(k[0]) + ' (' + hora(k[2]) + ')'; }).join(' + ');
     return [
       ['Total backlog', n.bkl, n.bkl == null ? sem : n.cont > 1 ? 'última das ' + n.cont + ' contagens do dia (' + n.partes + '), sem somar' : 'última contagem do piso', n.bklAt, 1, dc],
-      ['Pacotes em TO para o SoC', n.pac, n.pac == null ? sem : 'TOs fechadas' + doDia + ', já com o descarte', n.tosAt, 1],
+      ['Pacotes em TO para o SoC', n.pac, n.pac == null ? sem : 'TOs fechadas' + doDia + ', já com a liquidação', n.tosAt, 1],
       ['TOs para o SoC', n.tos, n.tos == null ? sem : !n.tos ? 'nenhuma fechada' + doDia : tl.length ? tl.map(function (k) { return nf(k[0]); }).join(' · ') + (n.tos > tl.length ? ' · …' : '') + ' pacotes' : 'fechadas' + doDia, n.tosAt],
-      ['Em TO de descarte', n.desc, n.desc == null ? sem : !n.desc ? 'nenhuma TO de descarte' + doDia : (td ? td + ', ' : '') + 'dentro dos ' + nf(n.pac), n.tosAt],
+      ['Em TO de liquidação', n.desc, n.desc == null ? sem : !n.desc ? 'nenhuma TO de liquidação' + doDia : (td ? td + ', ' : '') + 'dentro dos ' + nf(n.pac), n.tosAt],
       ['XPT no backlog', n.xptN, n.xptN == null ? sem : falta || x || 'nenhum', n.pisoAt, 0, dc],
       ['Mobile Hub no backlog', n.mobN, n.mobN == null ? sem : falta || m, n.pisoAt, 0, dc],
       ['Rota ou hub errado', n.rota, n.rota == null ? sem : falta || 'BRs diferentes', n.pisoAt, 0, dc],
@@ -118,7 +118,7 @@
     var topo = '<div class="fm-glass"><div class="it-l"><b>Dia</b>' + bot('dia', hoje, 'Hoje', S.dia === hoje) + bot('dia', ontem, 'Ontem', S.dia === ontem) + '<b style="margin-left:8px">Turno</b>' + ['T1', 'T2', 'T3'].map(function (t) { return bot('turno', t, t + (S.rep[t] ? ', gravado' : ''), S.turno === t); }).join('') + '</div></div>';
     if (S.erro) topo += av(esc(S.erro)); else if (!S.lido) topo += '<div style="padding:12px;color:var(--text-muted)">Carregando…</div>';
     if (S.falha) topo += av('A última leitura do SPX falhou em ' + quando(S.falha.at) + ': ' + esc(S.falha.msg) + '. Ficam os últimos números bons.');
-    if (S.ult && !S.erro) topo += av('Nenhuma contagem do piso terminou em <b>' + dbr(S.dia).slice(0, 5) + '</b>. Os números do piso são os da última, de <b>' + dbr(S.ult).slice(0, 5) + '</b>, e só mudam com uma contagem nova. As TOs e o descarte são só de ' + dbr(S.dia).slice(0, 5) + '.');
+    if (S.ult && !S.erro) topo += av('Nenhuma contagem do piso terminou em <b>' + dbr(S.dia).slice(0, 5) + '</b>. Os números do piso são os da última, de <b>' + dbr(S.ult).slice(0, 5) + '</b>, e só mudam com uma contagem nova. As TOs e a liquidação são só de ' + dbr(S.dia).slice(0, 5) + '.');
     var vis = visiveis(n), num = !vis.length ? '' : '<div class="ip-g">' + vis.map(function (x) { return (global.GIA_INV_PISO ? GIA_INV_PISO.peca : V.kpi)(x[0], nf(x[1]), esc(x[2]) + (x[5] && x[1] != null ? '<br><b class="it-dc">' + x[5] + '</b>' : '') + (x[3] ? '<br>lido em ' + quando(x[3]) : ''), x[1] == null ? '' : x[4] ? 'warn' : ''); }).join('') + '</div><div class="it-m">Estes números vêm do SPX e não podem ser digitados.' + (n.hub != null ? ' No hub agora, pelo SPX: <b>' + nf(n.hub) + '</b> pacotes recebidos e ainda sem saída, lido em ' + quando(n.hubAt) + '. Inclui os que a contagem não bipou, por isso é diferente do backlog.' : '') + (n.semId ? ' ' + nf(n.semId) + ' BRs do backlog já tinham saído do hub quando o Mobile foi lido: não dá para dizer se eram dele.' : '') + '</div>' +
       (mudouLeitura() ? av('O SPX já tem números mais novos do que os gravados neste reporte. ' + bot('novo', 1, 'Usar a leitura nova')) : '');
     if (!S.turno) return '<div id="inv-turno">' + topo + num + av('Escolha o turno para responder as perguntas e gerar a imagem.') + '</div>';

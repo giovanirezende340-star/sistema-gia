@@ -25,7 +25,7 @@
   /* ---------- sub-abas ---------- */
   /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
   var GRUPOS = [
-    ['Analista', [['resumo', 'Visão do inventário'], ['parados', 'Pacotes atrasados'], ['ficou', 'Ficaram das rotas'], ['ficourotas', 'Rotas a menos'], ['pendentes', 'Pendentes no piso'], ['tratativas', 'Tratativas'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
+    ['Analista', [['resumo', 'Visão do inventário'], ['parados', 'Pacotes atrasados'], ['ficou', 'Ficaram das rotas'], ['ficourotas', 'Rotas a menos'], ['pendentes', 'Pendentes no piso'], ['tratativas', 'Tratativas'], ['onhold', 'On hold'], ['quemtratou', 'Quem tratou'], ['reversa', 'Reversa e STF'], ['emrota', 'Em rota'], ['voltas', 'Voltaram da rota'], ['removidos', 'Removidos da rota'], ['contagens', 'Contagens do piso'], ['turno', 'Reporte de turno']]],
     ['Backlog e roteirização', [['backlog', 'Backlog por AT'], ['atrasados', 'Coleta antiga'], ['retidos', 'Não recebidos'], ['off', 'OFF (comercial)'], ['outrohub', 'Outro hub'], ['endereco', 'Endereço sem tipo']]],
     ['Mês e viagens', [['visao', 'Visão do mês'], ['missort', 'Missort'], ['devxpt', 'Devoluções XPT'], ['fmlm', 'FM/LM']]],
     ['Falta captar', [['semfonte', 'Ainda sem leitura']]] /* não vai para o menu enquanto não houver leitura (ver visivel) */
@@ -63,8 +63,10 @@
     resumo: 'O que ficou no hub, o que ficou das rotas e o que foi produzido. Toque num cartão para abrir.',
     parados: 'Todo o backlog do piso, do mais antigo para o mais novo, e o que aconteceu com ele.',
     ficou: 'O que estava planejado nas rotas e não subiu, e por quê.',
+    onhold: 'Pacotes em on hold no SPX, por motivo.',
+    quemtratou: 'O que cada pessoa fez na área de tratativas no dia.',
     ficourotas: 'Da rota que mais deixou pacote para a que menos deixou. Toque numa rota para ver os BRs.',
-    tratativas: 'Avaria, entregue mas no piso, perdido achado e pacote no lugar errado.',
+    tratativas: 'Tudo o que está aberto no SPX, avaria, entregue mas no piso, perdido achado e pacote no lugar errado.',
     pendentes: 'Tudo o que ficou no hub e desde que dia. Só sai daqui quando sai do hub ou é resolvido.',
     voltas: 'Quem voltou da rota, hoje e nos outros dias, e o motivo de cada volta.',
     removidos: 'O que foi tirado das rotas e ainda está no hub, e por quê.',
