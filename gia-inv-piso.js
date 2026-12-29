@@ -126,18 +126,19 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     if (pd && !(S.pend && msAt(S.pend.at) >= msAt(pd.at)) && Date.now() - msAt(pd.at) < 30 * 60000) return;      // já tem pedido esperando: dá 30 min ao PC do LM
     S.vpede = true; redesenha();
     var u = (typeof currentUser !== 'undefined' && currentUser) || {}, por = String(u.name || u.username || u.id || '').slice(0, 60);
-    d.ref('giaFm/lmVarrPedido').set({ at: firebase.database.ServerValue.TIMESTAMP, por: por }).then(function () { S.vpede = false; S.vErro = ''; return leVarr(); }).then(function () { redesenha(); vigiaVarr(0); })
-      .catch(function (e) { S.vpede = false; S.vErro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco não aceitou o pedido. A regra do Firebase precisa deixar o ADMIN gravar giaFm/lmVarrPedido.' : 'Sem conexão com o banco. Tente de novo.'; redesenha(); });
+    /* um campo por vez, a hora por último: a regra do banco libera gravar dentro de giaFm/<nó>, e não o nó inteiro. A extensão só age quando vê a hora nova */
+    d.ref('giaFm/lmVarrPedido/por').set(por).then(function () { return d.ref('giaFm/lmVarrPedido/at').set(firebase.database.ServerValue.TIMESTAMP); }).then(function () { S.vpede = false; S.vErro = ''; return leVarr(); }).then(function () { redesenha(); vigiaVarr(0); })
+      .catch(function (e) { S.vpede = false; S.vErro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco não aceitou o pedido. Entre de novo no G.ia e tente outra vez.' : 'Sem conexão com o banco. Tente de novo.'; redesenha(); });
   }
   /* linha da varredura: quando foi a última, se há pedido esperando e o botão */
   function varrLinha() {
     var P = S.pend, pd = S.vped, A = S.vand, feita = P ? msAt(P.at) : 0, esp = pd && msAt(pd.at) > feita, h = [];
     h.push(P ? 'Última varredura: ' + qd(P.at) + '.' : 'Ainda sem varredura lida.');
     h.push('A automática roda todo dia às 20:00.');
-    if (esp) h.push('Pedido ' + qd(pd.at) + (pd.por ? ' por ' + esc(pd.por) : '') + (A && A.ok && A.esp && !A.pronto && msAt(A.at) >= msAt(pd.at) ? ': lendo ' + nf(A.lidos) + ' de ' + nf(A.esp) + '.' : ': esperando o PC do LM.'));
+    if (esp) h.push('Pedido ' + qd(pd.at) + (pd.por ? ' por ' + esc(pd.por) : '') + (A && A.ok && A.relendo && msAt(A.at) >= msAt(pd.at) ? ': relendo os números do dia no SPX.' : A && A.ok && A.esp && !A.pronto && msAt(A.at) >= msAt(pd.at) ? ': lendo o hub inteiro, ' + nf(A.lidos) + ' de ' + nf(A.esp) + '.' : ': esperando o PC do LM.'));
     if (S.vErro) h.push('<b style="color:#fca5a5">' + esc(S.vErro) + '</b>');
     var trava = esp && Date.now() - msAt(pd.at) < 30 * 60000, bt = euAdmin() ? '<button type="button" class="btn btn-primary btn-sm" ' + (trava || S.vpede ? 'disabled ' : '') + 'onclick="GIA_INV_PISO.pedeVarr()">' + (S.vpede ? 'Pedindo…' : trava ? 'Varredura pedida' : 'Fazer varredura agora') + '</button>' : '';
-    return '<div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-bottom:10px"><span>' + h.join(' ') + '</span>' + bt + '</div>';
+    return '<div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-bottom:10px"><span>' + h.join(' ') + '</span>' + bt + '</div>' + (global.GIA_VARR ? global.GIA_VARR.painel(function () { redesenha(); }) : '');
   }
 
   /* ---------- peças ---------- */
