@@ -654,12 +654,14 @@
     return { day, total: v.total, pre: Math.max(0, v.total - team.reduce((a, b) => a + b, 0)), estimated: 0, rtCount: 0, team, operators: [], startedAt: '', rts, lista: true, depois: !!v.depois, at: v.at, closedAt: v.at };
   }
   const listaTxt = (m) => T('Bipe de chegada no LM, pela lista de pedidos do SPX') + (m && m.depois ? ' · ' + T('lido depois do dia: não conta o que já tinha chegado no XPT') : '') + (m && m.opAte ? ' · ' + T('quem bipou: lido até __GIA0__', new Date(m.opAte).toLocaleTimeString(locale(), { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' })) : '');
-  /* vale a leitura das tarefas RT (tem o nome de quem bipou); a da lista entra quando não há RT ou ele parou há mais de 30 min */
+  /* vale a leitura das tarefas RT (tem o nome de quem bipou); a da lista entra quando não há RT ou ele parou */
   function hourlyModel() {
     const rt = rtModel(), l = listaModel(central.lista, giaDayKey());
     if (!l) return rt;
     const rtAt = [...Object.values(central.hourly), central.hourlyLocal].filter((x) => x && x.day === l.day).reduce((a, x) => Math.max(a, Date.parse(x.capturedAt) || 0), 0);
-    if (rt && (Date.parse(l.at) || 0) - rtAt < 30 * 60000) return rt;
+    /* o RT com acesso regrava a cada 30 s: 3 min sem ele já é parada. Entre 3 e 30 min a lista só entra se não vier menor (nela sai quem já chegou no XPT) */
+    const parou = (Date.parse(l.at) || 0) - rtAt;
+    if (rt && (parou < 3 * 60000 || (parou < 30 * 60000 && l.total < rt.total))) return rt;
     // as tarefas RT foram lidas hoje por um login com acesso e depois pararam: os nomes ficam na tela, com a hora até quando valem
     return rt && rt.operators.length ? { ...l, operators: rt.operators, opAte: rtAt } : l;
   }

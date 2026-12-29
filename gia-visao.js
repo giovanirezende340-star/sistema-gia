@@ -60,7 +60,8 @@
   function xpt() {
     var m = global.GIA_DESC.merged(), C = global.GIA_DESC.xptConta(), tos = C.saiu.concat(C.abertas);
     try { global.GIA_ONDAS.bindPool(); } catch (_) {}
-    var P = global.GIA_ONDAS.poolPiso(), p = P && P.p, H = global.GIA_DESC.health(), lido = Math.max(H.desde || 0, global.GIA_DESC.state.npAt || 0), f = m.at || tos.length ? soma(tos, function (t) { return t.q; }) : null, falta = P ? P.semTo : null, nc = function (k) { return String(k || '').replace(/^XPT[_-](MS[_-])?/i, '').replace(/_\d+$/, '').replace(/_/g, ' ').trim(); };
+    var xa = 0, ns = global.GIA_DESC.state.nodes || {}; Object.keys(ns).forEach(function (d) { Object.keys(ns[d] || {}).forEach(function (pc) { xa = Math.max(xa, Date.parse((ns[d][pc] || {}).xptAt || 0) || 0); }); });      // hora própria do XPT (extensão 1.9.75)
+    var P = global.GIA_ONDAS.poolPiso(), p = P && P.p, H = global.GIA_DESC.health(), lido = Math.max(H.desde || 0, global.GIA_DESC.state.npAt || 0, xa), f = m.at || tos.length ? soma(tos, function (t) { return t.q; }) : null, falta = P ? P.semTo : null, nc = function (k) { return String(k || '').replace(/^XPT[_-](MS[_-])?/i, '').replace(/_\d+$/, '').replace(/_/g, ' ').trim(); };
     var ops = {}, exs = {}, cid = {}, semEx = 0; tos.forEach(function (t) { var c = nc(t.dest || t.cod), x = cid[c] || (cid[c] = { n: 0, q: 0, e: 0, p: 0 }); x.n++; x.q += t.q; ops[t.op || 'não informado'] = (ops[t.op || 'não informado'] || 0) + t.q; if (t.f > 0) { x.e += t.q; if (t.ex) exs[t.ex] = (exs[t.ex] || 0) + t.q; else semEx += t.q; } });
     if (p) Object.keys(P.porEst).forEach(function (k) { var c = nc(k); (cid[c] = cid[c] || { n: 0, q: 0, e: 0, p: 0 }).p += Number(P.porEst[k]) || 0; });
     if (semEx) exs['não informado pelo SPX'] = semEx; var ul = tos.slice().sort(function (a, b) { return b.c - a.c; })[0];

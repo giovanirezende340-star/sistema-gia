@@ -764,7 +764,7 @@
     ref.on('value', fn, function () {}); S.bkOff = function () { ref.off('value', fn); };
   }
   /* backlog que está no piso agora: { n, ats, at, velha, quando } ou null (nunca zero sem leitura) */
-  function bkPiso() { var x = S.bkHoje || S.bkAntes; return x ? { n: x.naVolta, ats: x.ats, at: Date.parse(x.at) || 0, velha: !S.bkHoje, quando: dataHora(x.at) } : null; }
+  function bkPiso() { var x = S.bkHoje || S.bkAntes; return x ? { n: x.noHub != null ? x.noHub : x.naVolta, ats: x.ats, at: Date.parse(x.at) || 0, velha: !S.bkHoje, quando: dataHora(x.at) } : null; }
   function bipStats() {
     var k = S.bk;
     if (k && k.bipados != null) return { n: k.bipados, naa: 0, ops: k.porOp || {}, horas: k.porHora || {}, ult: Date.parse(k.at || 0) || 0, spx: k };
@@ -860,12 +860,18 @@
   /* Meta fixa da onda = o romaneio (regra do Giovani, 28/12/2026): começa com os 40 mil e o feito sobe até eles, contando a mesma coisa dos dois lados.
    * Feito = roteirizados das carretas já recebidos + backlog do romaneio já lido. O XPT fica de fora dos dois. Carreta ainda descarregando entra na proporção do que já desceu (≈).
    * lendo = parte do backlog ainda sem leitura: não é falta, e a tela precisa dizer isso. */
-  function feitoDe(o, bm, mz) {
+  function feitoDe(o, bm, mz, ro) {
     if (o.rec == null) return null;
     var est = false, car = (o.sobra || 0), tudo = car;
     o.lhs.forEach(function (i) { tudo += i.prev || 0; if (i.apur) car += i.prev || 0; else if (i.rec > 0 && i.pt > 0) { car += (i.prev || 0) * i.rec / i.pt; est = true; } });
     var rot = mz ? mz.bk.ok + mz.bk.falta + mz.bk.resto : o.backlogRom || 0, bk = bm ? bm.n : 0;
-    return { n: Math.round(car + bk), car: Math.round(car), carMeta: tudo, bk: bk, bkMeta: rot, est: est, falta: mz ? mz.bk.falta : null, lendo: !rot ? 0 : mz && bm && bm.f === 'mesa' ? mz.bk.resto : Math.max(0, rot - bk) };
+    return { n: Math.round(car + bk), car: Math.round(car), carMeta: tudo, bk: bk, bkMeta: rot, est: est, falta: mz ? mz.bk.falta : null, lendo: !rot ? 0 : mz && bm && bm.f === 'mesa' ? mz.bk.resto : ro ? Math.max(0, ro.n - (ro.conf || 0)) : Math.max(0, rot - bk) };
+  }
+  /* extensão 1.9.75: rom = { n, bip, conf } das linhas BACKLOG do romaneio, BR por BR (a lista não encolhe quando o pacote sai). Vem num total só:
+   * usa quando uma única onda carregada tem backlog; com mais de uma, segue a divisão pela hora do bipe */
+  function bkRom(M, bk, o) {
+    var r = bk && bk.spx && bk.spx.rom, com = M.ondas.filter(function (x) { return x.loaded && x.backlogRom > 0; });
+    return r && r.n > 0 && r.bip != null && com.length === 1 && com[0] === o ? r : null;
   }
   function cards(cm) {
     var M = S.last || model(), out = {}; if (!M) return out;
@@ -874,13 +880,13 @@
     M.ondas.forEach(function (o) {
       if (!o.loaded) return;
       var d = dashDe(M, o.id) || {}, rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan[o.id];
-      var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null, mz = mesaDe(o.id);
+      var rt = rtOnda(rv, jw), ro = bkRom(M, bk, o), b = ro ? ro.bip : jw && jw.bk != null ? jw.bk : null, mz = mesaDe(o.id);
       out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null, dashDe: dashTrocada(M, o.id),
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
         bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, amanha: jw ? jw.amanha : 0, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
         recebido: o.rec != null ? o.rec : null, carretas: o.pedSPX != null ? o.pedSPX : null, bkParado: bkParado(bk),
-        carrOk: o.pedSPX != null && !o.parcial && o.lhs.every(function (i) { return i.pt != null; }), sobra: o.sobra || 0, nLh: o.lhs.length + o.faltaLeitura.length, okLh: o.lhs.filter(function (i) { return i.apur; }).length, mesa: mz, bkM: bkMelhor(b, mz), feito: feitoDe(o, bkMelhor(b, mz), mz) };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
+        carrOk: o.pedSPX != null && !o.parcial && o.lhs.every(function (i) { return i.pt != null; }), sobra: o.sobra || 0, nLh: o.lhs.length + o.faltaLeitura.length, okLh: o.lhs.filter(function (i) { return i.apur; }).length, mesa: mz, bkM: bkMelhor(b, mz), feito: feitoDe(o, bkMelhor(b, mz), mz, ro) };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
     });
     return out;
   }
