@@ -1,4 +1,4 @@
-/* G.ia (LM) — abas "Descarregamento" (carretas/LH) e "XPT expedido" (TOs de XPT por cidade).
+/* G.ia (LM) — aba "Descarregamento" (carretas/LH) e a leitura das TOs de XPT (a tela do XPT está em gia-xpt.js).
  * SOMA ao sistema; só LÊ o que a extensão grava (leitura do SPX, somente leitura). Dados no Firebase (giaFm/...):
  *   lmDescarga/<dia>/<pc>   viagens[] (carretas do hub 5838), xpt[] (TOs de destino XPT), outros{} (demais destinos, só totais)
  *   lmNoPiso/{xpt,est}      TOs de XPT de qualquer dia que ainda não saíram, sem data (extensão 1.9.66)
@@ -8,7 +8,7 @@
   'use strict';
   if (global.GIA_DESC) return;
   var doc = document, TZ = 'America/Campo_Grande';
-  var S = { day: '', boundKey: '', nodes: {}, np: null, npAt: 0, estados: {}, unsubs: [], corte: Number(localStorage.getItem('giaDescCorte') || 20), openCity: {}, sort: 'hora' };
+  var S = { day: '', boundKey: '', nodes: {}, np: null, npAt: 0, estados: {}, unsubs: [], corte: Number(localStorage.getItem('giaDescCorte') || 20), sort: 'hora' };
   var $ = function (id) { return doc.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var fbdb = function () { try { return global.firebase && firebase.apps && firebase.apps.length && firebase.database ? firebase.database() : null; } catch (_) { return null; } };
@@ -61,15 +61,17 @@
     o.abertas.sort(function (a, b) { return a.c - b.c; }); return o;
   }
   function merged() {
-    var trips = {}, xpt = {}, saidas = {}, saiDiag = '', outros = null, vazios = null, at = 0;
+    var trips = {}, xpt = {}, saidas = {}, saiDiag = '', outros = null, vazios = null, at = 0, atX = 0, xptAt = 0;
     Object.keys(S.nodes).forEach(function (n) { var devs = S.nodes[n] || {}; Object.keys(devs).forEach(function (pc) {
-      var v = devs[pc]; if (!v) return; var t = Date.parse(v.at || 0) || 0;
+      var v = devs[pc]; if (!v) return; var t = Date.parse(v.at || 0) || 0, tx = Date.parse(v.xptAt || 0) || t;   // extensão 1.9.75: as TOs têm leitura própria, mais rápida que a das carretas
       (v.viagens || []).forEach(function (x) { if (!trips[x.n] || t >= trips[x.n].__t) { x.__t = t; trips[x.n] = x; } });
       (v.saidas || []).forEach(function (x) { if (!saidas[x.n] || t >= saidas[x.n].__t) { x.__t = t; saidas[x.n] = x; } });
-      (v.xpt || []).forEach(function (x) { if (!xpt[x.to] || t >= xpt[x.to].__t) { x.__t = t; xpt[x.to] = x; } });
-      if (t >= at) { at = t; saiDiag = v.saiDiag || ''; outros = v.outros || null; vazios = v.vazios || null; }
+      (v.xpt || []).forEach(function (x) { if (!xpt[x.to] || tx >= xpt[x.to].__t) { x.__t = tx; xpt[x.to] = x; } });
+      if (v.xptAt && tx > xptAt) xptAt = tx;
+      if (t >= at) { at = t; saiDiag = v.saiDiag || ''; }
+      if (tx >= atX) { atX = tx; outros = v.outros || null; vazios = v.vazios || null; }
     }); });
-    return { saidas: Object.keys(saidas).map(function (k) { return saidas[k]; }), saiDiag: saiDiag, trips: Object.keys(trips).map(function (k) { return trips[k]; }), xpt: acertaXpt(xpt), outros: outros, vazios: vazios, at: at };
+    return { saidas: Object.keys(saidas).map(function (k) { return saidas[k]; }), saiDiag: saiDiag, trips: Object.keys(trips).map(function (k) { return trips[k]; }), xpt: acertaXpt(xpt), outros: outros, vazios: vazios, at: at, xptAt: xptAt };
   }
   function health() {
     var best = null;
@@ -113,7 +115,8 @@
   function opdia(v) { var m = /^(\d{4})(\d{2})(\d{2})/.exec(v.nome || ''); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
   function carreta(v, agora) {
     var fim = v.d1 > 0 ? v.d1 : 0, lacre = v.d0 > 0 ? v.d0 : 0, cheg = v.ata > 0 ? v.ata : 0;
-    var sit = fim ? 'Finalizada' : (lacre || v.st === 60) ? 'Descarregando' : (cheg || v.st === 50) ? 'Aguardando' : (v.st >= 40 || v.o_atd > 0) ? 'Na estrada' : 'Carregando no SoC';
+    /* status 50 = parada numa estação, que pode ser o próprio SoC: sem saída de lá (o_atd) nem chegada aqui (ata), a carreta ainda não veio (visto em 28/12/2026) */
+    var sit = fim ? 'Finalizada' : (lacre || v.st === 60) ? 'Descarregando' : (cheg || (v.st === 50 && v.o_atd > 0)) ? 'Aguardando' : ((v.st >= 40 && v.st !== 50) || v.o_atd > 0) ? 'Na estrada' : 'Carregando no SoC';
     var dec = lacre ? (fim || agora) - lacre : 0;                                   // tempo de descarga (ao vivo enquanto não termina)
     var ritmo = 0, pg = v.pg || [];                                                   // TOs/h: últimos ~15 min; poucas leituras → TOs ÷ tempo
     if (sit === 'Descarregando') { var ult = pg[pg.length - 1], base = null; for (var i = 0; i < pg.length; i++) { if (ult && ult[0] - pg[i][0] <= 900) { base = pg[i]; break; } } if (base && ult && ult[0] - base[0] >= 300 && ult[1] > base[1]) ritmo = (ult[1] - base[1]) / ((ult[0] - base[0]) / 3600); else if (dec > 0 && v.desc > 0) ritmo = v.desc / (dec / 3600); }
@@ -229,53 +232,11 @@
 
   /* ---------- XPT expedido ---------- */
   var cidade = function (t) { return String(t.dest || '').replace(/^XPT[_-]MS[_-]/i, '').replace(/^XPT[_-]/i, '').replace(/_\d+$/, '').replace(/_/g, ' '); };
-  /* XPT do dia em duas partes (pela hora de criação da TO, Campo Grande): de ontem (PM) que saiu hoje × de hoje. Total que saiu = viagens Outbound do SPX (quando lidas). */
   var nf = function (n) { return n == null || isNaN(n) ? '—' : Math.round(Number(n)).toLocaleString('pt-BR'); };
   var SAI_PREF = ['order_packed_quantity', 'packed_order_quantity', 'order_loaded_quantity', 'order_quantity', 'total_order_quantity', 'h_order_loaded_quantity', 'h_load_quantity'];
   function saidaQ(x) { var q = x.oq || {}; for (var i = 0; i < SAI_PREF.length; i++) if (q[SAI_PREF[i]] > 0) return { n: q[SAI_PREF[i]], k: SAI_PREF[i] }; return x.car > 0 ? { n: x.car, k: 'load_quantity' } : null; }
-  function xptDia(m, tos) {
-    var Z = global.GIA_VIZ, day = opDayNow(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, hoje = 0, ontem = 0;
-    (m.xpt || []).forEach(function (t) { if (!(t.f >= ini)) return; if (t.c >= ini) hoje += t.q || 0; else ontem += t.q || 0; });
-    var piso = xptConta(), sai = (m.saidas || []).filter(function (x) { return x.st !== 100; }), tot = 0, comQ = 0, chave = ''; sai.forEach(function (x) { var q = saidaQ(x); if (q) { tot += q.n; comQ++; chave = q.k; } });
-    var temSai = sai.length > 0 && comQ > 0, prev = global.GIA_ONDAS && global.GIA_ONDAS.xptPrevisto ? global.GIA_ONDAS.xptPrevisto() : null;
-    var saiu = temSai ? tot : hoje + ontem;
-    var dif = temSai ? tot - (hoje + ontem) : null;
-    var cards = Z.kpi('Saiu hoje (total SPX)', nf(saiu), temSai ? 'viagens de saída para XPT (' + sai.length + ') · campo ' + esc(chave) : 'viagens de saída ainda não lidas — usando as TOs' + (m.saiDiag ? ' (' + esc(m.saiDiag) + ')' : ''), temSai ? 'ok' : 'warn') +
-      Z.kpi('▸ de outros dias', nf(ontem), 'TOs criadas antes das 00:00 que saíram hoje', '') + Z.kpi('▸ de hoje', nf(hoje), 'TOs criadas desde as 00:00 que já saíram', 'ok') +
-      Z.kpi('Em TO, ainda no piso', nf(piso.emTo), nf(piso.antes) + ' de outros dias + ' + nf(piso.hoje) + ' de hoje', piso.emTo ? 'warn' : '') +
-      Z.kpi('Fora do romaneio (recebido)', prev == null ? '—' : '≈ ' + nf(prev), 'XPT + OFF (comercial fechado) + próxima onda + sem rota', '') + Z.kpi('OFF / próxima onda / sem rota', prev == null ? '—' : '≈ ' + nf(Math.max(0, prev - saiu)), 'fora do romaneio − XPT', '');
-    return '<div class="fm-kpis">' + cards + '</div>' + (dif != null && Math.abs(dif) > 0 ? '<div style="font-size:12px;color:#fcd34d;margin:-4px 0 10px">Diferença entre a viagem de saída do SPX e as TOs: ' + nf(dif) + ' pacotes (TOs ainda vazias / de outro dia / paginação).</div>' : '');
-  }
-  function renderXpt() {
-    var root = $('xpt-root'); if (!root) return;
-    var day = S.day || opDayNow(), w = win(day), h = health(), m = merged();
-    var agoraE = day === opDayNow(), tos = m.xpt.filter(function (t) { return (t.c >= w[0] && t.c < w[1]) || (agoraE && t.c < w[0] && (!(t.f > 0) || t.f >= w[0])); });   // TO de outro dia fica até sair
-    var cs = {};
-    tos.forEach(function (t) { var k = t.cod || t.dest; var c = cs[k] || (cs[k] = { nome: cidade(t), cod: t.cod, pac: 0, tos: [], st: {}, ini: 0, fim: 0, aberto: false }); c.pac += t.q || 0; c.tos.push(t); var s = t.stn || t.st || '—'; c.st[s] = (c.st[s] || 0) + 1; if (t.q > 0 && t.c && (!c.ini || t.c < c.ini)) c.ini = t.c; if (t.f > c.fim) c.fim = t.f; if (!(t.f > 0)) c.aberto = true; });
-    var lista = Object.keys(cs).map(function (k) { return cs[k]; }).sort(function (a, b) { return b.pac - a.pac; });
-    var ini = lista.map(function (c) { return c.ini; }).filter(Boolean), iniOp = ini.length ? Math.min.apply(null, ini) : 0, aberto = lista.some(function (c) { return c.aberto; });
-    var fimOp = !aberto && lista.length ? Math.max.apply(null, lista.map(function (c) { return c.fim; })) : 0;
-    var pacTot = tos.reduce(function (a, t) { return a + (t.f > 0 ? t.q || 0 : 0); }, 0), pacPiso = tos.reduce(function (a, t) { return a + (t.f > 0 ? 0 : t.q || 0); }, 0);
-    var stChips = function (st) { return Object.keys(st).map(function (k) { return '<span style="padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px;margin-right:4px">' + esc(k) + ' · ' + st[k] + '</span>'; }).join(''); };
-    var cards = lista.map(function (c) {
-      var key = c.cod || c.nome, open = !!S.openCity[key];
-      var det = open ? '<div style="overflow:auto;margin-top:8px"><table class="data-table"><thead><tr><th>TO</th><th>Pacotes</th><th>Status</th><th>Operador</th><th>Criado</th><th>Fechada</th><th>Saída</th></tr></thead><tbody>' + c.tos.slice().sort(function (a, b) { return a.c - b.c; }).map(function (t) { return '<tr><td>' + esc(t.to) + '</td><td>' + (t.q || '—') + '</td><td>' + esc(t.stn || t.st || '—') + '</td><td><small>' + esc(t.op || '—') + '</small></td><td>' + dm(t.c) + '</td><td>' + dm(t.fech) + '</td><td>' + (t.f > 0 ? t.s ? dm(t.s) : 'sim' : 'no piso') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '';
-      return '<div class="fm-glass" style="min-width:290px;flex:1;cursor:pointer" onclick="GIA_DESC.toggleCity(\'' + esc(key).replace(/'/g, '') + '\')"><div class="panel-title"><span>' + esc(c.nome) + ' · ' + esc(c.cod || '') + '</span><span style="font-size:12px;color:var(--text-muted)">' + (open ? '▲' : '▼ ver TOs') + '</span></div>' +
-        '<div style="font-size:26px;font-weight:700">' + c.pac + ' <small style="font-size:12px;font-weight:400;color:var(--text-muted)">pacotes</small></div><div style="margin:4px 0">' + c.tos.length + ' TOs · ' + stChips(c.st) + '</div>' +
-        '<div style="font-size:13px">Início <b>' + dm(c.ini) + '</b> · Fim <b>' + (c.aberto ? 'em andamento' : dm(c.fim)) + '</b> · Tempo <b>' + (c.ini && c.fim && !c.aberto ? dur(c.fim - c.ini) : '—') + '</b></div>' + det + '</div>';
-    }).join('');
-    var outros = m.outros ? Object.keys(m.outros).sort(function (a, b) { return m.outros[b].q - m.outros[a].q; }).slice(0, 8).map(function (k) { return esc(k) + ': ' + m.outros[k].tos + ' TOs / ' + m.outros[k].q + ' pac.'; }).join(' · ') : '';
-    root.innerHTML =
-      '<div class="fm-main"><div class="fm-glass"><div class="fm-gt"><span style="font-size:20px">XPT expedido</span><span style="display:flex;gap:8px;align-items:center"><label style="font-size:12px">Dia <input type="date" value="' + esc(day) + '" onchange="GIA_DESC.setDay(this.value)" class="form-control" style="width:auto;display:inline-block"></label><button class="btn btn-secondary btn-sm" onclick="GIA_DESC.csvXpt()">Exportar CSV</button></span></div>' +
-      '<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;background:' + (h.ok ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.16)') + ';color:' + (h.ok ? '#86efac' : '#fca5a5') + '">' + esc(h.msg) + '</div>' +
-      '<div' + (h.parado ? ' style="opacity:.45"' : '') + '>' +
-      '<div class="fm-kpis">' + [['Pacotes XPT expedidos', pacTot], ['Em TO, ainda no piso', pacPiso], ['TOs de XPT', tos.length], ['Cidades', lista.length], ['Início da operação', dm(iniOp)], ['Fim da operação', lista.length ? (aberto ? 'em andamento' : dm(fimOp)) : '—'], ['Tempo total', iniOp && fimOp ? dur(fimOp - iniOp) : '—']].map(function (x) { return global.GIA_VIZ.kpi(x[0], x[1], '', ''); }).join('') + '</div>' + xptDia(m, tos) +
-      (lista.length ? '<div class="fm-gridc2">' + global.GIA_VIZ.chart('Pacotes por cidade', global.GIA_VIZ.bars(lista.slice().sort(function (a, b) { return b.pac - a.pac; }).slice(0, 12).map(function (c) { return { l: c.nome, v: c.pac }; }), '#06b6d4', 'pacotes')) + global.GIA_VIZ.chart('TOs por cidade', global.GIA_VIZ.bars(lista.slice().sort(function (a, b) { return b.tos.length - a.tos.length; }).slice(0, 12).map(function (c) { return { l: c.nome, v: c.tos.length }; }), '#a78bfa', 'TOs')) + '</div><div style="height:12px"></div>' : '') +
-      '<div style="display:flex;gap:12px;flex-wrap:wrap">' + (cards || '<div style="color:var(--text-muted);padding:10px">Nenhum TO de XPT neste dia operacional.</div>') + '</div>' +
-      (outros ? '<div style="margin-top:12px;font-size:12px;color:var(--text-muted)">Outros destinos (só totais): ' + outros + '</div>' : '') +
-      (m.vazios && Object.keys(m.vazios).length ? '<div style="margin-top:8px;font-size:12px;color:var(--text-muted)">' + Object.keys(m.vazios).reduce(function (a, k) { return a + m.vazios[k]; }, 0) + ' TOs de XPT criados vazios (0 pacotes, status Created) não entram nos cards.</div>' : '') +
-      '<div style="margin-top:12px;padding:8px 12px;border-radius:10px;background:rgba(245,158,11,.12);color:#fcd34d;font-size:12px">Limite do SPX: ele <b>não informa o destino do pacote na entrada</b>. Esta aba mostra o XPT <b>separado e expedido</b> (pelos TOs), não o "XPT dentro da carreta". O XPT recebido e ainda sem TO só aparece depois, no Parcel Sweeper ou no backlog. Início da operação = primeiro TO de XPT com pacotes (menor hora de criação); fim = conclusão do último TO.</div></div></div></div>';
-  }
+  /* a tela do XPT fica em gia-xpt.js; aqui moram as TOs e a conta (xptConta) */
+  function renderXpt() { if (global.GIA_XPT) global.GIA_XPT.render(); }
 
   /* ---------- exportar ---------- */
   function csv(name, rows) {
@@ -287,19 +248,18 @@
   var API = {
     setDay: function (v) { if (v) { S.day = v; S.boundKey = ''; bind(); renderAll(); } },
     setCorte: function (v) { S.corte = Number(v) || 20; try { localStorage.setItem('giaDescCorte', String(S.corte)); } catch (_) {} renderAll(); },
-    toggleCity: function (k) { S.openCity[k] = !S.openCity[k]; renderXpt(); },
     csvDesc: function () {
       var day = S.day || opDayNow(), w = win(day), ag = Math.floor(Date.now() / 1000), rows = [['LH', 'Onda', 'Origem', 'Abriu o lacre (operador)', 'Finalizou (operador)', 'Chegada', 'Lacre aberto', 'Fim da descarga', 'TOs descarregados', 'TOs esperados', 'Com problema', 'Pedidos', 'Volume', 'Situação', 'Até abrir o lacre', 'Tempo de descarga', 'Total no hub']];
       merged().trips.map(function (t) { return carreta(t, ag); }).filter(function (c) { if (c.sit === 'Carregando no SoC') return false; return c.dia ? c.dia === day : (c.ref >= w[0] && c.ref < w[1]); }).forEach(function (c) { var v = c.v; rows.push([c.lh, c.onda, v.orig, v.ab ? v.ab.o + ' ' + v.ab.n : '', v.fn ? v.fn.o + ' ' + v.fn.n : '', full(c.cheg), full(c.lacre), full(c.fim), v.desc, v.esp, v.prob, v.ped, v.vol, c.sit, dur(c.ateLacre), dur(c.dec), dur(c.total)]); });
       csv('descarregamento-' + day + '.csv', rows);
     },
     csvXpt: function () {
-      var day = S.day || opDayNow(), w = win(day), rows = [['Cidade', 'Código', 'TO', 'Pacotes', 'Status', 'Operador', 'Criado', 'Fechada', 'Saiu']];
-      merged().xpt.filter(function (t) { return (t.c >= w[0] && t.c < w[1]) || (day === opDayNow() && t.c < w[0] && (!(t.f > 0) || t.f >= w[0])); }).forEach(function (t) { rows.push([cidade(t), t.cod, t.to, t.q, t.stn || t.st, t.op, full(t.c), full(t.fech), t.f > 0 ? full(t.s) || 'sim' : 'não']); });
+      var hoje = cgDate(Date.now()), day = S.day || hoje, d0 = dayStartUnix(day, 0), w = [d0, d0 + 86400], rows = [['Cidade', 'Código', 'TO', 'Pacotes', 'Status', 'Operador', 'Criado', 'Fechada', 'Saiu']];
+      merged().xpt.filter(function (t) { return (t.c >= w[0] && t.c < w[1]) || (day === hoje ? t.c < w[0] && (!(t.f > 0) || t.f >= w[0]) : t.f >= w[0] && t.f < w[1]); }).forEach(function (t) { rows.push([cidade(t), t.cod, t.to, t.q, t.stn || t.st, t.op, full(t.c), full(t.fech), t.f > 0 ? full(t.s) || 'sim' : 'não']); });
       csv('xpt-expedido-' + day + '.csv', rows);
     },
-    xptReal: function () { var m = merged(), day = opDayNow(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, hoje = 0, ontem = 0, n = 0; (m.xpt || []).forEach(function (t) { if (!(t.f >= ini)) return; if (t.c >= ini) { hoje += t.q || 0; if (t.q > 0) n++; } else ontem += t.q || 0; }); var sai = (m.saidas || []).filter(function (x) { return x.st !== 100; }), tot = 0, comQ = 0; sai.forEach(function (x) { var q = saidaQ(x); if (q) { tot += q.n; comQ++; } }); return { tos: hoje, ontem: ontem, nTos: n, saidas: sai.length && comQ ? tot : null }; },
-    xptConta: xptConta, listas: listas, antiga: antiga, limiteDia: limiteDia, state: S, merged: merged, carreta: carreta, onda: onda, opdia: opdia, resumo: resumo, health: health, win: win, opDayNow: opDayNow
+    xptReal: function () { var m = merged(), day = cgDate(Date.now()), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, hoje = 0, ontem = 0, n = 0; (m.xpt || []).forEach(function (t) { if (!(t.f >= ini)) return; if (t.c >= ini) { hoje += t.q || 0; if (t.q > 0) n++; } else ontem += t.q || 0; }); var sai = (m.saidas || []).filter(function (x) { return x.st !== 100; }), tot = 0, comQ = 0; sai.forEach(function (x) { var q = saidaQ(x); if (q) { tot += q.n; comQ++; } }); return { tos: hoje, ontem: ontem, nTos: n, saidas: sai.length && comQ ? tot : null }; },
+    xptConta: xptConta, cidade: cidade, dm: dm, dur: dur, listas: listas, antiga: antiga, limiteDia: limiteDia, state: S, merged: merged, carreta: carreta, onda: onda, opdia: opdia, resumo: resumo, health: health, win: win, opDayNow: opDayNow
   };
   global.GIA_DESC = API;
 

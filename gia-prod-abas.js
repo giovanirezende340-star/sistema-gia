@@ -71,21 +71,20 @@
       blocos: function () { return filhos(doc.querySelector('#escalas-root .fm-main')).map(function (e, i) { return [e, !i ? '' : i === 2 ? 'montar' : 'producao']; }); }
     },
     'view-descarga': {
-      abas: [['resumo', 'Resumo'], ['agora', 'No pátio agora'], ['fim', 'Descarregadas'], ['estrada', 'Na estrada'], ['quem', 'Quem descarregou']],
+      abas: [['resumo', 'Resumo'], ['volume', 'Planejamento de volume'], ['carretas', 'Carretas da produção'], ['agora', 'No pátio agora'], ['fim', 'Descarregadas'], ['estrada', 'Na estrada'], ['quem', 'Quem descarregou']],
       blocos: function (v) {
         var m = filhos(v.querySelector('#desc-root .fm-main')), od = $('gia-od-desc');
         var bs = filhos(m[m.length - 1]).filter(function (e) { return e.classList.contains('fm-glass'); }), ultimo = bs[bs.length - 1];   // o ranking é o último painel
-        return filhos(m[m.length - 1]).map(function (e) { var t = titulo(e); return [e, e.classList.contains('fm-kpis') || !e.className ? '' : /^1\./.test(t) ? 'fim' : /^[23]\./.test(t) ? 'agora' : /^4\./.test(t) ? 'estrada' : e === ultimo ? 'quem' : 'resumo']; }).concat(od ? [[od, 'resumo']] : []);
+        return filhos(m[m.length - 1]).map(function (e) { var t = titulo(e); return [e, e.id === 'gia-carga-volume' ? 'volume' : e.id === 'gia-carga-lista' ? 'carretas' : e.classList.contains('fm-kpis') ? (/^(volume|carretas)$/.test(atual['view-descarga']) ? 'resumo' : '') : !e.className ? '' : /^1\./.test(t) ? 'fim' : /^[23]\./.test(t) ? 'agora' : /^4\./.test(t) ? 'estrada' : e === ultimo ? 'quem' : 'resumo']; }).concat(od ? [[od, 'resumo']] : []);
       },
       cartoes: [['.fm-kpi', 0, 'fim'], ['.fm-kpi', 1, 'agora'], ['.fm-kpi', 2, 'agora'], ['.fm-kpi', 3, 'estrada']]
     },
     'view-xpt': {
       abas: [['resumo', 'Resumo'], ['cidades', 'Por cidade'], ['previsto', 'Previsto × feito']],
       blocos: function (v) {
-        var m = filhos(v.querySelector('#xpt-root .fm-glass')), od = $('gia-od-xpt');
-        return filhos(m[m.length - 1]).map(function (e) { return [e, e.style.display === 'flex' ? 'cidades' : 'resumo']; }).concat(od ? [[od, 'previsto']] : []);
-      },
-      cartoes: [['.fm-kpi', 0, 'cidades'], ['.fm-kpi', 1, 'cidades'], ['.fm-kpi', 2, 'cidades'], ['.fm-kpi', 9, 'previsto'], ['.fm-kpi', 10, 'previsto']]
+        var od = $('gia-od-xpt');                                              // cada bloco do gia-xpt.js diz a sua aba
+        return lista(v.querySelectorAll('#xpt-root [data-aba], #xpt-conf')).map(function (e) { return [e, e.getAttribute('data-aba')]; }).concat(od ? [[od, 'previsto']] : []);
+      }
     },
     'view-historico': {
       abas: [['hora', 'Por hora'], ['pessoas', 'Por pessoa']],
