@@ -5,7 +5,7 @@
  *                                               h devolvidos no hub, a dos devolvidos, os do auto add (no histórico: 5 volta, 1 recebido pelo OPS e 49 em até 5 s), as dos do auto add, os que saíram na rota, af dos do auto add, os que não saíram porque a rota foi embora sem eles (viraram backlog; a - as - af = a rota ainda não saiu),
  *                                               o dos devolvidos, os que ficaram em on hold, x de dias anteriores ainda com ele, xd dia do mais antigo } } }
  *   giaDevol/br/<dia>/<matrícula>         { at, br: 'BR|situação|código do motivo|hora em segundos|dia da saída,...' } só ao abrir o motorista. Situação: r, v, h, a, as, af, o (os entregues não vão na lista)
- * h, a, as, af e o são opcionais: sem leitura o campo não vem, e o cartão não aparece. Nunca zero no lugar de "não lido".
+ * h, a, as, af e o são opcionais: sem leitura o campo não vem, e o cartão não aparece. Nunca zero no lugar de "não lido". A extensão 1.9.79 não lê o: aí o resto dos devolvidos sai junto, como "on hold ou backlog".
  * No SPX "voltou" é a marca do motorista: não prova onde o pacote está. A tela diz isso e serve para achar pacote, sem nota nem comparação entre motoristas.
  * De pessoa, só nome e matrícula. Nada de contato, nem de cliente. */
 (function (global) {
@@ -66,8 +66,8 @@
   /* ---------- aba 1: o dia ---------- */
   /* a conta do Giovani: não entregues = devolvidos no hub (auto add + on hold + backlog) + ainda com os motoristas (na rua + falta devolver). Cada número aparece uma vez */
   function conta(M) {
-    var T = M.T, tem = M.tem, li = function (id, t, n, sub) { return '<li><button type="button" data-gx="dev:' + id + '"><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><i>' + nf(n) + '</i></button></li>'; }, det = tem.a && tem.o, sub = tem.as && tem.af ? '<li class="dv-s"><ul>' + li('!asai', 'Saíram na rota', T.as) + li('!afic', 'Não saíram a tempo, viraram backlog', T.af) + (T.aw ? li('!aesp', 'A rota ainda não saiu', T.aw) : '') + '</ul></li>' : '';
-    var hub = tem.h ? '<div><strong>Devolvidos no hub</strong><b>' + nf(T.h) + '</b><ul>' + (det ? li('!auto', 'Atribuídos a uma rota no auto add', T.a) + sub + li('!hold', 'Ficaram em on hold', T.o) + li('!bkl', 'Sem rota, ficaram como backlog', T.b) : li('!rec', 'Recebidos de volta', T.h)) + '</ul></div>' : '<div><strong>Devolvidos no hub</strong><b>—</b><ul><li>Ainda sem leitura.</li></ul></div>';
+    var T = M.T, tem = M.tem, li = function (id, t, n, sub) { return '<li><button type="button" data-gx="dev:' + id + '"><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><i>' + nf(n) + '</i></button></li>'; }, det = tem.a, sub = tem.as && tem.af ? '<li class="dv-s"><ul>' + li('!asai', 'Saíram na rota', T.as) + li('!afic', 'Não saíram a tempo, viraram backlog', T.af) + (T.aw ? li('!aesp', 'A rota ainda não saiu', T.aw) : '') + '</ul></li>' : '';
+    var hub = tem.h ? '<div><strong>Devolvidos no hub</strong><b>' + nf(T.h) + '</b><ul>' + (det ? li('!auto', 'Atribuídos a uma rota no auto add', T.a) + sub + (tem.o ? li('!hold', 'Ficaram em on hold', T.o) : '') + li('!bkl', tem.o ? 'Sem rota, ficaram como backlog' : 'Sem rota, em on hold ou backlog', T.b) : li('!rec', 'Recebidos de volta', T.h)) + '</ul></div>' : '<div><strong>Devolvidos no hub</strong><b>—</b><ul><li>Ainda sem leitura.</li></ul></div>';
     var com = '<div><strong>Ainda com os motoristas</strong><b>' + nf(T.r + T.v) + '</b><ul>' + li('!vol', 'Falta devolver no hub', T.v, 'O motorista marcou que não entregou.') + li('!rua', 'Ainda na rua', T.r, 'Sem marca de entrega nem de volta.') + '</ul></div>';
     var fora = [T.d ? nf(T.d) + ' foram entregues em outro dia' : '', T.fora ? nf(T.fora) + ' estão em outra situação no SPX' : ''].filter(Boolean).join(' e ');
     return '<div class="fm-kpi ip-dd ip-ps dv-c"><small>Não entregues no dia</small><b>' + nf(T.nao) + '</b><span>' + pct(T.nao, T.t) + ' do que saiu.' + (fora ? ' Fora das duas partes abaixo: ' + fora + '.' : '') + '</span><div class="ip-pt">' + hub + com + '</div></div>';
@@ -77,7 +77,7 @@
     h.push(C('dev:!saiu', 'Saíram para entrega', nf(T.t), nf(M.l.filter(function (y) { return y.t; }).length) + ' motoristas.'));
     h.push(C('dev:!ent', 'Entregues ao cliente no dia', nf(T.e), pct(T.e, T.t) + ' do que saiu.', 'ok'));
     if (tem.x) h.push(C('dev:!ant', 'De dias anteriores', nf(T.x), 'Saíram antes e o hub não recebeu de volta. Fora da conta deste dia.', T.x ? 'bad' : ''));
-    var g = [V().rosca('Onde está o que não foi entregue', [{ l: 'Falta devolver no hub', v: T.v, c: '#fb7185' }, { l: 'Ainda na rua', v: T.r, c: '#38bdf8' }, { l: 'Auto add', v: tem.h && tem.a && tem.o ? T.a : null, c: '#34d399' }, { l: 'On hold', v: tem.h && tem.a && tem.o ? T.o : null, c: '#fbbf24' }, { l: 'Backlog', v: tem.h && tem.a && tem.o ? T.b : null, c: '#a78bfa' }, { l: 'Devolvidos no hub', v: tem.h && !(tem.a && tem.o) ? T.h : null, c: '#34d399' }, { l: 'Outra situação', v: T.d + T.fora, c: '#64748b' }], 'não entregues'),
+    var g = [V().rosca('Onde está o que não foi entregue', [{ l: 'Falta devolver no hub', v: T.v, c: '#fb7185' }, { l: 'Ainda na rua', v: T.r, c: '#38bdf8' }, { l: 'Auto add', v: tem.h && tem.a ? T.a : null, c: '#34d399' }, { l: 'On hold', v: tem.h && tem.a && tem.o ? T.o : null, c: '#fbbf24' }, { l: tem.o ? 'Backlog' : 'On hold ou backlog', v: tem.h && tem.a ? T.b : null, c: '#a78bfa' }, { l: 'Devolvidos no hub', v: tem.h && !tem.a ? T.h : null, c: '#34d399' }, { l: 'Outra situação', v: T.d + T.fora, c: '#64748b' }], 'não entregues'),
       V().deitadas('Quem tem mais pacotes agora', M.l.filter(function (y) { return y.c; }).slice(0, 8).map(function (y) { return { l: y.n, v: y.c }; }), '#f59e0b')];
     return conta(M) + '<div class="ip-g">' + h.join('') + '</div>' + V().graficos(g) + nota('"Falta devolver" é a marca do motorista no SPX, sem o recebimento do hub. Não prova que o pacote está com ele: pode já estar no hub, esperando o bipe.');
   }
@@ -94,8 +94,8 @@
   }
 
   /* ---------- detalhe ao toque ---------- */
-  var CART = { '!saiu': ['Saíram para entrega', 't'], '!ent': ['Entregues ao cliente no dia', 'e'], '!rua': ['Ainda na rua', 'r'], '!vol': ['Falta devolver no hub', 'v'], '!rec': ['Devolvidos no hub', 'h'], '!auto': ['Devolvidos que entraram no auto add', 'a'], '!asai': ['Auto add que saiu na rota', 'as'], '!afic': ['Auto add que não saiu a tempo', 'af'], '!aesp': ['Auto add com a rota ainda no hub', 'aw'], '!hold': ['Devolvidos que ficaram em on hold', 'o'], '!bkl': ['Devolvidos sem rota, no backlog', 'b'], '!ant': ['De dias anteriores', 'x'] };
-  var SIT = [['v', 'Falta devolver no hub'], ['r', 'Ainda na rua'], ['a', 'Devolvidos, em rota pelo auto add'], ['as', 'Auto add que saiu na rota'], ['af', 'Auto add que não saiu a tempo'], ['o', 'Devolvidos, em on hold'], ['h', 'Devolvidos, ficaram como backlog']];
+  var CART = { '!saiu': ['Saíram para entrega', 't'], '!ent': ['Entregues ao cliente no dia', 'e'], '!rua': ['Ainda na rua', 'r'], '!vol': ['Falta devolver no hub', 'v'], '!rec': ['Devolvidos no hub', 'h'], '!auto': ['Devolvidos que entraram no auto add', 'a'], '!asai': ['Auto add que saiu na rota', 'as'], '!afic': ['Auto add que não saiu a tempo', 'af'], '!aesp': ['Auto add com a rota ainda no hub', 'aw'], '!hold': ['Devolvidos que ficaram em on hold', 'o'], '!bkl': ['Devolvidos sem rota', 'b'], '!ant': ['De dias anteriores', 'x'] };
+  var SIT = [['v', 'Falta devolver no hub'], ['r', 'Ainda na rua'], ['a', 'Devolvidos, em rota pelo auto add'], ['as', 'Auto add que saiu na rota'], ['af', 'Auto add que não saiu a tempo'], ['o', 'Devolvidos, em on hold'], ['h', 'Devolvidos no hub']];
   function detalhe(id) {
     var M = modelo(); if (!M) return null; var hora = 'lido às ' + hm(M.at), ir = function () { global.GIA_INV.sub('devolmot'); }, c = CART[id];
     if (c) {
