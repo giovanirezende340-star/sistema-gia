@@ -690,11 +690,11 @@
   /* ---------- romaneio × conferência das mesas ----------
    * Cada BR do romaneio, uma vez: achado (a rota foi conferida e ele não está entre faltantes nem retirados), faltou, ou rota ainda sem conferência lida.
    * É a leitura mais completa do backlog: o registro de bipes do recebimento lê BR por BR e perde o que sai antes de ser consultado.
-   * Fonte: giaFm/lmAud/<dia>/r e giaFm/lmAudBR/<dia>, só com a Visão Geral ou o Descarregamento abertos, a cada 10 min. Sem permissão ou sem leitura: null. */
+   * Fonte: giaFm/lmAud/<dia>/r e giaFm/lmAudBR/<dia>, só com a Visão Geral ou o Descarregamento abertos, a cada 3 min (era 10; a extensão grava a cada 1 min). Sem permissão ou sem leitura: null. */
   var MZ = { day: '', at: 0, busy: false, r: null, b: null, k: null, v: null };
   function leMesa() {
     var db = fbdb(), day = new Date().toLocaleDateString('en-CA', { timeZone: TZ }); if (MZ.day !== day) MZ = { day: day, at: 0, busy: false, r: null, b: null, k: null, v: null };
-    if (!db || !canSee() || MZ.busy || Date.now() - MZ.at < 600000) return;
+    if (!db || !canSee() || MZ.busy || Date.now() - MZ.at < 180000) return;
     if (!['view-dashboard', 'view-descarga'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); })) return;
     var M = MZ; M.busy = true; M.at = Date.now();
     Promise.all(['giaFm/lmAud/' + day + '/r', 'giaFm/lmAudBR/' + day].map(function (p) { return db.ref(p).once('value').then(function (s) { return s.val(); }); })).then(function (r) { M.busy = false; M.r = r[0]; M.b = r[1]; M.v = null; }).catch(function () { M.busy = false; });

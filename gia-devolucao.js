@@ -1,10 +1,10 @@
 /* G.ia (LM) — Devolução dos motoristas (pedido do Giovani, 28/12/2026): do que saiu no dia, o que não foi entregue, com quem está e o que o hub já recebeu de volta.
  * Duas sub-abas do Inventário: "devolucao" (cartões e gráficos) e "devolmot" (lista por motorista). O menu é do gia-inventario.js, que só chama GIA_DEVOL.html(sub).
  * Só lê, e só com a tela aberta:
- *   giaFm/lmDevol/<dia da saída>              { at, ats, lidas, m: { <matrícula>: { n nome, ats, t saiu, e entregue no dia, d entregue em outro dia, r na rua, v marcou que não entregou e o hub não recebeu,
+ *   giaDevol/dia/<dia da saída>              { at, ats, lidas, m: { <matrícula>: { n nome, ats, t saiu, e entregue no dia, d entregue em outro dia, r na rua, v marcou que não entregou e o hub não recebeu,
  *                                               h devolvidos no hub, a dos devolvidos, os do auto add (no histórico: 5 volta, 1 recebido pelo OPS e 49 em até 5 s), as dos do auto add, os que saíram na rota, af dos do auto add, os que não saíram porque a rota foi embora sem eles (viraram backlog; a - as - af = a rota ainda não saiu),
  *                                               o dos devolvidos, os que ficaram em on hold, x de dias anteriores ainda com ele, xd dia do mais antigo } } }
- *   giaFm/lmDevolBR/<dia>/<matrícula>         { at, br: 'BR|situação|código do motivo|hora em segundos|dia da saída,...' } só ao abrir o motorista. Situação: r, v, h, a, as, af, o (os entregues não vão na lista)
+ *   giaDevol/br/<dia>/<matrícula>         { at, br: 'BR|situação|código do motivo|hora em segundos|dia da saída,...' } só ao abrir o motorista. Situação: r, v, h, a, as, af, o (os entregues não vão na lista)
  * h, a, as, af e o são opcionais: sem leitura o campo não vem, e o cartão não aparece. Nunca zero no lugar de "não lido".
  * No SPX "voltou" é a marca do motorista: não prova onde o pacote está. A tela diz isso e serve para achar pacote, sem nota nem comparação entre motoristas.
  * De pessoa, só nome e matrícula. Nada de contato, nem de cliente. */
@@ -27,16 +27,16 @@
   function carrega() {
     var d = db(), q = S.dia || dia(Date.now()); if (!d || S.busy || Date.now() - S.at < 120000) return;
     var n = ++S.n; S.busy = true;
-    d.ref('giaFm/lmDevol/' + q).once('value').then(function (s) {
-      if (n !== S.n) return; var v = s.val(); S.d = v && v.m && v.at ? v : null; S.erro = ''; S.lido = true; S.at = Date.now(); S.busy = false;
+    d.ref('giaDevol/dia/' + q).once('value').then(function (s) {
+      if (n !== S.n) return; var v = s.val(); S.d = v && v.m && v.at ? v : null; S.erro = ''; S.nega = false; S.lido = true; S.at = Date.now(); S.busy = false;
       if (S.d && !veio) { veio = true; try { global.localStorage.setItem('giaDevolVeio', '1'); } catch (_) {} }
       redesenha(); if (V()) V().atualiza('dev');
-    }).catch(function (e) { if (n !== S.n) return; S.busy = false; S.lido = true; S.at = Date.now() - 90000; S.erro = msg(e); redesenha(); });
+    }).catch(function (e) { if (n !== S.n) return; S.busy = false; S.lido = true; S.at = Date.now() - 90000; S.erro = msg(e); S.nega = /permiss/i.test(String(e && (e.code || e.message))); if (S.nega) { S.d = null; S.br = {}; } redesenha(); });
   }
   function carregaBR(id) {
     var d = db(), k = (S.dia || dia(Date.now())) + '/' + id, x = S.br[k]; if (x && (x.busy || Date.now() - x.at < 120000)) return x; if (!d) return x;
     x = S.br[k] = { at: Date.now(), busy: true, v: x && x.v };
-    d.ref('giaFm/lmDevolBR/' + k).once('value').then(function (s) { S.br[k] = { at: Date.now(), v: s.val() }; V().atualiza('dev'); }).catch(function (e) { S.br[k] = { at: Date.now() - 100000, erro: msg(e) }; V().atualiza('dev'); });
+    d.ref('giaDevol/br/' + k).once('value').then(function (s) { S.br[k] = { at: Date.now(), v: s.val() }; V().atualiza('dev'); }).catch(function (e) { S.br[k] = { at: Date.now() - 100000, erro: msg(e) }; V().atualiza('dev'); });
     return x;
   }
 
@@ -116,7 +116,7 @@
   global.GIA_DEVOL = {
     tem: function (id) { return id === 'devolucao' || id === 'devolmot'; },
     /* a aba só aparece depois da primeira leitura válida */
-    mostra: function () { if (!S.lido) carrega(); return veio; },
+    mostra: function () { if (!S.lido) carrega(); return veio && !S.nega; }, /* sem permissão no banco, as abas somem em vez de mostrar erro */
     aoMudar: function (f) { redesenha = f; },
     html: function (id) { carrega(); if (V() && !S.reg) { S.reg = 1; V().registra('dev', detalhe); } var M = modelo(); return topo(M) + (!M ? vazio() : id === 'devolmot' ? lista(M) : resumo(M)); },
     dia: function (v) { if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return; S.dia = v === dia(Date.now()) ? '' : v; S.d = null; S.lido = false; S.busy = false; S.at = 0; S.n++; S.max = 60; redesenha(); },
