@@ -127,9 +127,11 @@
   var linhaFalta = function (f) { return '<tr><td><b>' + esc(f.n) + '</b></td><td colspan="5" style="' + MUDO + '">está no romaneio, sem leitura no SPX</td></tr>'; };
   var dataBR = function (d) { return d.split('-').reverse().join('/'); };
   var aviso = function (o) { var a = []; if (o.t.sem) a.push(pl(o.t.sem, 'carreta sem leitura do conteúdo, fora da soma', 'carretas sem leitura do conteúdo, fora da soma')); if (o.t.parcial) a.push(pl(o.t.parcial, 'carreta com leitura parcial', 'carretas com leitura parcial')); return a.length ? '<div style="font-size:13px;color:#fcd34d;margin:8px 0 0">' + a.join(' · ') + '.</div>' : ''; };
+  /* sem nenhuma viagem lida (página abrindo ou extensão parada) não dá para dizer que não há carreta */
+  var semLeitura = function () { return !D().merged().trips.length; };
   function telaVolume(o) {
     var Z = global.GIA_VIZ, t = o.t, tipos = ordem(t.tipos), abre = o.soc.filter(function (x) { return comecou(x.v); }).length;
-    if (!o.l.length && !o.falta.length) return caixa('Planejamento de volume · ' + dataBR(o.day), '<div style="padding:10px;' + MUDO + '">Nenhuma carreta desta produção no SPX ainda.</div>');
+    if (!o.l.length && !o.falta.length) return caixa('Planejamento de volume · ' + dataBR(o.day), '<div style="padding:10px;' + MUDO + '">' + (semLeitura() ? '— Sem leitura do SPX ainda.' : 'Nenhuma carreta desta produção no SPX ainda.') + '</div>');
     var cards = Z.cartao('carga:carretas', 'Carretas descarregadas', nf(t.ok) + ' de ' + nf(t.n), t.n - t.ok ? 'faltam ' + nf(t.n - t.ok) : 'todas descarregadas', t.ok === t.n ? 'ok' : '') +
       Z.cartao('carga:pacotes', 'Pacotes nas carretas', nf(t.pac), t.semPac ? pl(t.semPac, 'carreta sem leitura', 'carretas sem leitura') : 'volume total', '') +
       tipos.map(function (k) { return Z.cartao('carga:' + k, esc(NOME[k]), nf(t.tipos[k]), nf(t.feito[k] || 0) + ' em carretas já descarregadas', /volumoso/.test(k) ? 'warn' : ''); }).join('');
@@ -139,10 +141,11 @@
       '<div style="font-size:12px;' + MUDO + ';margin-top:10px">Produção de ' + dataBR(o.day) + (o.temRom ? ', pelo romaneio' : ', pela chegada prevista (romaneio deste dia ainda não carregado)') + '. Cada saca, scuttle ou pallet conta 1; o SPX não informa quantos pacotes há em cada tipo.' + (abre ? ' ' + pl(abre, 'carreta carregando no SoC fica', 'carretas carregando no SoC ficam') + ' na aba Na estrada.' : '') + '</div>';
   }
   function telaLista(o) {
-    var h = o.grupos.map(function (g) { var c = conta(g.l, g.falta.length); return caixa(g.g + ' · ' + nf(c.ok) + ' de ' + pl(c.n, 'descarregada', 'descarregadas'), tab(COLS, g.l.map(linha).concat(g.falta.map(linhaFalta)))); }).join('') || caixa('Carretas da produção', '<div style="padding:10px;' + MUDO + '">Nenhuma carreta desta produção no SPX ainda.</div>');
+    var h = o.grupos.map(function (g) { var c = conta(g.l, g.falta.length); return caixa(g.g + ' · ' + nf(c.ok) + ' de ' + pl(c.n, 'descarregada', 'descarregadas'), tab(COLS, g.l.map(linha).concat(g.falta.map(linhaFalta)))); }).join('') || caixa('Carretas da produção', '<div style="padding:10px;' + MUDO + '">' + (semLeitura() ? '— Sem leitura do SPX ainda.' : 'Nenhuma carreta desta produção no SPX ainda.') + '</div>');
     return h + (o.antes.length ? caixa('De outro dia, ainda no pátio · ' + o.antes.length, tab(COLS, o.antes.map(linha)) + '<div style="font-size:12px;' + MUDO + ';margin-top:6px">Fora do total desta produção.</div>') : '');
   }
   function telaSoc(o) {
+    if (semLeitura()) return '<div class="fm-gt"><span>Carregando no SoC · —</span></div><div style="padding:10px;' + MUDO + '">Sem leitura do SPX ainda.</div>';
     var q = function (v, k) { var n = (v.oq || {})[k]; return n > 0 ? n : null; };
     return '<div class="fm-gt"><span>Carregando no SoC · ' + o.soc.filter(function (x) { return comecou(x.v); }).length + (o.soc.some(function (x) { return !comecou(x.v); }) ? ' · esperando carregar · ' + o.soc.filter(function (x) { return !comecou(x.v); }).length : '') + '</span></div>' + tab(['Carreta', 'Motorista', 'Começou a carregar', 'Saída prevista', 'Chegada prevista', 'Carregado até agora', 'O que vem dentro'], o.soc.map(function (x) { var v = x.v, a = q(v, 'to_loaded_quantity'), b = q(v, 'order_loaded_quantity'); return '<tr><td><b>' + esc(v.n) + '</b><br><small>' + esc(v.orig || '—') + '</small></td><td>' + mot(v) + '</td><td>' + (comecou(v) ? quando(v.o_c0) : 'ainda não<br><small>no SoC desde ' + quando(v.o_ata) + '</small>') + '</td><td>' + quando(v.o_std) + '</td><td>' + quando(v.eta || v.sta) + '</td><td>' + nf(a) + ' TOs<br><small>' + nf(b) + ' pacotes</small></td><td>' + dentro(x) + '</td></tr>'; }), 'Nenhuma carreta no SoC para o hub agora.') +
       (o.prog ? '<div style="font-size:12px;' + MUDO + ';margin-top:6px">Mais ' + pl(o.prog, 'viagem programada', 'viagens programadas') + ' para esta produção que ainda não ' + (o.prog === 1 ? 'começou' : 'começaram') + ' a carregar.</div>' : '');
