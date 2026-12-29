@@ -10,6 +10,10 @@ Repositório público: nada sigiloso aqui.
 4. **Nada some sem perguntar.** Mudança = mover ou acrescentar. Campos protegidos: pacotes, TOs, tempos, nome e OPS. Se for preciso tirar algo, perguntar antes e dizer o motivo.
 5. **Mostrar OPS e nome** de quem fez, sempre que o SPX informar.
 
+6a. **Um pacote conta uma vez, em qualquer total** (Giovani, 28/12/2026): "Todos os cards que a gente criou são números do romaneio, são números do site da SPX. O que não dá para fazer é somar um card com o outro, sabendo que o produto está em outro card. O G.ia tem que ser inteligente o suficiente para filtrar tudo, colocar tudo e não somar novamente tudo junto." Total que junta cartões, abas ou ondas conta BRs únicos. Duas leituras do mesmo piso (duas contagens, duas varreduras) não se somam: vale a mais nova. O que está fora do romaneio fica ao lado, nunca somado a ele. O que o hub tem a processar no dia é o roteirizado ("não é 42 mil, é 37.030").
+6c. **Meta fixa do recebimento** (Giovani, 28/12/2026): a meta do dia é o romaneio carregado, do começo ao fim. O feito conta a mesma coisa (carretas + backlog do romaneio) e pode terminar abaixo ou acima. O XPT está dentro do total da carreta e fora do roteirizado: nunca somar por cima. A carreta é da produção do romaneio em que está, não do dia nem da hora da descarga.
+6b. **Varredura:** uma por dia, às 20:00, e quando o Giovani pedir pelo botão "Fazer varredura agora" (28/12/2026). Ela corrige os números do que está no hub; os cartões que vêm dela mostram a hora da varredura.
+
 ## B. Ondas (AM1, AM2, PM) são individuais
 6. Romaneio, produção, recebimento, auditoria e descarga são separados por onda. O total do dia aparece ao lado, nunca no lugar.
 7. Dado de uma onda não some ao terminar nem quando a próxima é carregada. Fica no histórico da onda.
