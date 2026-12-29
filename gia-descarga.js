@@ -113,7 +113,8 @@
   function opdia(v) { var m = /^(\d{4})(\d{2})(\d{2})/.exec(v.nome || ''); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
   function carreta(v, agora) {
     var fim = v.d1 > 0 ? v.d1 : 0, lacre = v.d0 > 0 ? v.d0 : 0, cheg = v.ata > 0 ? v.ata : 0;
-    var sit = fim ? 'Finalizada' : (lacre || v.st === 60) ? 'Descarregando' : (cheg || v.st === 50) ? 'Aguardando' : (v.st >= 40 || v.o_atd > 0) ? 'Na estrada' : 'Carregando no SoC';
+    /* status 50 = parada numa estação, que pode ser o próprio SoC: sem saída de lá (o_atd) nem chegada aqui (ata), a carreta ainda não veio (visto em 28/12/2026) */
+    var sit = fim ? 'Finalizada' : (lacre || v.st === 60) ? 'Descarregando' : (cheg || (v.st === 50 && v.o_atd > 0)) ? 'Aguardando' : ((v.st >= 40 && v.st !== 50) || v.o_atd > 0) ? 'Na estrada' : 'Carregando no SoC';
     var dec = lacre ? (fim || agora) - lacre : 0;                                   // tempo de descarga (ao vivo enquanto não termina)
     var ritmo = 0, pg = v.pg || [];                                                   // TOs/h: últimos ~15 min; poucas leituras → TOs ÷ tempo
     if (sit === 'Descarregando') { var ult = pg[pg.length - 1], base = null; for (var i = 0; i < pg.length; i++) { if (ult && ult[0] - pg[i][0] <= 900) { base = pg[i]; break; } } if (base && ult && ult[0] - base[0] >= 300 && ult[1] > base[1]) ritmo = (ult[1] - base[1]) / ((ult[0] - base[0]) / 3600); else if (dec > 0 && v.desc > 0) ritmo = v.desc / (dec / 3600); }

@@ -89,13 +89,14 @@
   /* mesma regra de "apurada" de gia-ondas.js: descarga terminada */
   var feita = function (v) { return v.st >= 90 || v.d1 > 0 || (v.esp > 0 && v.desc >= v.esp && !(v.ped > 0)); };
   var comecou = function (v) { return Number(v.st) === 10 || v.o_c0 > 0; };
+  var noPatioSoc = function (v) { return v.o_ata > 0 && !(v.o_atd > 0); };
   function modelo(day) {
     var G = D(), R = romaneio(), ag = Math.floor(Date.now() / 1000), o = { day: day, l: [], soc: [], prog: 0, antes: [], falta: day === R.dia ? R.falta : [], temRom: day === R.dia && Object.keys(R.ondas).length > 0 };
     G.merged().trips.filter(ehCarreta).forEach(function (v) {
       var p = producao(v, R), c = G.carreta(v, ag), x = { v: v, c: c, p: p, ok: feita(v), ct: conteudo(v), pac: null }, noSoc = c.sit === 'Carregando no SoC' && !x.ok;
       try { x.pac = global.GIA_ONDAS.pacotesDe(v); } catch (_) {}
       x.sit = x.ok ? 'Descarregada' : c.sit === 'Aguardando' ? 'No pátio' : c.sit;
-      if (noSoc && p.dia >= day) { if (comecou(v)) o.soc.push(x); else if (p.dia === day && !p.rom) o.prog++; }
+      if (noSoc && p.dia >= day) { if (comecou(v) || noPatioSoc(v)) o.soc.push(x); else if (p.dia === day && !p.rom) o.prog++; }
       if (p.dia === day && (!noSoc || p.rom)) o.l.push(x);
       else if (p.dia < day && !x.ok && (c.sit === 'Aguardando' || c.sit === 'Descarregando')) o.antes.push(x);          // o que está no pátio não some na virada do dia
     });
@@ -127,7 +128,7 @@
   var dataBR = function (d) { return d.split('-').reverse().join('/'); };
   var aviso = function (o) { var a = []; if (o.t.sem) a.push(pl(o.t.sem, 'carreta sem leitura do conteúdo, fora da soma', 'carretas sem leitura do conteúdo, fora da soma')); if (o.t.parcial) a.push(pl(o.t.parcial, 'carreta com leitura parcial', 'carretas com leitura parcial')); return a.length ? '<div style="font-size:13px;color:#fcd34d;margin:8px 0 0">' + a.join(' · ') + '.</div>' : ''; };
   function telaVolume(o) {
-    var Z = global.GIA_VIZ, t = o.t, tipos = ordem(t.tipos), abre = o.soc.length;
+    var Z = global.GIA_VIZ, t = o.t, tipos = ordem(t.tipos), abre = o.soc.filter(function (x) { return comecou(x.v); }).length;
     if (!o.l.length && !o.falta.length) return caixa('Planejamento de volume · ' + dataBR(o.day), '<div style="padding:10px;' + MUDO + '">Nenhuma carreta desta produção no SPX ainda.</div>');
     var cards = Z.cartao('carga:carretas', 'Carretas descarregadas', nf(t.ok) + ' de ' + nf(t.n), t.n - t.ok ? 'faltam ' + nf(t.n - t.ok) : 'todas descarregadas', t.ok === t.n ? 'ok' : '') +
       Z.cartao('carga:pacotes', 'Pacotes nas carretas', nf(t.pac), t.semPac ? pl(t.semPac, 'carreta sem leitura', 'carretas sem leitura') : 'volume total', '') +
@@ -143,7 +144,7 @@
   }
   function telaSoc(o) {
     var q = function (v, k) { var n = (v.oq || {})[k]; return n > 0 ? n : null; };
-    return '<div class="fm-gt"><span>Carregando no SoC · ' + o.soc.length + '</span></div>' + tab(['Carreta', 'Motorista', 'Começou a carregar', 'Saída prevista', 'Chegada prevista', 'Carregado até agora', 'O que vem dentro'], o.soc.map(function (x) { var v = x.v, a = q(v, 'to_loaded_quantity'), b = q(v, 'order_loaded_quantity'); return '<tr><td><b>' + esc(v.n) + '</b><br><small>' + esc(v.orig || '—') + '</small></td><td>' + mot(v) + '</td><td>' + quando(v.o_c0) + '</td><td>' + quando(v.o_std) + '</td><td>' + quando(v.eta || v.sta) + '</td><td>' + nf(a) + ' TOs<br><small>' + nf(b) + ' pacotes</small></td><td>' + dentro(x) + '</td></tr>'; }), 'Nenhuma carreta carregando para o hub agora.') +
+    return '<div class="fm-gt"><span>Carregando no SoC · ' + o.soc.filter(function (x) { return comecou(x.v); }).length + (o.soc.some(function (x) { return !comecou(x.v); }) ? ' · esperando carregar · ' + o.soc.filter(function (x) { return !comecou(x.v); }).length : '') + '</span></div>' + tab(['Carreta', 'Motorista', 'Começou a carregar', 'Saída prevista', 'Chegada prevista', 'Carregado até agora', 'O que vem dentro'], o.soc.map(function (x) { var v = x.v, a = q(v, 'to_loaded_quantity'), b = q(v, 'order_loaded_quantity'); return '<tr><td><b>' + esc(v.n) + '</b><br><small>' + esc(v.orig || '—') + '</small></td><td>' + mot(v) + '</td><td>' + (comecou(v) ? quando(v.o_c0) : 'ainda não<br><small>no SoC desde ' + quando(v.o_ata) + '</small>') + '</td><td>' + quando(v.o_std) + '</td><td>' + quando(v.eta || v.sta) + '</td><td>' + nf(a) + ' TOs<br><small>' + nf(b) + ' pacotes</small></td><td>' + dentro(x) + '</td></tr>'; }), 'Nenhuma carreta no SoC para o hub agora.') +
       (o.prog ? '<div style="font-size:12px;' + MUDO + ';margin-top:6px">Mais ' + pl(o.prog, 'viagem programada', 'viagens programadas') + ' para esta produção que ainda não ' + (o.prog === 1 ? 'começou' : 'começaram') + ' a carregar.</div>' : '');
   }
   function detalhe(id) {
