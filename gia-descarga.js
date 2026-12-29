@@ -61,15 +61,17 @@
     o.abertas.sort(function (a, b) { return a.c - b.c; }); return o;
   }
   function merged() {
-    var trips = {}, xpt = {}, saidas = {}, saiDiag = '', outros = null, vazios = null, at = 0;
+    var trips = {}, xpt = {}, saidas = {}, saiDiag = '', outros = null, vazios = null, at = 0, atX = 0, xptAt = 0;
     Object.keys(S.nodes).forEach(function (n) { var devs = S.nodes[n] || {}; Object.keys(devs).forEach(function (pc) {
-      var v = devs[pc]; if (!v) return; var t = Date.parse(v.at || 0) || 0;
+      var v = devs[pc]; if (!v) return; var t = Date.parse(v.at || 0) || 0, tx = Date.parse(v.xptAt || 0) || t;   // extensão 1.9.75: as TOs têm leitura própria, mais rápida que a das carretas
       (v.viagens || []).forEach(function (x) { if (!trips[x.n] || t >= trips[x.n].__t) { x.__t = t; trips[x.n] = x; } });
       (v.saidas || []).forEach(function (x) { if (!saidas[x.n] || t >= saidas[x.n].__t) { x.__t = t; saidas[x.n] = x; } });
-      (v.xpt || []).forEach(function (x) { if (!xpt[x.to] || t >= xpt[x.to].__t) { x.__t = t; xpt[x.to] = x; } });
-      if (t >= at) { at = t; saiDiag = v.saiDiag || ''; outros = v.outros || null; vazios = v.vazios || null; }
+      (v.xpt || []).forEach(function (x) { if (!xpt[x.to] || tx >= xpt[x.to].__t) { x.__t = tx; xpt[x.to] = x; } });
+      if (v.xptAt && tx > xptAt) xptAt = tx;
+      if (t >= at) { at = t; saiDiag = v.saiDiag || ''; }
+      if (tx >= atX) { atX = tx; outros = v.outros || null; vazios = v.vazios || null; }
     }); });
-    return { saidas: Object.keys(saidas).map(function (k) { return saidas[k]; }), saiDiag: saiDiag, trips: Object.keys(trips).map(function (k) { return trips[k]; }), xpt: acertaXpt(xpt), outros: outros, vazios: vazios, at: at };
+    return { saidas: Object.keys(saidas).map(function (k) { return saidas[k]; }), saiDiag: saiDiag, trips: Object.keys(trips).map(function (k) { return trips[k]; }), xpt: acertaXpt(xpt), outros: outros, vazios: vazios, at: at, xptAt: xptAt };
   }
   function health() {
     var best = null;

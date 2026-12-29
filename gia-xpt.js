@@ -22,11 +22,17 @@
   var h2 = function (t) { return '<h3 class="xp-h">' + t + '</h3>'; };
 
   function hoje() { return typeof giaDayKey === 'function' ? giaDayKey() : D().opDayNow(); }
+  /* hora das TOs: a leitura própria delas (extensão 1.9.75) manda; sem ela, vale a das carretas */
+  function saude(at) {
+    if (!at) return D().health();
+    var s = Math.max(0, Math.round((Date.now() - at) / 1000)), hora = D().dm(at / 1000), ok = s <= 360;
+    return { ok: ok, parado: !ok, desde: at, msg: ok ? 'TOs lidas do SPX às ' + hora + ' (há ' + (s < 90 ? s + ' s' : Math.round(s / 60) + ' min') + ')' : 'Dados parados desde ' + hora + ', sem leitura nova das TOs há ' + Math.round(s / 60) + ' min.' };
+  }
   function dados() {
     var day = D().state.day || hoje(), vivo = day === hoje(), d0 = Date.parse(day + 'T00:00:00-04:00') / 1000, d1 = d0 + 86400, m = D().merged();
     var tos = m.xpt.filter(function (t) { return (t.c >= d0 && t.c < d1) || (vivo ? t.c < d0 && (!(t.f > 0) || t.f >= d0) : t.f >= d0 && t.f < d1); });   // TO de outro dia fica até sair
     var cheias = tos.filter(function (t) { return t.q > 0; });
-    var h = D().health(), lido = Math.max(h.desde || 0, D().state.npAt || 0) / 1000;
+    var h = saude(m.xptAt), lido = Math.max(h.desde || 0, D().state.npAt || 0) / 1000;
     var pool = null; if (vivo && O()) try { pool = O().poolPiso(); } catch (_) {}
     var mod = null; try { mod = O() && O().xptModelo ? O().xptModelo(day) : null; } catch (e) { console.warn('[GIA-XPT]', e); }
     return { day: day, vivo: vivo, d0: d0, m: m, tos: tos, cheias: cheias, leu: vivo ? !!(m.at || cheias.length) : !!Object.keys(D().state.nodes[day] || {}).length || cheias.length > 0, h: h, lido: lido, pool: pool, prev: previsto(mod),
