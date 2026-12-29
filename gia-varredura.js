@@ -8,8 +8,8 @@
 (function (global) {
   'use strict';
   var NOME = { receb: 'Recebido no dia', rotas: 'Rotas conferidas', pacotes: 'Pacotes conferidos', faltantes: 'Faltantes nas rotas', incorretos: 'Pacotes incorretos', carretas: 'Carretas descarregadas', carretasPac: 'Pacotes das carretas descarregadas',
-    xpt: 'Pacotes em TO de XPT', xptSaiu: 'XPT que já saiu', piso: 'Rotas que não saíram', backlog: 'Backlog bipado', hub: 'Pacotes no hub inteiro', trat: 'Tratativas abertas', tickets: 'Tickets de avaria não resolvidos', liqSoc: 'Liquidação enviada ao SoC em 7 dias', onhold: 'On hold com recebimento pendente', tratDia: 'Registros de tratativa no dia', autoadd: 'Auto add atribuídos no dia' };
-  var MOD = { inv: 'Inventário', aud: 'Gestão de Auditoria', prod: 'Produtividade' };
+    xpt: 'Pacotes em TO de XPT', xptSaiu: 'XPT que já saiu', piso: 'Rotas que não saíram', backlog: 'Backlog bipado', hub: 'Pacotes no hub inteiro', trat: 'Tratativas abertas', tickets: 'Tickets de avaria não resolvidos', liqSoc: 'Liquidação enviada ao SoC em 7 dias', onhold: 'On hold com recebimento pendente', tratDia: 'Registros de tratativa no dia', semRota: 'Recebidos sem rota', noPiso: 'O que ficou no piso', tos: 'TOs para o SoC', tosPac: 'Pacotes em TO para o SoC', autoadd: 'Auto add atribuídos no dia' };
+  var MOD = { inv: 'Inventário', aud: 'Gestão de Auditoria', prod: 'Produtividade', rep: 'Reporte de turno' };
   var S = { v: null, on: false, aberto: false, avisa: null, ped: null, and: null, mod: {}, abMod: {}, pede: false, erro: '' };
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, nf = function (n) { return Number(n).toLocaleString('pt-BR'); };
   var hora = function (v) { var t = typeof v === 'number' ? v : Date.parse(v || 0); return t ? new Date(t).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '—'; };
@@ -53,13 +53,25 @@
         + (F.length ? '<div style="font-size:13px;line-height:1.6;margin-top:10px"><b>A extensão ficou sem ler:</b> ' + F.map(function (f) { return hora(f[0]) + ' às ' + hora(f[1]); }).join(', ') + '. Os totais acima foram relidos. O que o SPX não guarda desse tempo é a ocupação das mesas, que não volta.</div>' : '') : '') + '</div>';
   }
   /* ---------- pedir a varredura de um módulo ---------- */
+  var dia = function (t) { return new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' }); };
   var ms = function (v) { return typeof v === 'number' ? v : Date.parse(v || 0) || 0; };
   var admin = function () { try { return typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'ADMIN'; } catch (_) { return false; } };
   /* um pedido por vez: enquanto o anterior não termina (até 30 min), nenhum módulo pede outro, senão o primeiro se perderia */
   function espera() { var p = S.ped, a = S.and; return !!p && ms(p.at) > 0 && !(a && a.pronto && ms(a.at) >= ms(p.at)) && Date.now() - ms(p.at) < 1800000; }
+  /* reporte de turno (pedido do Giovani, 29/12/2026): quem fecha o turno também pede, e a extensão 1.9.82 passa este pedido na frente de uma varredura que já começou */
+  var fechaTurno = function () { try { return typeof currentUser !== 'undefined' && !!currentUser && ['ADMIN', 'GESTOR', 'ANALISTA'].indexOf(String(currentUser.role || '').toUpperCase()) >= 0; } catch (_) { return false; } };
+  var correndo = function () { var p = S.ped, a = S.and; return !!(p && a && a.ok && !a.pronto && ms(a.at) >= ms(p.at)); };
+  function rep(redesenha) {
+    liga(redesenha); var p = S.ped, C = S.mod.rep, a = S.and, meu = !!p && p.mod === 'rep', t = meu ? ms(p.at) : 0, r = { st: '', at: 0, ped: t, nao: [], passo: 0, passos: 0, err: S.erro, ocupado: !meu && espera() && !correndo() };
+    var pronta = C && C.fase === 2 && C.dia === hoje(), desta = C && ms(C.ped) >= t;
+    if (S.pede || t && !(pronta && desta) && Date.now() - t < 900000) { r.st = 'indo'; if (desta && t) { r.passo = C.passo || 0; r.passos = C.passos || 0; } r.falha = !!(a && !a.ok && ms(a.at) >= t && t); return r; }
+    if (t && !(pronta && desta) && dia(t) === hoje()) { r.st = 'mudo'; return r; }
+    if (pronta) { r.st = 'ok'; r.at = ms(C.at); r.nao = (C.itens || []).filter(function (i) { return !i.ok; }).map(function (i) { return NOME[i.k] || i.k; }); }
+    return r;
+  }
   function pede(mod) {
-    var d; try { d = global.firebase.database(); } catch (_) {} if (!d || !admin() || S.pede || espera()) return Promise.resolve(false);
-    S.pede = true; S.erro = ''; poe(); var u = currentUser, por = String(u.name || u.username || u.id || '').slice(0, 60), b = 'giaFm/lmVarrPedido/';
+    var ehRep = mod === 'rep', d; try { d = global.firebase.database(); } catch (_) {} if (!d || !(ehRep ? fechaTurno() : admin()) || S.pede || (ehRep ? rep().st === 'indo' || espera() && !correndo() : espera())) return Promise.resolve(false);
+    S.pede = true; S.erro = ''; poe(); if (ehRep && S.avisa) S.avisa(); var u = currentUser, por = String(u.name || u.username || u.id || '').slice(0, 60), b = 'giaFm/lmVarrPedido/';
     /* um campo por vez, a hora por último: a extensão só age quando vê a hora nova */
     return d.ref(b + 'mod').set(MOD[mod] ? mod : '').then(function () { return d.ref(b + 'por').set(por); }).then(function () { return d.ref(b + 'at').set(firebase.database.ServerValue.TIMESTAMP); }).then(function () { S.pede = false; poe(); return true; })
       .catch(function (e) { S.pede = false; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco não aceitou o pedido. Entre de novo no G.ia e tente outra vez.' : 'Sem conexão com o banco. Tente de novo.'; poe(); return false; });
@@ -87,6 +99,6 @@
     });
   }
   if (global.document && global.document.getElementById) setInterval(function () { if (!global.document.hidden) poe(); }, 3000);
-  global.GIA_VARR = { painel: painel, barra: barra, botao: botao, pede: pede, espera: espera, andando: andando, estado: S,
+  global.GIA_VARR = { rep: rep, painel: painel, barra: barra, botao: botao, pede: pede, espera: espera, andando: andando, estado: S,
     abre: function (m) { if (m) { S.abMod[m] = !S.abMod[m]; poe(); } else S.aberto = !S.aberto; if (S.avisa) S.avisa(); } };
 })(typeof window !== 'undefined' ? window : globalThis);
