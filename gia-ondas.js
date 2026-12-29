@@ -487,11 +487,12 @@
         (p ? (semC.length ? '<div>' + semC.map(function (k) { return chip(esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(P.porEst[k])); }).join('') + '</div>' : '<small style="color:var(--text-muted)">' + (semTo == null ? 'Aguardando a lista de recebidos no hub.' : 'Nenhum XPT sem TO no hub.') + '</small>') + (P.caminho ? '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">Mais ' + nf(P.caminho) + ' da lista ainda não chegaram ao hub, fora desta conta.</div>' : '') + '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">' + (P.velha ? 'leitura de ' + esc(P.quando) + (P.virou ? ' · ' + nf(P.virou) + ' já em TO depois dela' : '') : 'leitura da pool às ' + esc(hora) + ' (a extensão relê a cada 15 min)') + '</div>' : '<small style="color:var(--text-muted)">Aguardando a leitura da pool pela extensão.</small>') + '</div>' +
       '</div></div>';
   }
-  function xptBloco(M) {
-    if (!D() || !D().merged) return '';
+  /* previsto, já em TO e falta de cada onda: uma conta só, usada pela tabela abaixo e pelo alto da tela do XPT */
+  function xptLinhas(M) {
+    if (!D() || !D().merged) return [];
     xptHistLoad(M.day);
     var tos = (D().merged().xpt || []).filter(function (t) { return t.q > 0; }), w = janOndas(M), d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000;
-    var linhas = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) {
+    return M.ondas.filter(function (o) { return o.loaded; }).map(function (o) {
       var dsh = dashDe(M, o.id), base = dsh && dsh.lh != null ? dsh.lh : o.romaneio, real = excOnda(M, o), pv = xptPrevisao(M.day, o.id, base);
       var jw = w[o.id] || [0, 0], bip = 0, ops = {}, exps = {};
       tos.forEach(function (t) { if (t.c >= jw[0] && t.c < jw[1]) { bip += t.q || 0; var k = t.op || 'sem operador'; ops[k] = (ops[k] || 0) + (t.q || 0); if (t.f > 0) { var e = t.ex || 'não informado pelo SPX'; exps[e] = (exps[e] || 0) + (t.q || 0); } } });
@@ -500,6 +501,16 @@
       var alvo = real != null ? real : (salvo && salvo.est != null ? salvo.est : pv.est);
       return { o: o, base: base, real: real, pv: pv, salvo: salvo, alvo: alvo, bip: bip, falta: alvo != null ? Math.max(0, alvo - bip) : null, ops: ops, exps: exps, rot: excRotulo(o, dsh) };
     });
+  }
+  /* para o gia-xpt.js. est = só estimativa; parcial = falta ler carreta; dia que já passou sai do histórico guardado (giaFm/ondas) */
+  function xptModelo(day) {
+    var M = S.last; if (!M) return null;
+    if (!day || day === M.day) return { ondas: xptLinhas(M).map(function (l) { var d = dashDe(M, l.o.id); return { id: l.o.id, alvo: l.alvo, est: l.real == null, parcial: l.real != null && !!(l.o.parcial || (l.o.excParcial && !(d && d.lh != null))), bip: l.bip, base: l.base, carretas: l.o.pedSPX, rot: l.rot }; }) };
+    xptHistLoad(M.day); var od = (XH.on || {})[day] || {};
+    return { ondas: Object.keys(od).filter(function (id) { return od[id] && od[id].excedente != null; }).map(function (id) { var x = od[id], d = XH.dash && XH.dash[day] && XH.dash[day][id]; return { id: id, alvo: Number(x.excedente), est: false, parcial: false, bip: null, base: d && d.lh != null ? d.lh : null, carretas: x.pedidosSPX == null ? null : x.pedidosSPX, rot: excRotulo({ id: id }, d) }; }) };
+  }
+  function xptBloco(M) {
+    var linhas = xptLinhas(M), tos = D() && D().merged ? (D().merged().xpt || []).filter(function (t) { return t.q > 0; }) : [], d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000;
     if (!linhas.length) return '';
     var ops = {}; linhas.forEach(function (l) { Object.keys(l.ops).forEach(function (k) { ops[k] = (ops[k] || 0) + l.ops[k]; }); });
     var opsL = Object.keys(ops).map(function (k) { return [k, ops[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
@@ -891,6 +902,6 @@
   setInterval(function () { try { inject(); var v = ['view-dashboard', 'view-descarga', 'view-xpt', 'view-inventario', 'view-romaneio'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); }); if (v && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { lhKey: compact, rotuloExc: function (o, M) { return excRotulo(o, dashDe(M, o.id)); }, pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolBind, poolPiso: poolPiso, bkPiso: bkPiso, mesaAt: function () { return MZ.at; }, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { lhKey: compact, rotuloExc: function (o, M) { return excRotulo(o, dashDe(M, o.id)); }, pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolBind, poolPiso: poolPiso, bkPiso: bkPiso, mesaAt: function () { return MZ.at; }, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, xptModelo: xptModelo, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
