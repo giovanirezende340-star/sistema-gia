@@ -2,9 +2,10 @@
  * Duas sub-abas do Inventário: "devolucao" (cartões e gráficos) e "devolmot" (lista por motorista). O menu é do gia-inventario.js, que só chama GIA_DEVOL.html(sub).
  * Só lê, e só com a tela aberta:
  *   giaFm/lmDevol/<dia da saída>              { at, ats, lidas, m: { <matrícula>: { n nome, ats, t saiu, e entregue no dia, d entregue em outro dia, r na rua, v marcou que não entregou e o hub não recebeu,
- *                                               h devolvidos no hub, a dos devolvidos, os do auto add (no histórico: 5 volta, 1 recebido pelo OPS e 49 em até 5 s), o dos devolvidos, os que ficaram em on hold, x de dias anteriores ainda com ele, xd dia do mais antigo } } }
- *   giaFm/lmDevolBR/<dia>/<matrícula>         { at, br: 'BR|situação|código do motivo|hora em segundos|dia da saída,...' } só ao abrir o motorista. Situação: r, v, h, a, o (os entregues não vão na lista)
- * h, a e o são opcionais: sem leitura o campo não vem, e o cartão não aparece. Nunca zero no lugar de "não lido".
+ *                                               h devolvidos no hub, a dos devolvidos, os do auto add (no histórico: 5 volta, 1 recebido pelo OPS e 49 em até 5 s), as dos do auto add, os que saíram na rota, af dos do auto add, os que não saíram porque a rota foi embora sem eles (viraram backlog; a - as - af = a rota ainda não saiu),
+ *                                               o dos devolvidos, os que ficaram em on hold, x de dias anteriores ainda com ele, xd dia do mais antigo } } }
+ *   giaFm/lmDevolBR/<dia>/<matrícula>         { at, br: 'BR|situação|código do motivo|hora em segundos|dia da saída,...' } só ao abrir o motorista. Situação: r, v, h, a, as, af, o (os entregues não vão na lista)
+ * h, a, as, af e o são opcionais: sem leitura o campo não vem, e o cartão não aparece. Nunca zero no lugar de "não lido".
  * No SPX "voltou" é a marca do motorista: não prova onde o pacote está. A tela diz isso e serve para achar pacote, sem nota nem comparação entre motoristas.
  * De pessoa, só nome e matrícula. Nada de contato, nem de cliente. */
 (function (global) {
@@ -42,19 +43,19 @@
   /* contas: a mesma para cartão, lista e detalhe. c = está no nome dele: na rua + marcado e não recebido + de dias anteriores */
   function modelo() {
     if (!S.d) return null;
-    var T = { t: 0, e: 0, d: 0, r: 0, v: 0, h: 0, a: 0, o: 0, x: 0 }, tem = {}, l = Object.keys(S.d.m).map(function (id) {
+    var T = { t: 0, e: 0, d: 0, r: 0, v: 0, h: 0, a: 0, as: 0, af: 0, o: 0, x: 0 }, tem = {}, l = Object.keys(S.d.m).map(function (id) {
       var m = S.d.m[id] || {}, y = { id: id, n: String(m.n || '').slice(0, 50) || 'Sem nome no SPX', ats: num(m.ats), xd: m.xd || '' };
-      Object.keys(T).forEach(function (k) { if (m[k] != null) tem[k] = 1; y[k] = num(m[k]); T[k] += y[k]; }); y.b = Math.max(0, y.h - y.a - y.o); y.c = y.r + y.v + y.x; return y;
+      Object.keys(T).forEach(function (k) { if (m[k] != null) tem[k] = 1; y[k] = num(m[k]); T[k] += y[k]; }); y.b = Math.max(0, y.h - y.a - y.o); y.aw = Math.max(0, y.a - y.as - y.af); y.c = y.r + y.v + y.x; return y;
     });
     l.sort(function (a, b) { return b.c - a.c || (a.n < b.n ? -1 : 1); });
-    T.b = Math.max(0, T.h - T.a - T.o); T.nao = Math.max(0, T.t - T.e); T.fora = Math.max(0, T.nao - T.d - T.r - T.v - T.h); T.c = T.r + T.v + T.x; T.com = l.filter(function (y) { return y.c; }).length;
+    T.b = Math.max(0, T.h - T.a - T.o); T.aw = Math.max(0, T.a - T.as - T.af); T.nao = Math.max(0, T.t - T.e); T.fora = Math.max(0, T.nao - T.d - T.r - T.v - T.h); T.c = T.r + T.v + T.x; T.com = l.filter(function (y) { return y.c; }).length;
     return { l: l, T: T, tem: tem, at: Date.parse(S.d.at) || Number(S.d.at) || 0, ats: S.d.ats, lidas: S.d.lidas };
   }
 
   var aviso = function (t) { return '<div style="padding:10px 12px;border-radius:12px;margin-bottom:12px;background:rgba(245,158,11,.14);color:#fcd34d;font-size:13px;line-height:1.5">' + t + '</div>'; };
   var nota = function (t) { return '<div style="margin-top:10px;font-size:12px;line-height:1.6;color:var(--text-muted)">' + t + '</div>'; };
   var hoje = function () { return !S.dia || S.dia === dia(Date.now()); };
-  if (global.document) { var est = global.document.createElement('style'); est.textContent = '.dv-c .ip-pt li{max-width:none}.dv-c .ip-pt li button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:7px 0;border:0;border-top:1px solid rgba(255,255,255,.08);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.dv-c .ip-pt li small{display:block;font-size:12px;color:var(--text-muted);text-transform:none;letter-spacing:0}.dv-c .ip-pt li i{font-size:16px}@media (max-width:520px){.dv-c .ip-pt{grid-template-columns:1fr}}'; global.document.head.appendChild(est); }
+  if (global.document) { var est = global.document.createElement('style'); est.textContent = '.dv-c .ip-pt li{max-width:none}.dv-c .ip-pt li button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:7px 0;border:0;border-top:1px solid rgba(255,255,255,.08);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.dv-c .ip-pt li.dv-s{display:block;padding:0 0 0 14px}.dv-c .dv-s ul{margin:0;border-left:2px solid rgba(52,211,153,.5);padding-left:10px}.dv-c .ip-pt li small{display:block;font-size:12px;color:var(--text-muted);text-transform:none;letter-spacing:0}.dv-c .ip-pt li i{font-size:16px}@media (max-width:520px){.dv-c .ip-pt{grid-template-columns:1fr}}'; global.document.head.appendChild(est); }
   function topo(M) {
     var q = S.dia || dia(Date.now()), velha = M && hoje() && Date.now() - M.at > 90 * 60000;
     return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-bottom:10px"><label>Saída do dia <input type="date" class="form-control" style="width:auto;display:inline-block" max="' + dia(Date.now()) + '" value="' + q + '" onchange="GIA_DEVOL.dia(this.value)"></label>' + (M ? '<span>Lido ' + (dia(M.at) === dia(Date.now()) ? '' : 'em ' + dm(dia(M.at)) + ' ') + 'às <b>' + hm(M.at) + '</b>.</span>' : '') + '</div>' +
@@ -65,8 +66,8 @@
   /* ---------- aba 1: o dia ---------- */
   /* a conta do Giovani: não entregues = devolvidos no hub (auto add + on hold + backlog) + ainda com os motoristas (na rua + falta devolver). Cada número aparece uma vez */
   function conta(M) {
-    var T = M.T, tem = M.tem, li = function (id, t, n, sub) { return '<li><button type="button" data-gx="dev:' + id + '"><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><i>' + nf(n) + '</i></button></li>'; }, det = tem.a && tem.o;
-    var hub = tem.h ? '<div><strong>Devolvidos no hub</strong><b>' + nf(T.h) + '</b><ul>' + (det ? li('!auto', 'Entraram em rota no auto add', T.a) + li('!hold', 'Ficaram em on hold', T.o) + li('!bkl', 'Ficaram como backlog', T.b) : li('!rec', 'Recebidos de volta', T.h)) + '</ul></div>' : '<div><strong>Devolvidos no hub</strong><b>—</b><ul><li>Ainda sem leitura.</li></ul></div>';
+    var T = M.T, tem = M.tem, li = function (id, t, n, sub) { return '<li><button type="button" data-gx="dev:' + id + '"><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><i>' + nf(n) + '</i></button></li>'; }, det = tem.a && tem.o, sub = tem.as && tem.af ? '<li class="dv-s"><ul>' + li('!asai', 'Saíram na rota', T.as) + li('!afic', 'Não saíram a tempo, viraram backlog', T.af) + (T.aw ? li('!aesp', 'A rota ainda não saiu', T.aw) : '') + '</ul></li>' : '';
+    var hub = tem.h ? '<div><strong>Devolvidos no hub</strong><b>' + nf(T.h) + '</b><ul>' + (det ? li('!auto', 'Atribuídos a uma rota no auto add', T.a) + sub + li('!hold', 'Ficaram em on hold', T.o) + li('!bkl', 'Sem rota, ficaram como backlog', T.b) : li('!rec', 'Recebidos de volta', T.h)) + '</ul></div>' : '<div><strong>Devolvidos no hub</strong><b>—</b><ul><li>Ainda sem leitura.</li></ul></div>';
     var com = '<div><strong>Ainda com os motoristas</strong><b>' + nf(T.r + T.v) + '</b><ul>' + li('!vol', 'Falta devolver no hub', T.v, 'O motorista marcou que não entregou.') + li('!rua', 'Ainda na rua', T.r, 'Sem marca de entrega nem de volta.') + '</ul></div>';
     var fora = [T.d ? nf(T.d) + ' foram entregues em outro dia' : '', T.fora ? nf(T.fora) + ' estão em outra situação no SPX' : ''].filter(Boolean).join(' e ');
     return '<div class="fm-kpi ip-dd ip-ps dv-c"><small>Não entregues no dia</small><b>' + nf(T.nao) + '</b><span>' + pct(T.nao, T.t) + ' do que saiu.' + (fora ? ' Fora das duas partes abaixo: ' + fora + '.' : '') + '</span><div class="ip-pt">' + hub + com + '</div></div>';
@@ -93,8 +94,8 @@
   }
 
   /* ---------- detalhe ao toque ---------- */
-  var CART = { '!saiu': ['Saíram para entrega', 't'], '!ent': ['Entregues ao cliente no dia', 'e'], '!rua': ['Ainda na rua', 'r'], '!vol': ['Falta devolver no hub', 'v'], '!rec': ['Devolvidos no hub', 'h'], '!auto': ['Devolvidos que entraram no auto add', 'a'], '!hold': ['Devolvidos que ficaram em on hold', 'o'], '!bkl': ['Devolvidos que ficaram como backlog', 'b'], '!ant': ['De dias anteriores', 'x'] };
-  var SIT = [['v', 'Falta devolver no hub'], ['r', 'Ainda na rua'], ['a', 'Devolvidos, já em rota pelo auto add'], ['o', 'Devolvidos, em on hold'], ['h', 'Devolvidos, ficaram como backlog']];
+  var CART = { '!saiu': ['Saíram para entrega', 't'], '!ent': ['Entregues ao cliente no dia', 'e'], '!rua': ['Ainda na rua', 'r'], '!vol': ['Falta devolver no hub', 'v'], '!rec': ['Devolvidos no hub', 'h'], '!auto': ['Devolvidos que entraram no auto add', 'a'], '!asai': ['Auto add que saiu na rota', 'as'], '!afic': ['Auto add que não saiu a tempo', 'af'], '!aesp': ['Auto add com a rota ainda no hub', 'aw'], '!hold': ['Devolvidos que ficaram em on hold', 'o'], '!bkl': ['Devolvidos sem rota, no backlog', 'b'], '!ant': ['De dias anteriores', 'x'] };
+  var SIT = [['v', 'Falta devolver no hub'], ['r', 'Ainda na rua'], ['a', 'Devolvidos, em rota pelo auto add'], ['as', 'Auto add que saiu na rota'], ['af', 'Auto add que não saiu a tempo'], ['o', 'Devolvidos, em on hold'], ['h', 'Devolvidos, ficaram como backlog']];
   function detalhe(id) {
     var M = modelo(); if (!M) return null; var hora = 'lido às ' + hm(M.at), ir = function () { global.GIA_INV.sub('devolmot'); }, c = CART[id];
     if (c) {
