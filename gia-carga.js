@@ -10,7 +10,9 @@
  *   - Sem leitura nenhuma a carreta fica fora da soma e a tela diz quantas são. Nunca zero.
  *
  * PRODUÇÃO (regra do Giovani, 28/12): a carreta é do romaneio em que está (AM1, AM2 ou PM), não importa o dia nem a hora da descarga.
- *   Sem romaneio com ela: vale o dia e a onda do nome da viagem; se ela só chega depois do fim daquele dia operacional, vai para o dia da chegada. Cada viagem conta uma vez. */
+ *   Sem romaneio com ela, o dia é o da chegada prevista (STA), com a virada às 20:00 do Descarregamento, e ela fica em "Ainda sem romaneio".
+ *   O nome da viagem NÃO serve: a data e o AM/PM dele são da saída do SoC (conferido em 28/12: a 1226..._PM103 estava no AM1 do dia 28).
+ *   Carreta que ainda não foi descarregada passa para a produção de hoje. Cada viagem conta uma vez. */
 (function (global) {
   'use strict';
   if (global.GIA_CARGA) return;
@@ -60,9 +62,7 @@
   }
 
   /* ---------- de que produção é cada carreta ---------- */
-  var ONDAS = ['AM1', 'AM2', 'PM'], FORA = 'Fora do romaneio', OUTRA = 'Sem onda no nome';
-  /* mesma leitura do nome usada em gia-ondas.js (ondaNome) */
-  var ondaNome = function (v) { var m = /_HUB_(AM|PM)0?(\d?)/i.exec(v.nome || ''); return !m ? OUTRA : /pm/i.test(m[1]) ? 'PM' : m[2] === '2' ? 'AM2' : 'AM1'; };
+  var ONDAS = ['AM1', 'AM2', 'PM'], FORA = 'Ainda sem romaneio';
   /* mesmo filtro do Descarregamento: devolução de XPT e FM/LM não são carretas */
   var ehCarreta = function (t) { return !(/^XPT[_-]/i.test(t.orig || '') || /^FM\b/i.test(t.orig || '') || /LH INTERNO/i.test(t.mot || '') || t.placa === 'AAA1234'); };
   var rom = { at: 0, r: null };
@@ -79,10 +79,13 @@
   }
   function producao(v, R) {
     var o = R.lh[chaveLH(v.n)]; if (o) return { dia: R.dia, onda: o, rom: true };
-    var G = D(), nome = G.opdia(v), on = ondaNome(v), t = v.ata || v.eta || v.sta || 0, dia = nome;
-    if (t) { var c = new Date((t + (24 - ((G.state || {}).corte || 20)) * 3600) * 1000).toLocaleDateString('en-CA', { timeZone: TZ }); if (!nome || (c > nome && !(v.d1 > 0 && v.d1 < G.win(c)[0]))) dia = c; }
-    return { dia: dia, onda: dia === R.dia && R.ondas[on] ? FORA : on, rom: false };
+    var G = D(), t = v.sta || v.eta || v.ata || 0, dia = t ? new Date((t + (24 - ((G.state || {}).corte || 20)) * 3600) * 1000).toLocaleDateString('en-CA', { timeZone: TZ }) : G.opdia(v), hoje = G.opDayNow();
+    if (!feita(v) && !velha(v, hoje)) { if (dia < hoje) dia = hoje; if (dia === R.dia && R.ondas.PM) dia = amanha(dia); }     // o romaneio do PM é o último do dia: quem não está nele fica para o próximo
+    return { dia: dia, onda: FORA, rom: false };
   }
+  var amanha = function (d) { return new Date(Date.parse(d + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10); };
+  /* chegou (ou devia ter chegado) antes de ontem e nunca foi descarregada: fica à vista, fora do total */
+  var velha = function (v, hoje) { var t = v.ata || v.sta || v.eta || 0; return t > 0 && t < D().limiteDia(hoje); };
   /* mesma regra de "apurada" de gia-ondas.js: descarga terminada */
   var feita = function (v) { return v.st >= 90 || v.d1 > 0 || (v.esp > 0 && v.desc >= v.esp && !(v.ped > 0)); };
   var comecou = function (v) { return Number(v.st) === 10 || v.o_c0 > 0; };
@@ -98,7 +101,7 @@
     });
     var peso = { 'Descarregando': 0, 'No pátio': 1, 'Na estrada': 2, 'Carregando no SoC': 3, 'Descarregada': 4 };
     o.l.sort(function (a, b) { return peso[a.sit] - peso[b.sit] || (a.c.ref || 9e15) - (b.c.ref || 9e15); }); o.soc.sort(function (a, b) { return (a.v.o_std || 9e15) - (b.v.o_std || 9e15); });
-    o.grupos = ONDAS.concat(OUTRA, FORA).map(function (g) { return { g: g, l: o.l.filter(function (x) { return x.p.onda === g; }), falta: o.falta.filter(function (f) { return f.onda === g; }) }; }).filter(function (g) { return g.l.length || g.falta.length; });
+    o.grupos = ONDAS.concat(FORA).map(function (g) { return { g: g, l: o.l.filter(function (x) { return x.p.onda === g; }), falta: o.falta.filter(function (f) { return f.onda === g; }) }; }).filter(function (g) { return g.l.length || g.falta.length; });
     o.t = conta(o.l, o.falta.length); return o;
   }
   function conta(l, falta) {
@@ -132,7 +135,7 @@
     var quadro = !tipos.length ? '' : caixa('Por produção', tab(['Produção', 'Carretas'].concat(tipos.map(function (k) { return esc(NOME[k]); }), 'Pacotes'), o.grupos.map(function (g) { var c = conta(g.l, g.falta.length); return '<tr><td><b>' + g.g + '</b></td><td>' + nf(c.ok) + ' de ' + nf(c.n) + '</td>' + tipos.map(function (k) { return '<td>' + (c.lidas ? nf(c.tipos[k] || 0) : '—') + '</td>'; }).join('') + '<td><b>' + nf(c.pac) + '</b></td></tr>'; })));
     return '<div class="fm-kpis" style="margin-top:12px">' + cards + '</div>' + aviso(o) + quadro +
       Z.graficos([Z.deitadas('Unidades por tipo', tipos.map(function (k) { return { l: NOME[k], v: t.tipos[k], c: COR[k] }; })), Z.rosca('Carretas', [{ l: 'Descarregadas', v: t.ok, c: '#22c55e' }, { l: 'Faltam', v: t.n - t.ok, c: '#f59e0b' }], 'carretas')]) +
-      '<div style="font-size:12px;' + MUDO + ';margin-top:10px">Produção de ' + dataBR(o.day) + (o.temRom ? ', pelo romaneio' : ', pelo nome da viagem (romaneio deste dia não carregado)') + '. Cada saca, scuttle ou pallet conta 1; o SPX não informa quantos pacotes há em cada tipo.' + (abre ? ' ' + pl(abre, 'carreta carregando no SoC fica', 'carretas carregando no SoC ficam') + ' na aba Na estrada.' : '') + '</div>';
+      '<div style="font-size:12px;' + MUDO + ';margin-top:10px">Produção de ' + dataBR(o.day) + (o.temRom ? ', pelo romaneio' : ', pela chegada prevista (romaneio deste dia ainda não carregado)') + '. Cada saca, scuttle ou pallet conta 1; o SPX não informa quantos pacotes há em cada tipo.' + (abre ? ' ' + pl(abre, 'carreta carregando no SoC fica', 'carretas carregando no SoC ficam') + ' na aba Na estrada.' : '') + '</div>';
   }
   function telaLista(o) {
     var h = o.grupos.map(function (g) { var c = conta(g.l, g.falta.length); return caixa(g.g + ' · ' + nf(c.ok) + ' de ' + pl(c.n, 'descarregada', 'descarregadas'), tab(COLS, g.l.map(linha).concat(g.falta.map(linhaFalta)))); }).join('') || caixa('Carretas da produção', '<div style="padding:10px;' + MUDO + '">Nenhuma carreta desta produção no SPX ainda.</div>');
@@ -140,7 +143,7 @@
   }
   function telaSoc(o) {
     var q = function (v, k) { var n = (v.oq || {})[k]; return n > 0 ? n : null; };
-    return '<div class="fm-gt"><span>Carregando no SoC · ' + o.soc.length + '</span></div>' + tab(['Carreta', 'Motorista', 'Começou a carregar', 'Saída prevista', 'Chegada prevista', 'Carregado até agora', 'O que vem dentro'], o.soc.map(function (x) { var v = x.v, a = q(v, 'to_loaded_quantity'), b = q(v, 'order_loaded_quantity'); return '<tr><td><b>' + esc(v.n) + '</b><br><small>' + esc(ondaNome(v)) + ' · ' + esc(v.orig || '—') + '</small></td><td>' + mot(v) + '</td><td>' + quando(v.o_c0) + '</td><td>' + quando(v.o_std) + '</td><td>' + quando(v.eta || v.sta) + '</td><td>' + nf(a) + ' TOs<br><small>' + nf(b) + ' pacotes</small></td><td>' + dentro(x) + '</td></tr>'; }), 'Nenhuma carreta carregando para o hub agora.') +
+    return '<div class="fm-gt"><span>Carregando no SoC · ' + o.soc.length + '</span></div>' + tab(['Carreta', 'Motorista', 'Começou a carregar', 'Saída prevista', 'Chegada prevista', 'Carregado até agora', 'O que vem dentro'], o.soc.map(function (x) { var v = x.v, a = q(v, 'to_loaded_quantity'), b = q(v, 'order_loaded_quantity'); return '<tr><td><b>' + esc(v.n) + '</b><br><small>' + esc(v.orig || '—') + '</small></td><td>' + mot(v) + '</td><td>' + quando(v.o_c0) + '</td><td>' + quando(v.o_std) + '</td><td>' + quando(v.eta || v.sta) + '</td><td>' + nf(a) + ' TOs<br><small>' + nf(b) + ' pacotes</small></td><td>' + dentro(x) + '</td></tr>'; }), 'Nenhuma carreta carregando para o hub agora.') +
       (o.prog ? '<div style="font-size:12px;' + MUDO + ';margin-top:6px">Mais ' + pl(o.prog, 'viagem programada', 'viagens programadas') + ' para esta produção que ainda não ' + (o.prog === 1 ? 'começou' : 'começaram') + ' a carregar.</div>' : '');
   }
   function detalhe(id) {
