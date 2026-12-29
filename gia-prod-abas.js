@@ -82,10 +82,9 @@
     'view-xpt': {
       abas: [['resumo', 'Resumo'], ['cidades', 'Por cidade'], ['previsto', 'Previsto × feito']],
       blocos: function (v) {
-        var m = filhos(v.querySelector('#xpt-root .fm-glass')), od = $('gia-od-xpt');
-        return filhos(m[m.length - 1]).map(function (e) { return [e, e.style.display === 'flex' ? 'cidades' : 'resumo']; }).concat(od ? [[od, 'previsto']] : []);
-      },
-      cartoes: [['.fm-kpi', 0, 'cidades'], ['.fm-kpi', 1, 'cidades'], ['.fm-kpi', 2, 'cidades'], ['.fm-kpi', 9, 'previsto'], ['.fm-kpi', 10, 'previsto']]
+        var od = $('gia-od-xpt');                                              // cada bloco do gia-xpt.js diz a sua aba
+        return lista(v.querySelectorAll('#xpt-root [data-aba], #xpt-conf')).map(function (e) { return [e, e.getAttribute('data-aba')]; }).concat(od ? [[od, 'previsto']] : []);
+      }
     },
     'view-historico': {
       abas: [['hora', 'Por hora'], ['pessoas', 'Por pessoa']],
