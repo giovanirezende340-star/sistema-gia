@@ -40,7 +40,9 @@
   /* turno = leitura do dia d (TOs); turnoCont = leitura do dia da contagem que vale (é a mesma quando houve contagem em d) */
   function monta(d, pisos, turno, turnoCont) {
     var c = contagens(d, pisos), l = c.l, n = { dia: d }, tos = recente([turno], 'tos'), p = recente([!c.dia || c.dia === d ? turno : turnoCont], 'piso'), hub = recente([turno], 'hub');
-    if (l.length) { n.bkl = l.reduce(function (t, x) { return t + x.bkl; }, 0); n.partes = l.map(function (x) { return nf(x.bkl); }).join(' + '); n.cont = l.length; n.bklAt = c.at; n.contDia = c.dia; n.contFim = l.map(function (x) { return x.fim || 0; }); }
+    /* regra do Giovani (28/12/2026): um BR conta uma vez. Duas contagens no mesmo dia bipam quase o mesmo piso, e só temos o total de cada uma,
+     * então vale a última que terminou, nunca a soma. As outras aparecem no detalhe. */
+    if (l.length) { n.bkl = l[l.length - 1].bkl; n.partes = l.map(function (x) { return nf(x.bkl); }).join(' e '); n.cont = l.length; n.bklAt = c.at; n.contDia = c.dia; n.contFim = l.map(function (x) { return x.fim || 0; }); }
     if (tos) { n.tos = tos.v.n; n.pac = tos.v.pac; n.desc = tos.v.desc; n.tosL = [].concat(tos.v.lista || []).filter(Boolean).slice(0, 12).map(function (x) { return [x.q, x.d ? 1 : 0, x.t]; }); n.tosAt = tos.t; }
     if (p) { ['mobN', 'xptN', 'rota', 'falta', 'semId', 'mobDev'].forEach(function (k) { n[k] = p.v[k] == null ? null : p.v[k]; }); n.mob = p.v.mob || {}; n.xpt = p.v.xpt || {}; n.pisoCont = p.v.contagens; n.pisoAt = p.t; if (!p.v.xptOk) { n.xptN = null; n.xpt = {}; } }      /* até a 1.9.64 o XPT saía 0 sem ter sido lido */
     if (hub && hub.v.n != null) { n.hub = hub.v.n; n.hubAt = hub.t; }
@@ -88,7 +90,7 @@
     var doDia = n.dia ? ' em ' + dbr(n.dia).slice(0, 5) : ' no dia', h = (n.contFim || []).map(hora), dc = !n.contDia ? '' : (h.length > 2 ? h.length + ' contagens de ' : h.length > 1 ? 'contagens de ' : 'contagem de ') + dbr(n.contDia).slice(0, 5) + ', ' + (h.length > 2 ? 'até ' + h[h.length - 1] : h.join(' e '));      /* vai no pé do cartão, no lugar da hora da leitura */
     var sem = 'sem leitura', tl = n.tosL || [], td = tl.filter(function (k) { return k[1]; }).map(function (k) { return nf(k[0]) + ' (' + hora(k[2]) + ')'; }).join(' + ');
     return [
-      ['Total backlog', n.bkl, n.bkl == null ? sem : n.contDia ? n.cont > 1 ? n.partes : 'última contagem do piso' : n.cont > 1 ? n.partes + ' nas ' + n.cont + ' contagens do piso' : 'uma contagem do piso', n.bklAt, 1, dc],
+      ['Total backlog', n.bkl, n.bkl == null ? sem : n.cont > 1 ? 'última das ' + n.cont + ' contagens do dia (' + n.partes + '), sem somar' : 'última contagem do piso', n.bklAt, 1, dc],
       ['Pacotes em TO para o SoC', n.pac, n.pac == null ? sem : 'TOs fechadas' + doDia + ', já com o descarte', n.tosAt, 1],
       ['TOs para o SoC', n.tos, n.tos == null ? sem : !n.tos ? 'nenhuma fechada' + doDia : tl.length ? tl.map(function (k) { return nf(k[0]); }).join(' · ') + (n.tos > tl.length ? ' · …' : '') + ' pacotes' : 'fechadas' + doDia, n.tosAt],
       ['Em TO de descarte', n.desc, n.desc == null ? sem : !n.desc ? 'nenhuma TO de descarte' + doDia : (td ? td + ', ' : '') + 'dentro dos ' + nf(n.pac), n.tosAt],
