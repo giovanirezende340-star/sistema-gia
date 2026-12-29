@@ -475,7 +475,7 @@
     var porC = {}, porOp = {}; tos.forEach(function (t) { var c = cid(t); porC[c] = porC[c] || { q: 0, n: 0 }; porC[c].q += t.q; porC[c].n++; var o = t.op || 'sem operador'; porOp[o] = (porOp[o] || 0) + t.q; });
     var emTo = tos.reduce(function (a, t) { return a + t.q; }, 0);
     var P = poolPiso(), p = P && P.p, semTo = P ? P.semTo : null;
-    var semC = p ? Object.keys(p.estacao || {}).filter(function (k) { return /^XPT/i.test(k); }).sort(function (a, b) { return p.estacao[b] - p.estacao[a]; }) : [];
+    var semC = p ? Object.keys(p.estacao || {}).filter(function (k) { return P.porEst[k]; }).sort(function (a, b) { return P.porEst[b] - P.porEst[a]; }) : [];
     var hora = P && P.velha ? '' : p && p.at ? new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '';
     var chip = function (t) { return '<span class="fm-chip wait" style="margin:2px">' + t + '</span>'; };
     return '<div class="fm-glass" style="margin-top:10px"><div class="fm-gt"><span>XPT que está no piso agora</span><span style="font-size:13px">total ' + (semTo == null ? '≈ ' : '') + '<b>' + nf(emTo + (semTo || 0)) + '</b></span></div>' +
@@ -484,7 +484,7 @@
         (tos.length ? '<div>' + Object.keys(porC).sort(function (a, b) { return porC[b].q - porC[a].q; }).map(function (c) { return chip(esc(c) + ' ' + nf(porC[c].q) + ' (' + porC[c].n + ' TOs)'); }).join('') + '</div>' +
         '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px">TOs abertas e quem bipou</summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>TO</th><th>Cidade</th><th>Pacotes</th><th>Status</th><th>Colocou na TO</th><th>Criada</th></tr></thead><tbody>' + tos.slice().sort(function (a, b) { return a.c - b.c; }).map(function (t) { return '<tr><td>' + esc(t.to) + '</td><td>' + esc(cid(t)) + '</td><td>' + nf(t.q) + '</td><td>' + esc(t.stn || t.st || '—') + '</td><td>' + esc(t.op || '—') + '</td><td>' + dm(t.c) + '</td></tr>'; }).join('') + '</tbody></table></div></details>' : '<small style="color:var(--text-muted)">Nenhuma TO de XPT aberta.</small>') + '</div>' +
       '<div><div style="font-weight:700;margin-bottom:4px">Sem TO (na pool do SPX) · ' + (semTo == null ? '—' : nf(semTo)) + ' pacotes</div>' +
-        (p ? (semC.length ? '<div>' + semC.map(function (k) { return chip(esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(p.estacao[k])); }).join('') + '</div>' : '<small style="color:var(--text-muted)">Nenhum XPT sem TO na pool.</small>') + '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">' + (P.velha ? 'leitura de ' + esc(P.quando) + (P.virou ? ' · ' + nf(P.virou) + ' já em TO depois dela' : '') : 'leitura da pool às ' + esc(hora) + ' (a extensão relê a cada 15 min)') + '</div>' : '<small style="color:var(--text-muted)">Aguardando a leitura da pool pela extensão.</small>') + '</div>' +
+        (p ? (semC.length ? '<div>' + semC.map(function (k) { return chip(esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(P.porEst[k])); }).join('') + '</div>' : '<small style="color:var(--text-muted)">' + (semTo == null ? 'Aguardando a lista de recebidos no hub.' : 'Nenhum XPT sem TO no hub.') + '</small>') + (P.caminho ? '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">Mais ' + nf(P.caminho) + ' da lista ainda não chegaram ao hub, fora desta conta.</div>' : '') + '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">' + (P.velha ? 'leitura de ' + esc(P.quando) + (P.virou ? ' · ' + nf(P.virou) + ' já em TO depois dela' : '') : 'leitura da pool às ' + esc(hora) + ' (a extensão relê a cada 15 min)') + '</div>' : '<small style="color:var(--text-muted)">Aguardando a leitura da pool pela extensão.</small>') + '</div>' +
       '</div></div>';
   }
   function xptBloco(M) {
@@ -653,8 +653,60 @@
     poolBind(); var p = S.pool || S.poolAntes; if (!p) return null;
     var velha = !S.pool, t0 = (Date.parse(p.at) || 0) / 1000, virou = 0;
     if (velha) try { (D().merged().xpt || []).forEach(function (t) { if (t.c > t0) virou += t.q || 0; }); } catch (_) {}
-    return { p: p, velha: velha, quando: velha ? dataHora(p.at) : '', semTo: Math.max(0, Number(p.xpt || 0) - virou), virou: virou };
+    /* a lista de roteirizar traz também o que ainda vem do SoC. No piso só conta o que o SPX já marcou como recebido no hub (28/12/2026: 107 de 1.631) */
+    var H = xptHub(p), hub = H ? H.n : null;
+    return { p: p, velha: velha, quando: velha ? dataHora(p.at) : '', semTo: hub == null ? null : Math.max(0, hub - virou), virou: virou, porEst: H ? H.est : {}, caminho: hub == null ? null : Math.max(0, Number(p.xpt || 0) - hub) };
   }
+  /* XPT da lista já recebido no hub = BRs de outra estação menos os não recebidos (giaFm/lmPoolBR/<dia>/{outrohub,naoRecebido}). Relê no máximo a cada 30 min; guarda só a contagem.
+   * Lista cortada ou de outra leitura: null, e a tela mostra "—" */
+  var XHUB = { at: '', lido: 0, busy: false, v: null };
+  function xptHub(p) {
+    if (!Number(p.xpt || 0)) return { n: 0, est: {} };
+    var db = fbdb(), dia = p.at ? new Date(Date.parse(p.at)).toLocaleDateString('en-CA', { timeZone: TZ }) : '';
+    if (db && dia && !XHUB.busy && XHUB.at !== p.at && Date.now() - XHUB.lido > 30 * 60000) {
+      XHUB.busy = true; XHUB.lido = Date.now();
+      Promise.all(['outrohub', 'naoRecebido'].map(function (k) { return db.ref('giaFm/lmPoolBR/' + dia + '/' + k).once('value').then(function (s) { return s.val(); }); })).then(function (r) {
+        var o = r[0], n = r[1]; XHUB.busy = false;
+        if (!o || !n || o.cortado || n.cortado || o.at !== n.at) { XHUB.v = null; XHUB.lido = Date.now() - 28 * 60000; return; }      // a extensão está gravando ou a lista não coube: tenta em 2 min
+        var fora = new Set(String(n.br || '').split(',').map(function (x) { return x.split('|')[0]; })), v = { n: 0, est: {}, dia: dia };
+        String(o.br || '').split(',').forEach(function (x) { var a = x.split('|'); if (!a[0] || !/^XPT/i.test(a[1] || '') || fora.has(a[0])) return; v.n++; v.est[a[1]] = (v.est[a[1]] || 0) + 1; });
+        XHUB.at = o.at; XHUB.v = v;
+      }).catch(function () { XHUB.busy = false; });
+    }
+    return XHUB.v && XHUB.v.dia === dia ? XHUB.v : null;
+  }
+  /* ---------- romaneio × conferência das mesas ----------
+   * Cada BR do romaneio, uma vez: achado (a rota foi conferida e ele não está entre faltantes nem retirados), faltou, ou rota ainda sem conferência lida.
+   * É a leitura mais completa do backlog: o registro de bipes do recebimento lê BR por BR e perde o que sai antes de ser consultado.
+   * Fonte: giaFm/lmAud/<dia>/r e giaFm/lmAudBR/<dia>, só com a Visão Geral ou o Descarregamento abertos, a cada 10 min. Sem permissão ou sem leitura: null. */
+  var MZ = { day: '', at: 0, busy: false, r: null, b: null, k: null, v: null };
+  function leMesa() {
+    var db = fbdb(), day = new Date().toLocaleDateString('en-CA', { timeZone: TZ }); if (MZ.day !== day) MZ = { day: day, at: 0, busy: false, r: null, b: null, k: null, v: null };
+    if (!db || !canSee() || MZ.busy || Date.now() - MZ.at < 600000) return;
+    if (!['view-dashboard', 'view-descarga'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); })) return;
+    var M = MZ; M.busy = true; M.at = Date.now();
+    Promise.all(['giaFm/lmAud/' + day + '/r', 'giaFm/lmAudBR/' + day].map(function (p) { return db.ref(p).once('value').then(function (s) { return s.val(); }); })).then(function (r) { M.busy = false; M.r = r[0]; M.b = r[1]; M.v = null; }).catch(function () { M.busy = false; });
+  }
+  function mesaDe(id) {
+    leMesa(); if (!MZ.r) return null;
+    var T = {}; try { T = (typeof giaDayInput === 'function' ? giaDayInput().turnos : global.GIA_INV_ROM().turnos) || {}; } catch (_) {}
+    var ids = ['AM1', 'AM2', 'PM'], k = ids.map(function (i) { return (T[i] || {}).pacotes; });
+    if (!MZ.v || !MZ.k || k.some(function (x, i) { return x !== MZ.k[i]; })) {
+      var visto = new Set(), rep = global.GIA_ROM_REPETIDO || {}, fora = {}; MZ.k = k; MZ.v = {};
+      Object.keys(MZ.b || {}).forEach(function (at) { var a = MZ.b[at] || {}, s = fora[at] = new Set(); [a.f, a.c, a.x].forEach(function (l) { String(l || '').split(',').forEach(function (x) { if (x) s.add(compact(x.split('|')[0])); }); }); });
+      ids.forEach(function (i, n) {
+        if (rep[i] || !k[n] || !k[n].length) return; var o = MZ.v[i] = { rot: { ok: 0, falta: 0, resto: 0 }, bk: { ok: 0, falta: 0, resto: 0 } };
+        k[n].forEach(function (p) {
+          var b = compact(p.spxTn); if (!b || visto.has(b)) return; visto.add(b);
+          var at = compact(p.at), r = MZ.r[at], f = fora[at], q = !r || Number(r.s) !== 4 || !f ? 'resto' : f.has(b) ? 'falta' : 'ok';
+          o.rot[q]++; if (/backlog/i.test(p.lhTrip || '')) o.bk[q]++;
+        });
+      });
+    }
+    var v = MZ.v[id]; return v && v.rot.ok + v.rot.falta ? v : null;
+  }
+  /* backlog da onda: a leitura mais completa das duas, nunca a soma delas (é o mesmo pacote visto duas vezes) */
+  function bkMelhor(bip, mz) { var m = mz && mz.bk.ok + mz.bk.falta + mz.bk.resto ? mz.bk.ok : null; if (mz && m == null && !bip) return null; return m != null && m >= (bip || 0) ? { n: m, f: 'mesa' } : bip != null ? { n: bip, f: 'bipe' } : null; }
   function poolBind() {
     var db = fbdb(), day = S.day; if (!db || !day || S.poolDay === day) return; S.poolDay = day; S.pool = null;
     if (S.poolOff) { try { S.poolOff(); } catch (_) {} }
@@ -668,10 +720,10 @@
   function poolKpis() {
     var P = poolPiso(), p = P && P.p;
     if (!p) return '<div style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">XPT previsto e OFF na pool: aguardando a 1ª leitura da pool pela extensão 1.9.40 (a cada 15 min).</div>';
-    var xs = Object.keys(p.estacao || {}).filter(function (k) { return /^XPT/i.test(k); }).sort(function (a, b) { return p.estacao[b] - p.estacao[a]; }).map(function (k) { return esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(p.estacao[k]); }).join(' · ');
+    var xs = Object.keys(P.porEst).sort(function (a, b) { return P.porEst[b] - P.porEst[a]; }).map(function (k) { return esc(k.replace(/^XPT_MS_/, '')) + ' ' + nf(P.porEst[k]); }).join(' · ');
     var hora = P.velha ? dataHora(p.at) : new Date(Date.parse(p.at)).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' });
     return (P.velha ? avisoPiso(P.quando) : '') + '<div class="fm-kpis" style="margin:0 0 8px">' +
-      '<div class="fm-kpi warn"><small>XPT previsto (ainda no hub, na pool)</small><b>' + nf(P.semTo) + '</b><span>' + (xs || 'nenhum XPT na pool') + (P.virou ? ' · ' + nf(P.virou) + ' já em TO depois dessa leitura' : '') + '</span></div>' +
+      '<div class="fm-kpi warn"><small>XPT sem TO, já no hub</small><b>' + nf(P.semTo) + '</b><span>' + (xs || (P.semTo == null ? 'aguardando a lista de recebidos no hub' : 'nenhum XPT sem TO no hub')) + (P.caminho ? ' · mais ' + nf(P.caminho) + ' ainda não chegaram' : '') + (P.virou ? ' · ' + nf(P.virou) + ' já em TO depois dessa leitura' : '') + '</span></div>' +
       '<div class="fm-kpi"><small>OFF na pool (endereço comercial)</small><b>' + nf(p.off != null ? p.off : (p.endereco || {}).Office || 0) + '</b><span>BRs na aba Inventário › OFF</span></div>' +
       '<div class="fm-kpi"><small>Pool total</small><b>' + nf(p.total) + '</b><span>' + (P.velha ? 'lido em ' : 'leitura das ') + hora + (p.completo === false ? ' (parcial)' : '') + '</span></div></div>';
   }
@@ -805,6 +857,16 @@
     try { if (D()) bind(diaRom()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); bindBk(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
   }
   /* números dos cards AM1/AM2/PM: backlog e roteirizados da dashboard do romaneio + recebido pela hora do bipe */
+  /* Meta fixa da onda = o romaneio (regra do Giovani, 28/12/2026): começa com os 40 mil e o feito sobe até eles, contando a mesma coisa dos dois lados.
+   * Feito = roteirizados das carretas já recebidos + backlog do romaneio já lido. O XPT fica de fora dos dois. Carreta ainda descarregando entra na proporção do que já desceu (≈).
+   * lendo = parte do backlog ainda sem leitura: não é falta, e a tela precisa dizer isso. */
+  function feitoDe(o, bm, mz) {
+    if (o.rec == null) return null;
+    var est = false, car = (o.sobra || 0), tudo = car;
+    o.lhs.forEach(function (i) { tudo += i.prev || 0; if (i.apur) car += i.prev || 0; else if (i.rec > 0 && i.pt > 0) { car += (i.prev || 0) * i.rec / i.pt; est = true; } });
+    var rot = mz ? mz.bk.ok + mz.bk.falta + mz.bk.resto : o.backlogRom || 0, bk = bm ? bm.n : 0;
+    return { n: Math.round(car + bk), car: Math.round(car), carMeta: tudo, bk: bk, bkMeta: rot, est: est, falta: mz ? mz.bk.falta : null, lendo: !rot ? 0 : mz && bm && bm.f === 'mesa' ? mz.bk.resto : Math.max(0, rot - bk) };
+  }
   function cards(cm) {
     var M = S.last || model(), out = {}; if (!M) return out;
     try { bindDash(M.day); } catch (_) {}
@@ -812,12 +874,13 @@
     M.ondas.forEach(function (o) {
       if (!o.loaded) return;
       var d = dashDe(M, o.id) || {}, rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan[o.id];
-      var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null;
+      var rt = rtOnda(rv, jw), b = jw && jw.bk != null ? jw.bk : null, mz = mesaDe(o.id);
       out[o.id] = { roteirizado: d.roteirizado != null ? d.roteirizado : (o.romaneio || null), rotArq: d.roteirizado != null, dashDe: dashTrocada(M, o.id),
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
         bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, amanha: jw ? jw.amanha : 0, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
-        recebido: o.rec != null ? o.rec : null, carretas: o.pedSPX != null ? o.pedSPX : null, bkParado: bkParado(bk) };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
+        recebido: o.rec != null ? o.rec : null, carretas: o.pedSPX != null ? o.pedSPX : null, bkParado: bkParado(bk),
+        carrOk: o.pedSPX != null && !o.parcial && o.lhs.every(function (i) { return i.pt != null; }), sobra: o.sobra || 0, nLh: o.lhs.length + o.faltaLeitura.length, okLh: o.lhs.filter(function (i) { return i.apur; }).length, mesa: mz, bkM: bkMelhor(b, mz), feito: feitoDe(o, bkMelhor(b, mz), mz) };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
     });
     return out;
   }
@@ -828,6 +891,6 @@
   setInterval(function () { try { inject(); var v = ['view-dashboard', 'view-descarga', 'view-xpt', 'view-inventario', 'view-romaneio'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); }); if (v && D() && C() && typeof C().overviewModel === 'function') render(); } catch (e) { console.warn('[GIA-ONDAS]', e); } }, 5000);
   setTimeout(function () { try { inject(); } catch (_) {} }, 3000);
 
-  global.GIA_ONDAS = { lhKey: compact, rotuloExc: function (o, M) { return excRotulo(o, dashDe(M, o.id)); }, pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolBind, poolPiso: poolPiso, bkPiso: bkPiso, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
+  global.GIA_ONDAS = { lhKey: compact, rotuloExc: function (o, M) { return excRotulo(o, dashDe(M, o.id)); }, pacotesDe: pacotesDe, bipStats: bipStats, bindPool: poolBind, poolPiso: poolPiso, bkPiso: bkPiso, mesaAt: function () { return MZ.at; }, cards: cards, salvarDashManual: salvarDashManual, gravarDash: gravarDash, recvOnda: recvOnda, xptHoje: xptHoje, model: model, render: render, iniciar: iniciar, tog: function (id, o) { S.ui.open[id] = !!o; }, ptot: ptot, state: S, xptPrevisto: function () { var M = S.last; if (!M || M.rt == null) return null; var rom = M.ondas.reduce(function (t, o) { return t + (o.recRom || 0); }, 0); return Math.max(0, M.rt - rom); }, xptReal: xptReal };
 
 })(typeof window !== 'undefined' ? window : globalThis);
