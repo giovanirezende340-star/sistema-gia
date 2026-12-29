@@ -4,6 +4,7 @@
  *   incorretos/<dia>/<VT>__<BR>  extensão: br, achadoEm, ops, nome, detectado, rotaCertaSpx, resultado{BUSCADO|NAO_BUSCADO_PROVISORIO}
  *                                extensão ou G.ia: rotaCerta e rotaCertaAt (romaneio), foraRomaneio, outraOnda, mesmaRota (valem até aparecer a rota certa)
  *                                G.ia: peguei{by,at}, salvamento{by,at}
+ *                                mesa: avisado{at,mesa,ops,nome} e avisoOrigem{...}, a 1ª vez que o aviso chegou na tela (quem usa é gia-avisos.js)
  *   vtRotas/<dia>/<pc>           extensão: rotas da VT [rota, AT, status, ops, nome, fim]
  *   incorretosDiag/<dia>/<pc>    extensão: rotas em conferência e quantos incorretos cada uma tem
  *   lmApiEstado/<dia>/<pc>       extensão: saúde da leitura (sessão do SPX)
@@ -129,7 +130,7 @@
     o.det = Date.parse(r.detectado || 0) || 0;
     // rota certa já tinha fechado quando o pacote foi achado: não há mais como buscar antes de finalizar (decidido aqui, sem esperar a extensão)
     o.jaSaiu = o.tipo === 'FINAL' && rc.fim > 0 && rc.fim * 1000 <= o.det;
-    o.sit = r.salvamento ? 'Levado ao salvamento' : res === 'BUSCADO' ? 'Resolvido (saiu na rota certa)' : r.peguei ? 'Peguei'
+    o.sit = res === 'BUSCADO' ? 'Resolvido (saiu na rota certa)' : r.salvamento ? 'Levado ao salvamento' : r.peguei ? 'Peguei'
       : o.jaSaiu ? 'Rota já saiu (tratar)' : res === 'NAO_BUSCADO_PROVISORIO' || o.tipo === 'FINAL' ? 'Não buscado' : o.tipo === 'FORA' ? 'Sem rota certa' : 'Pendente';
     o.aberto = o.sit === 'Pendente' || o.sit === 'Sem rota certa' || o.sit === 'Rota já saiu (tratar)';
     o.fimMs = r.salvamento ? r.salvamento.at : r.peguei ? r.peguei.at : (r.resultado && Date.parse(r.resultado.em || 0)) || 0;
@@ -233,7 +234,7 @@
     var list = all().filter(function (o) { return o.tipo === 'MESA' && normOps(o.destOps) === mine && o.sit === 'Pendente'; });
     if (!host) { host = doc.createElement('div'); host.id = 'inc-mesa-cards'; host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;display:flex;flex-direction:column;gap:10px;max-width:380px'; doc.body.appendChild(host); }
     var fresh = list.filter(function (o) { return !S.notified[o.key]; });
-    if (fresh.length) { fresh.forEach(function (o) { S.notified[o.key] = 1; }); beep(); }
+    if (fresh.length) { fresh.forEach(function (o) { S.notified[o.key] = 1; if (!o.r.avisado) fbdb().ref(base() + '/' + o.key + '/avisado').transaction(function (v) { return v ? undefined : { at: firebase.database.ServerValue.TIMESTAMP, mesa: m.mesa, ops: mine, nome: (o.rc && o.rc.nome) || '' }; }, null, false).catch(function () {}); }); beep(); }
     host.innerHTML = list.map(function (o) {
       return '<div style="background:rgba(30,41,59,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.35);color:#fff">' +
         '<div style="font-weight:700;margin-bottom:4px">📦 ' + esc(o.r.br) + ' foi bipado na ' + esc(o.ondeMesa || 'mesa não identificada') + ' (rota ' + esc(o.r.achadoEm) + ') por [ops' + esc(o.r.ops) + '] ' + esc(o.r.nome) + '.</div>' +
