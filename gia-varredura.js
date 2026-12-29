@@ -8,7 +8,7 @@
 (function (global) {
   'use strict';
   var NOME = { receb: 'Recebido no dia', rotas: 'Rotas conferidas', pacotes: 'Pacotes conferidos', faltantes: 'Faltantes nas rotas', incorretos: 'Pacotes incorretos', carretas: 'Carretas descarregadas', carretasPac: 'Pacotes das carretas descarregadas',
-    xpt: 'Pacotes em TO de XPT', xptSaiu: 'XPT que já saiu', piso: 'Rotas que não saíram', backlog: 'Backlog bipado', hub: 'Pacotes no hub inteiro', trat: 'Tratativas abertas', tickets: 'Tickets de avaria não resolvidos', liqSoc: 'Liquidação enviada ao SoC em 7 dias', onhold: 'On hold com recebimento pendente', tratDia: 'Registros de tratativa no dia', semRota: 'Recebidos sem rota', tos: 'TOs para o SoC', tosPac: 'Pacotes em TO para o SoC', autoadd: 'Auto add atribuídos no dia' };
+    xpt: 'Pacotes em TO de XPT', xptSaiu: 'XPT que já saiu', piso: 'Rotas que não saíram', backlog: 'Backlog bipado', hub: 'Pacotes no hub inteiro', trat: 'Tratativas abertas', tickets: 'Tickets de avaria não resolvidos', liqSoc: 'Liquidação enviada ao SoC em 7 dias', onhold: 'On hold com recebimento pendente', tratDia: 'Registros de tratativa no dia', semRota: 'Recebidos sem rota', noPiso: 'O que ficou no piso', tos: 'TOs para o SoC', tosPac: 'Pacotes em TO para o SoC', autoadd: 'Auto add atribuídos no dia' };
   var MOD = { inv: 'Inventário', aud: 'Gestão de Auditoria', prod: 'Produtividade', rep: 'Reporte de turno' };
   var S = { v: null, on: false, aberto: false, avisa: null, ped: null, and: null, mod: {}, abMod: {}, pede: false, erro: '' };
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, nf = function (n) { return Number(n).toLocaleString('pt-BR'); };
