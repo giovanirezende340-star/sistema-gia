@@ -707,7 +707,8 @@
     var v = MZ.v[id]; return v && v.rot.ok + v.rot.falta ? v : null;
   }
   /* backlog da onda: a leitura mais completa das duas, nunca a soma delas (é o mesmo pacote visto duas vezes) */
-  function bkMelhor(bip, mz) { var m = mz && mz.bk.ok + mz.bk.falta + mz.bk.resto ? mz.bk.ok : null; if (mz && m == null && !bip) return null; return m != null && m >= (bip || 0) ? { n: m, f: 'mesa' } : bip != null ? { n: bip, f: 'bipe' } : null; }
+  /* onda conferida nas mesas e sem backlog em rota: o bipe daquela hora é de outra onda ou de pacote sem rota, não conta nela */
+  function bkMelhor(bip, mz) { var m = mz && mz.bk.ok + mz.bk.falta + mz.bk.resto ? mz.bk.ok : null; if (mz && m == null) return null; return m != null && m >= (bip || 0) ? { n: m, f: 'mesa' } : bip != null ? { n: bip, f: 'bipe' } : null; }
   function poolBind() {
     var db = fbdb(), day = S.day; if (!db || !day || S.poolDay === day) return; S.poolDay = day; S.pool = null;
     if (S.poolOff) { try { S.poolOff(); } catch (_) {} }
@@ -865,7 +866,7 @@
     if (o.rec == null) return null;
     var est = false, car = (o.sobra || 0), tudo = car;
     o.lhs.forEach(function (i) { tudo += i.prev || 0; if (i.apur) car += i.prev || 0; else if (i.rec > 0 && i.pt > 0) { car += (i.prev || 0) * i.rec / i.pt; est = true; } });
-    var rot = mz ? mz.bk.ok + mz.bk.falta + mz.bk.resto : o.backlogRom || 0, bk = bm ? bm.n : 0;
+    var rot = mz ? mz.bk.ok + mz.bk.falta + mz.bk.resto : o.backlogRom || 0, bk = bm ? Math.min(bm.n, rot) : 0;      // bipe de backlog que não entrou em rota não é feito desta meta (PM de 28/12: 6 bipes, 0 no romaneio)
     return { n: Math.round(car + bk), car: Math.round(car), carMeta: tudo, bk: bk, bkMeta: rot, est: est, falta: mz ? mz.bk.falta : null, lendo: !rot ? 0 : mz && bm && bm.f === 'mesa' ? mz.bk.resto : ro ? Math.max(0, ro.n - (ro.conf || 0)) : Math.max(0, rot - bk) };
   }
   /* extensão 1.9.75: rom = { n, bip, conf } das linhas BACKLOG do romaneio, BR por BR (a lista não encolhe quando o pacote sai). Vem num total só:
