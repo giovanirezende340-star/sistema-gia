@@ -51,7 +51,7 @@
     ['Operadores', [['ops', 'Resumo dos operadores'], ['opslista', 'Tempo por operador']]],
     ['Faltas e veículos', [['faltas', 'Faltantes e removidos'], ['menos', 'Fechadas com falta'], ['faltasrotas', 'Rotas com falta'], ['veiculos', 'Veículos']]],
     ['Mesas e saída', [['mesas', 'Mesas agora'], ['docagem', 'Tempo de docagem'], ['docamesa', 'Docagem por mesa'], ['mobile', 'Mobile Hub'], ['mobrotas', 'Rotas do Mobile'], ['xpt', 'XPT'], ['xptcid', 'XPT por cidade']]],
-    ['Erros', [['avc', 'Avisos e correções'], ['avcpes', 'Quem corrigiu'], ['avcdias', 'Antes e depois']]]                                  // desenhadas por gia-avisos.js
+    ['Erros', [['avc', 'Avisos e correções'], ['avcpes', 'Quem foi buscar'], ['avcdias', 'Antes e depois']]]                                  // desenhadas por gia-avisos.js
   ];
   /* telas que já existiam: [sub-aba, nome, tela, grupo]. O código e o dado continuam no arquivo de origem; aqui a tela só abre no lugar da sub-aba.
    * Quem tem acesso a uma delas sem ter o módulo continua com o botão próprio no menu. */
@@ -61,7 +61,7 @@
     ['alertas', 'Alertas de tempo', 'view-auditoria-alertas', 'Telas de antes'], ['antigo', 'Monitor VT e lançar mesa', CASA, 'Telas de antes'], ['logs', 'Histórico de ações', 'view-logs', 'Telas de antes']
   ];
   var EXPLICA = {
-    avc: 'Erros da conferência que chegaram na mesa, quantos foram corrigidos e quantos ficaram.', avcpes: 'Quem levou o pacote para a rota certa.', avcdias: 'O aviso está fazendo menos pacote ficar para trás?',
+    avc: 'Erros da conferência que chegaram na mesa, quantos foram corrigidos e quantos ficaram.', avcpes: 'Quem buscou o pacote da sua rota e quem não marcou.', avcdias: 'O aviso está fazendo menos pacote ficar para trás?',
     vivo: 'O dia em números. Toque num cartão para ver o que há por trás dele.', avisos: 'O que está parado e precisa de alguém.', abertas: 'Rotas abertas nas mesas neste momento.',
     rotas: 'Todas as rotas do dia. Toque numa para ver os horários e os BRs.', poucos: 'AT com ' + POUCOS + ' pacotes ou menos.', ops: 'Tempo e resultado de quem confere.', opslista: 'Toque numa pessoa para ver as rotas dela.',
     faltas: 'O que faltou e o que foi tirado das rotas.', menos: 'Rotas que a mesa fechou com mais de ' + MENOS + ' pacotes a menos.', faltasrotas: 'Toque numa rota para ver os BRs.', veiculos: 'Tipo de carro que o SPX registrou em cada rota.', mesas: 'Mesas do SPX, ocupadas e livres.', docagem: 'Quanto tempo a mesa fica ocupada com cada rota.', docamesa: 'O tempo de docagem em cada mesa.',
