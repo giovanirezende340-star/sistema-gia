@@ -6,6 +6,7 @@
  *   giaFm/lmPend/tratDias/<dia> ou tratDia   quem tratou no dia, por OPS e nome (extensão 1.9.78; por dia na 1.9.80)
  *   giaFm/lmPend/agora         o que está no piso na hora do botão, cruzado com o romaneio do dia (extensão 1.9.83, pisoagora.js) · lmPend/tickets   avarias do dia
  *   giaFm/lmAud/<dia>/r              rotas do dia: removidos, faltantes, incorretos e faltantes do Mobile · giaFm/lmPend/onhold   endereço errado
+ * Reporte do dia inteiro (pedido do Giovani, 29/12/2026): número grande = mandados para roteirizar (lmNoPiso/rotas de dias seguintes), o backlog do reporte do analista; ao lado, os bipados no Parcel que ainda estão aqui (agora.bk). O reporte da manhã mostra só o que ficou no piso.
  * Botão "Puxar dados agora" (pedido do Giovani, 29/12/2026): GIA_VARR.pede('rep'); a extensão 1.9.83 relê no SPX só o que este reporte usa e responde em giaFm/lmPend/confMod/rep.
  * Única gravação: giaFm/lmTurnoReporte/<dia>/<turno>, quando a pessoa toca em Gravar, com quem gravou e a hora do servidor.
  * Cartão que nunca teve leitura fica escondido, na tela e na imagem, e aparece sozinho na primeira leitura válida (guardado neste aparelho).
@@ -57,7 +58,7 @@
     var err = null; Object.keys(turno || {}).forEach(function (k) { var v = turno[k]; if (v && v.erroAt && ms(v.erroAt) > (tos ? tos.t : 0) && (!err || v.erroAt > err.erroAt)) err = v; });
     return { n: JSON.parse(JSON.stringify(n)), ult: ult, erro: err ? { at: err.erroAt, msg: String(err.msg || 'erro') } : null };
   }
-  /* pedido do Giovani (29/12/2026): o fechamento leva o que ficou em aberto e quem tratou. x = [quem do dia, quem mais novo, vazio, tickets, varredura, rotas no piso (só a versão da extensão), on hold, rotas do dia, hora delas, no piso agora] */
+  /* pedido do Giovani (29/12/2026): o fechamento leva o que ficou em aberto e quem tratou. x = [quem do dia, quem mais novo, rotas que ainda não saíram, tickets, varredura, rotas no piso (só a versão da extensão), on hold, rotas do dia, hora delas, no piso agora] */
   function fecha(n, d, hoje, x) {
     var q = x[0] && x[0].pes != null ? x[0] : x[1] && x[1].dia === d ? x[1] : null, f = {};
     if (q) { f.quem = String(q.pes || '').split(',').filter(Boolean).slice(0, 30).map(function (l) { var a = l.split('|'); return [a[0], a[1] || '', Number(a[4]) || 0, Number(a[2]) || 0, Number(a[3]) || 0, Number(a[6]) || 0]; }); f.quemN = q.n || 0; f.quemAt = ms(q.at); if (q.fora) f.quemFora = q.fora; }
@@ -67,13 +68,22 @@
     }
     /* o que está no piso: leitura do botão (lmPend/agora). Sem ela, só o total da varredura do dia, sem divisão */
     var A = x[9], U = x[4];
-    if (A && A.dia === d && A.n != null) f.ficou = { n: A.n, at: ms(A.at), rot: A.rot || null, sem: A.sem ? A.sem.n : null, to: A.sit && A.sit.t || 0, dest: A.dest || {}, cid: A.cid || {}, nb: A.nb == null ? null : A.nb, nbDia: A.nbDia || '' };
-    else if (d === hoje && U && U.sit && dia(ms(U.at)) === d) f.ficou = { n: (U.sit.h || 0) + (U.sit.r || 0) + (U.sit.t || 0), at: ms(U.at), varr: 1 };
-    if (f.ficou) f.ficouN = f.ficou.n;
+    if (A && A.dia === d && A.n != null) f.ficou = { n: A.n, at: ms(A.at), rot: A.rot || null, sem: A.sem ? A.sem.n : null, to: A.sit && A.sit.t || 0, dest: A.dest || {}, cid: A.cid || {}, nb: A.nb == null ? null : A.nb, nbDia: A.nbDia || '', bk: A.bk || null, fora: A.fora || null, dev: A.dev || null };
+    else if (d === hoje && U && U.sit && dia(ms(U.at)) === d) f.ficou = { n: (U.sit.h || 0) + (U.sit.r || 0) + (U.sit.t || 0), at: ms(U.at), varr: 1, fora: U.nb && U.cont ? { n: (U.nb.h || 0) + (U.nb.r || 0) + (U.nb.t || 0) - (U.depois || 0) } : null, nbDia: U.cont && U.cont.dia || '' };
+    /* mandados para roteirizar: pacotes das rotas já criadas para os próximos dias (pedido do Giovani, 29/12/2026: é o backlog do reporte do analista) */
+    var Z = x[2], E = x[5]; if (d === hoje && Z && Z.l && dia(ms(E && E.at || Z.at)) === d) { var pz = [].concat(Z.l).filter(function (k) { return k && k.dia > d; }); if (pz.length) { f.rotz = pz.reduce(function (t, k) { return t + (Number(k.q) || 0); }, 0); f.rotzN = pz.length; f.rotzAt = ms(E && E.at || Z.at); } }
+    if (f.ficou && f.ficou.varr && f.ficou.fora) f.ficou.bk = { n: f.ficou.n - f.ficou.fora.n };
+    if (f.ficou) { f.ficouN = f.ficou.bk ? f.ficou.bk.n : f.ficou.n; if (f.ficou.dev) { f.dev = f.ficou.dev.n; f.devAt = f.ficou.at; } }
+    if (f.ficou && f.ficou.rot) f.prod = producao(d);
     rotas(f, x[7], x[8]);
     return Object.assign(n, JSON.parse(JSON.stringify(f)));
   }
   /* rotas do dia, com a mesma conta da Gestão de Auditoria: faltantes das conferidas, incorretos de todas. [total, Campo Grande, Mobile] */
+  /* quantos pacotes tem o romaneio do dia, cada BR uma vez. Só com o romaneio carregado neste aparelho; sem ele, 0 e a tela não mostra o total */
+  function producao(d) {
+    var u = new Set(), T = {}, rep = global.GIA_ROM_REPETIDO || {}; try { if (d === dia(Date.now())) T = global.GIA_INV_ROM().turnos || {}; } catch (_) {}
+    Object.keys(T).forEach(function (o) { if (!rep[o] && ((T[o] || {}).operationDay || d) === d) ((T[o] || {}).pacotes || []).forEach(function (p) { if (p && p.spxTn) u.add(String(p.spxTn).toUpperCase().trim()); }); }); return u.size;
+  }
   function rotas(f, R, est) {
     var l = Object.keys(R || {}).map(function (k) { return R[k] || {}; }), F = l.filter(function (r) { return r.s === 4; }); if (!F.length) return;
     var liso = function (t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); }, mob = function (r) { return CID.some(function (c) { return c[0] === liso(r.c); }); };
@@ -95,7 +105,7 @@
     S.busy = true; var alvo = S.dia, le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); };
     var seg = dia(Date.parse(alvo + 'T12:00:00-04:00') + D);      /* a leitura do dia seguinte ainda traz as contagens deste dia */
     Promise.all([le('giaFm/lmPiso/' + alvo), alvo < hoje ? le('giaFm/lmPiso/' + seg) : null, le('giaFm/lmTurno/' + alvo), le('giaFm/lmTurnoReporte/' + alvo), antes(le, alvo, 1),
-      Promise.all(['lmPend/tratDias/' + alvo, 'lmPend/tratDia', null, 'lmPend/tickets', 'lmPend/ultima', 'lmNoPiso/est', 'lmPend/onhold', 'lmAud/' + alvo + '/r', 'lmAud/' + alvo + '/est', 'lmPend/agora'].map(function (c, i) { return !c || i > 1 && i < 7 && alvo !== hoje ? null : le('giaFm/' + c).catch(function () { return null; }); }))]).then(function (r) {
+      Promise.all(['lmPend/tratDias/' + alvo, 'lmPend/tratDia', 'lmNoPiso/rotas', 'lmPend/tickets', 'lmPend/ultima', 'lmNoPiso/est', 'lmPend/onhold', 'lmAud/' + alvo + '/r', 'lmAud/' + alvo + '/est', 'lmPend/agora'].map(function (c, i) { return !c || i > 1 && i < 7 && alvo !== hoje ? null : le('giaFm/' + c).catch(function () { return null; }); }))]).then(function (r) {
       var u = contagens(alvo, [r[0], r[1]]).dia; return u && u < alvo ? le('giaFm/lmTurno/' + u).then(function (v) { return r.concat([v]); }) : r.concat([null]);
     }).then(function (r) {
       S.busy = false; if (alvo !== S.dia) { S.at = 0; carrega(); return; }
@@ -113,7 +123,7 @@
   function muda(f) { var k = chave(), g = gravado(), r = S.rasc[k]; if (!r) { r = S.rasc[k] = ficha(); r.base = g ? g.at : 0; } f(r); S.st = ''; S.conflito = null; guarda(); }
   /* reporte já gravado mostra os números da hora em que foi gravado; a leitura nova só entra se a pessoa pedir */
   function numeros() { var g = gravado(), r = S.rasc[chave()]; return g && g.num && !(r && r.novo) ? g.num : S.num || {}; }
-  var CONTA = ['tos', 'pac', 'desc', 'quemN', 'ficouN', 'ava', 'end', 'rem', 'fal', 'inc'];
+  var CONTA = ['tos', 'pac', 'desc', 'quemN', 'ficouN', 'rotz', 'dev', 'ava', 'end', 'rem', 'fal', 'inc'];
   function mudouLeitura() { var g = gravado(), r = S.rasc[chave()]; return !!(g && g.num && S.num && !(r && r.novo) && CONTA.some(function (k) { return S.num[k] != null && S.num[k] !== g.num[k]; })); }
 
   /* cartões: [título, valor, detalhe, hora da leitura, destaque, contagem de onde veio] — os mesmos na tela e na imagem */
@@ -144,19 +154,36 @@
   function grupos(n) {
     var cgmb = function (p) { return p ? 'Campo Grande ' + nf(p[1]) + ' · Mobile ' + nf(p[2]) : ''; }, P = n.ficou, l = [];
     var junta = function (a) { return a.filter(function (x) { return x[0]; }).map(function (x) { return nf(x[0]) + ' ' + x[1]; }).join(' · '); };
-    var cid = function (p) { return Object.keys(P.cid).filter(function (k) { return k.indexOf(p) === 0; }).sort(function (a, b) { return P.cid[b] - P.cid[a]; }).slice(0, 5).map(function (k) { var x = k.slice(p.length); return (XPT[x] || (CID.filter(function (c) { return c[0] === x; })[0] || [])[1] || x) + ' ' + nf(P.cid[k]); }).join(' · '); };
-    if (P) {
+    var cid = function (p) { var C = P.bk && P.bk.cid || P.cid || {}; return Object.keys(C).filter(function (k) { return k.indexOf(p) === 0; }).sort(function (a, b) { return C[b] - C[a]; }).slice(0, 5).map(function (k) { var x = k.slice(p.length); return (XPT[x] || (CID.filter(function (c) { return c[0] === x; })[0] || [])[1] || x) + ' ' + nf(C[k]); }).join(' · '); };
+    /* "Dia inteiro": o número grande é o que foi mandado para roteirizar, e o bipado no Parcel vem ao lado. "Da meia-noite às 9h": o que ficou no piso, sem falar em Parcel.
+     * O que o SPX diz estar no hub e ninguém bipou não entra no reporte (decisão do Giovani, 29/12/2026): fica na Visão do inventário */
+    var K = P && P.bk, fim = S.turno !== 'T1', cd = P && P.nbDia ? ' de ' + dbr(P.nbDia).slice(0, 5) : '', Z = fim && n.rotz != null;
+    if (Z) l.push(['Mandados para roteirizar', n.rotz, 'em ' + nf(n.rotzN) + (n.rotzN === 1 ? ' rota' : ' rotas') + ' que ainda vão sair', n.rotzAt, 1]);
+    if (!fim && P && P.rot) {
+      /* manhã: ninguém bipou o Parcel ainda. O número grande é da produção do dia: os do romaneio de hoje que continuam no hub (pedido do Giovani, 29/12/2026, 21:27) */
+      var M = P.rot, G = K || P.dest || {}, por = junta([[M.c, 'não couberam'], [M.f, 'faltantes'], [M.x, 'retirados'], [M.r, 'em rota que não saiu'], [M.s, 'sem motivo']]);
+      l.push(['Ficou no piso', M.n, (n.prod ? 'de ' + nf(n.prod) + ' do romaneio' : 'do romaneio de hoje') + (por ? ': ' + por : ''), P.at, 1],
+        ['Sem rota', K ? K.sem || 0 : P.sem, 'no hub e fora do romaneio de hoje', P.at], ['XPT no backlog', G.XPT || 0, cid('XPT-'), P.at], ['Mobile no backlog', G.MB || 0, cid('MB-'), P.at]);
+    } else if (K) {
+      var novo = K.novo ? ', com ' + nf(K.novo) + ' que chegaram depois' : '';
+      l.push(fim ? ['Bipados no Parcel', K.n, 'na contagem' + cd + ' e ainda aqui' + novo, P.at, Z ? 0 : 1] : ['Ficou no piso', K.n, 'até a hora da leitura' + novo, P.at, 1]);
+      if (!P.varr) {
+        l.push(['XPT no backlog', K.XPT || 0, cid('XPT-'), P.at], ['Mobile no backlog', K.MB || 0, cid('MB-'), P.at]);
+        if (K.rot && !Z) l.push(['Roteirizados que ficaram', K.rot.n, junta([[K.rot.c, 'não couberam'], [K.rot.f, 'faltantes'], [K.rot.x, 'retirados'], [K.rot.r, 'em rota que não saiu'], [K.rot.s, 'sem motivo']]), P.at], ['Sem rota', K.sem || 0, 'fora do romaneio de hoje', P.at]);
+        if (K.OUTRO) l.push(['Outro hub', K.OUTRO, 'com destino fora daqui', P.at]);
+      }
+    } else if (P) {
       var R = P.rot, D = P.dest || {}; l.push(['Ficou no piso', P.n, R ? 'total = ' + nf(R.n) + ' do romaneio de hoje + ' + nf(P.sem) + ' sem rota' : P.varr ? 'pela varredura; toque em Puxar para dividir' : 'sem romaneio do dia para dividir', P.at, 1]);
       if (R) { l.push(['Sem rota', P.sem, 'fora do romaneio de hoje' + (P.to ? ', com ' + nf(P.to) + ' já em TO' : ''), P.at]);
         l.push(['Roteirizados que ficaram', R.n, junta([[R.c, 'não couberam'], [R.f, 'faltantes'], [R.x, 'retirados'], [R.r, 'em rota que não saiu'], [R.s, 'sem motivo']]), P.at]); }
       if (!P.varr) { l.push(['Mobile no backlog', D.MB || 0, cid('MB-'), P.at], ['XPT no backlog', D.XPT || 0, cid('XPT-'), P.at], ['Outro hub', D.OUTRO || 0, 'com destino fora daqui', P.at]);
         if (P.nb != null) l.push(['Missing', P.nb, 'no hub pelo sistema e não bipados na contagem' + (P.nbDia ? ' de ' + dbr(P.nbDia).slice(0, 5) : ''), P.at]); }
     }
-    var m = [['Faltantes nas rotas', n.fal, cgmb(n.falP), n.rotAt], ['Removidos das rotas', n.rem, nf(n.nc) + ' não couberam no veículo · ' + nf(n.ou) + ' só retirados', n.rotAt], ['Incorretos nas rotas', n.inc, cgmb(n.incP), n.rotAt],
+    var m = [['Devolução dos motoristas', n.dev, 'voltaram da rota e o hub recebeu hoje', n.devAt], ['Faltantes nas rotas', n.fal, cgmb(n.falP), n.rotAt], ['Removidos das rotas', n.rem, nf(n.nc) + ' não couberam no veículo · ' + nf(n.ou) + ' só retirados', n.rotAt], ['Incorretos nas rotas', n.inc, cgmb(n.incP), n.rotAt],
       ['Endereço errado', n.end, 'on hold com esse motivo, ainda sem receber', n.endAt], ['Avarias', n.ava, 'tickets criados no dia' + (n.avaAb != null ? ' · ' + nf(n.avaAb) + (n.avaAb === 1 ? ' avaria' : ' avarias') + ' em aberto' : ''), n.avaAt],
       ['TOs para o SoC', n.tos, n.pac ? nf(n.pac) + ' pacotes · ' + nf(n.desc) + ' de liquidação' : 'nenhuma fechada no dia', n.tosAt]];
     var hoje = n.dia === dia(Date.now()); m = m.filter(function (c) { if (c[1] != null) { if (!veio[c[0]]) { veio[c[0]] = 1; try { global.localStorage.setItem(VEIO, JSON.stringify(veio)); } catch (_) {} } return true; } if (!hoje || !veio[c[0]]) return false; c[2] = 'sem leitura'; c[3] = 0; return true; });
-    return [{ t: 'Ficou no piso', d: l.length > 1 ? 'As partes já estão dentro do total. O mesmo pacote pode aparecer em mais de uma.' : '', c: l }, { t: 'Movimento do dia, desde 00:00', d: 'Não se soma ao piso.', c: m }].filter(function (g) { return g.c.length; });
+    return [{ t: K || Z ? 'Backlog' : 'Ficou no piso', d: l.length < 2 ? '' : Z || !fim && P && P.rot ? 'Os cartões não se somam: o mesmo pacote pode estar em mais de um.' : 'As partes já estão dentro do total. O mesmo pacote pode aparecer em mais de uma.', c: l }, { t: 'Movimento do dia, desde 00:00', d: 'Não se soma ao backlog.', c: m }].filter(function (g) { return g.c.length; });
   }
   /* até que hora o reporte conta: a leitura mais antiga entre os números que ele traz */
   function ate(n) { var h = [n.ficou && n.ficou.at, n.rotAt, n.tosAt].filter(Boolean); return h.length && dia(Math.min.apply(null, h)) === n.dia ? Math.min.apply(null, h) : 0; }
@@ -170,13 +197,13 @@
   }
 
   /* ---------- puxar do SPX na hora ---------- */
-  var REP = [1, 9, 83], VR = function () { return global.GIA_VARR || null; };
+  var REP = [1, 9, 87], VR = function () { return global.GIA_VARR || null; };
   function velhaExt() { var a = String(S.ver || '').split('.').map(Number); if (a.length < 3) return false; for (var i = 0; i < 3; i++) if (a[i] !== REP[i]) return a[i] < REP[i]; return false; }
   function puxar() {
     var v = VR(); if (!v || !v.rep || S.dia !== dia(Date.now())) return '';
     var x = v.rep(function () { redesenha(); }), t = 'Relê no SPX os números deste reporte.';
     if (x.st === 'ok' && x.at > (S.puxAt || 0)) { S.puxAt = x.at; S.at = 0; }      /* chegou leitura nova: relê o banco uma vez */
-    if (velhaExt()) return av('Para puxar os dados na hora, instale a extensão 1.9.83 no PC do LM. Ele está com a ' + esc(S.ver) + '.');
+    if (velhaExt()) return av('Para puxar os dados na hora, instale a extensão 1.9.87 no PC do LM. Ele está com a ' + esc(S.ver) + '.');
     if (x.st === 'indo') t = 'Lendo no SPX' + (x.passos ? ', parte ' + Math.min(x.passo + 1, x.passos) + ' de ' + x.passos : ', esperando o PC do LM') + '. Leva alguns minutos.';
     else if (x.err) t = esc(x.err);
     else if (x.ocupado) t = 'Outra varredura foi pedida e ainda não começou. Espere um instante.';
