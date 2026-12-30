@@ -35,9 +35,8 @@
     #login-screen {
       position: fixed; inset: 0; z-index: 9999;
       display: flex; align-items: center; justify-content: center;
-      background: radial-gradient(circle at 50% 45%, #0c162d 0%, #04070f 100%);
     }
-    #neural-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #neural-canvas { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }   /* atrás do login e do painel */
     .login-card {
       position: relative; z-index: 2; width: 410px; max-width: 92vw;
       background: rgba(10, 17, 34, 0.56);
@@ -90,7 +89,7 @@
 
 
     #mesa-quem { min-height: 34px; font-size: 12.5px; color: #cbd5e1; text-align: left; margin-bottom: 10px; line-height: 1.4; }
-    #painel { display: none; min-height: 100vh; padding: 18px; background: #070d1d center/cover fixed no-repeat; }
+    #painel { display: none; position: relative; z-index: 1; min-height: 100vh; padding: 18px; }
     .dentro { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .cx { background: rgba(10, 17, 34, 0.86); border: 1px solid rgba(186, 230, 253, 0.2); border-radius: 16px; padding: 18px; }
     .topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -116,8 +115,8 @@
   </style>
 </head>
 <body>
+<canvas id="neural-canvas" aria-hidden="true"></canvas>
 <div id="login-screen">
-  <canvas id="neural-canvas"></canvas>
   <form class="login-card" id="mesa-form">
     <div class="brand-badge"><img src="gia-logo.svg" alt="" width="70" height="70" /></div>
     <h1>G.ia</h1>
@@ -142,8 +141,8 @@
   <section class="cx convite"><p><b>Quer aprender?</b> Faça o curso do G.ia. <span id="curso-nota">Só precisa do seu OPS e de uma senha.</span></p><a class="btn btn-secondary btn-sm" href="curso.html#cadastro" target="_blank" rel="noopener">Quero aprender</a></section>
   <section class="cx"><h2 id="t-feitas"></h2><div class="rolar" id="feitas"></div></section>
 </div></main>
-<script src="gia-fundo.js?v=1"></script>
-<script src="gia-duvidas.js?v=3"></script>
+<script src="gia-fundo.js?v=2"></script>
+<script src="gia-duvidas.js?v=4"></script>
 <script>
 /* Página só da mesa: entra com mesa + OPS e não carrega o resto do G.ia. Leve para PC de 2 GB.
  * Cada mesa lê SÓ o espaço do próprio OPS, gravado pela extensão:
@@ -287,7 +286,7 @@
   }
   function abrir() {
     var d = dig(S.ses.ops); buscarNome(d); ouvirMeu(d); if (S.meuDe === d && !S.meu && S.gVt) geral();
-    try { $('painel').style.backgroundImage = 'linear-gradient(rgba(7,13,29,.35),rgba(7,13,29,.35)),url(' + $('neural-canvas').toDataURL('image/jpeg', 0.8) + ')'; } catch (_) {}   // fundo igual, parado, para não pesar
+    if (window.GIA_FUNDO) GIA_FUNDO.mesa();   // o mesmo fundo do login segue animado atrás do painel, em ritmo leve
     $('login-screen').style.display = 'none'; $('painel').style.display = 'block'; tela();
   }
   function sair(tirado) {
