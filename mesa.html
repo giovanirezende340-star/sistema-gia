@@ -107,7 +107,7 @@
     .buscar b { font-size: 17px; } .buscar p { font-size: 14px; margin-top: 4px; }
     .separar { border: 1px solid #f59e0b; background: rgba(69, 40, 5, 0.72); }
     .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(245, 158, 11, .3); }
-    .sep b { font-size: 17px; } .sep p { font-size: 14px; margin-top: 4px; } .sep .dest { color: #fcd34d; }
+    .sep b { font-size: 17px; } .sep p { font-size: 14px; margin-top: 4px; } .sep .dest, .cx .dest { color: #fcd34d; } .separar h2 { font-size: 16px; color: #fff; } .velhos { border-color: rgba(245, 158, 11, .35); background: rgba(10, 17, 34, .86); }
     .sep > div, .buscar > div { flex: 1; min-width: 210px; }
     .sep p .quem, .buscar p .quem { font-size: 17px; color: #fff; }
     .sep-gr { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 14px; } .sep-gr h3 { font-size: 15px; color: #fcd34d; margin: 0; }
@@ -143,6 +143,7 @@
   <section class="cx" id="duvida"></section>
   <section class="cx convite"><p><b>Quer aprender?</b> Faça o curso do G.ia. <span id="curso-nota">Só precisa do seu OPS e de uma senha.</span></p><a class="btn btn-secondary btn-sm" href="curso.html#cadastro" target="_blank" rel="noopener">Quero aprender</a></section>
   <section class="cx"><h2 id="t-feitas"></h2><div class="rolar" id="feitas"></div></section>
+  <div id="antigos" style="display:contents"></div>
 </div></main>
 <script src="gia-fundo.js?v=2"></script>
 <script src="gia-duvidas.js?v=4"></script>
@@ -330,13 +331,18 @@
       return '<div class="rota">' + esc(x.g) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(x.n) + '</b> de <b>' + nf(x.tot) + '</b> pacotes</span><span>faltam <b>' + (x.tot ? nf(Math.max(0, x.tot - (x.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(x.x) + '</b></span><span>tempo <b data-ini="' + x.i + '">—</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>'); relogio();
     por('prox', e && e.prox && !velha ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">' + (e && e.prox ? 'Leitura parada: a próxima rota pode ter mudado.' : e ? 'O SPX não mostra próxima rota para você agora.' : 'A próxima rota ainda não está sendo lida do SPX para esta mesa.') + '</p>');
     var busca = buscas(d, agora);
-    por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b>Buscar ' + (dig(o.r.ops) !== d && mesaDe(o.r.ops) ? 'na ' + esc(mesaDe(o.r.ops)) + ': ' : '') + esc(o.r.br) + '</b><p>' + (dig(o.r.ops) === d ? 'Você bipou' : pessoa(o.r.ops, o.r.nome) + ', bipou') + ' na rota ' + esc(o.r.achadoEm) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
+    por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b><span class="dest">' + esc(o.r.rota) + '</span> · Buscar ' + (dig(o.r.ops) !== d && mesaDe(o.r.ops) ? 'na ' + esc(mesaDe(o.r.ops)) + ': ' : '') + esc(o.r.br) + '</b><p>' + (dig(o.r.ops) === d ? 'Você bipou' : pessoa(o.r.ops, o.r.nome) + ', bipou') + ' na rota ' + esc(o.r.achadoEm) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
     var sep = separar(d);
+    /* no alto só o que foi bipado na rota aberta agora; o que é de rota já terminada desce para o fim da página (pedido do Giovani, 30/12/2026) */
     var GR = ['Dá tempo: a rota certa está aberta', 'Guarde separado', 'A rota já fechou: entregue ao líder'];
+    function linha(o) { return '<div class="sep"><div><b>' + esc(o.r.br) + '</b><p>Bipado na ' + esc(o.r.achadoEm) + '. ' + o.t + '</p></div><button class="btn btn-secondary" data-separei="' + esc(o.k) + '">' + (o.gr === 2 ? 'Entreguei' : 'Separei') + '</button></div>'; }
     var naTela = sep.filter(function (o) { return !busca.some(function (x) { return x.k === o.k; }); });      // o que já está em "Buscar" não repete aqui
-    por('separar', naTela.length ? '<div class="cx separar"><h2>Pacotes que você bipou e são de outra rota (' + naTela.length + ')</h2>' + GR.map(function (t, i) {
-      var l = naTela.filter(function (o) { return o.gr === i; }); if (!l.length) return '';
-      return '<div class="sep-gr"><h3>' + t + ' (' + l.length + ')</h3>' + (i === 2 && l.length > 1 ? '<button class="btn btn-secondary" data-separei="' + esc(l.map(function (o) { return o.k; }).join(',')) + '">Entreguei os ' + l.length + '</button>' : '') + '</div>' + l.map(function (o) { return '<div class="sep"><div><b>' + esc(o.r.br) + '</b><p>' + o.t + ' Bipado na ' + esc(o.r.achadoEm) + '.</p></div><button class="btn btn-secondary" data-separei="' + esc(o.k) + '">' + (i === 2 ? 'Entreguei' : 'Separei') + '</button></div>'; }).join('');
+    var daqui = [], velhos = []; naTela.forEach(function (o) { (agora.some(function (x) { return nat(x.at) === nat(o.r.at); }) ? daqui : velhos).push(o); });
+    var nomes = daqui.map(function (o) { return o.r.achadoEm; }).filter(function (g, i, l) { return l.indexOf(g) === i; });
+    por('separar', daqui.length ? '<div class="cx separar"><h2>Você bipou agora na <span class="dest">' + esc(nomes.join(', ')) + '</span> e é de outra rota (' + daqui.length + ')</h2>' + daqui.map(linha).join('') + '</div>' : '');
+    por('antigos', velhos.length ? '<div class="cx separar velhos"><h2>De rotas que você já terminou (' + velhos.length + ')</h2>' + GR.map(function (t, i) {
+      var l = velhos.filter(function (o) { return o.gr === i; }); if (!l.length) return '';
+      return '<div class="sep-gr"><h3>' + t + ' (' + l.length + ')</h3>' + (i === 2 && l.length > 1 ? '<button class="btn btn-secondary" data-separei="' + esc(l.map(function (o) { return o.k; }).join(',')) + '">Entreguei os ' + l.length + '</button>' : '') + '</div>' + l.map(linha).join('');
     }).join('') + '</div>' : '');
     var sepNovo = sep.filter(function (o) { return !S.avisados['s' + o.k]; }); if (sepNovo.length) { sepNovo.forEach(function (o) { S.avisados['s' + o.k] = 1; }); if (!busca.length) som(1); }
     busca.forEach(function (o) { marcar(o.k, 'avisado'); }); sep.forEach(function (o) { marcar(o.k, 'avisoOrigem'); });
@@ -351,7 +357,7 @@
   var fixa = dig(new URLSearchParams(location.search).get('mesa')); if (fixa >= 1 && fixa <= 30) $('mesa').value = 'Mesa ' + String(Number(fixa)).padStart(2, '0');
   $('mesa-form').onsubmit = entrar; $('ops').oninput = function () { $('erro').style.display = 'none'; quem(); }; $('mesa').onchange = quem; $('b-som').onclick = som; $('b-sair').onclick = function () { sair(); };
   $('buscar').onclick = function (ev) { var b = ev.target.closest('[data-pegou]'); if (!b || !banco) return; b.disabled = true; var ch = b.dataset.pegou; banco.ref('giaFm/incorretos/' + S.dia + '/' + ch + '/peguei').set({ by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }).then(function () { S.pegos[ch] = 1; tela(); }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); }); };
-  $('separar').onclick = function (ev) { var b = ev.target.closest('[data-separei]'); if (!b) return; b.dataset.separei.split(',').forEach(function (k) { S.separados[k] = 1; }); try { sessionStorage.setItem('GIA_MESA_SEPARADOS', JSON.stringify({ dia: S.dia, k: S.separados })); } catch (_) {} tela(); };   // só tira da tela desta mesa: a outra continua avisada até o "Peguei"
+  $('separar').onclick = $('antigos').onclick = function (ev) { var b = ev.target.closest('[data-separei]'); if (!b) return; b.dataset.separei.split(',').forEach(function (k) { S.separados[k] = 1; }); try { sessionStorage.setItem('GIA_MESA_SEPARADOS', JSON.stringify({ dia: S.dia, k: S.separados })); } catch (_) {} tela(); };   // só tira da tela desta mesa: a outra continua avisada até o "Peguei"
   try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops), id: g.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; } catch (_) {}
   function conectar() {
     if (!window.firebase) { S.online = false; tela(); $('erro').textContent = 'Sem conexão com o G.ia. Verifique a internet e recarregue.'; $('erro').style.display = 'block'; return; }
