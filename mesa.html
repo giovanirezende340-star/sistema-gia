@@ -210,7 +210,7 @@
       var r = o.r, c = certaDe(r), v = c.g && linhas().filter(function (x) { return c.at ? nat(x[1]) === c.at : x[0] === c.g; })[0], g = '<b class="dest">' + esc(c.g) + '</b>';
       o.t = !c.g ? (r.outraOnda ? 'É de outra onda: ' + esc(r.outraOnda) + '. Guarde separado.' : r.mesmaRota ? 'O romaneio diz que é desta rota. Confira com o líder.' : r.foraRomaneio ? 'Não está no romaneio até agora. Entregue ao líder.' : 'Procurando a rota certa. Deixe separado.')
         : !v || v[2] < 2 ? 'É da rota ' + g + ', que ainda não abriu. Guarde separado: quando abrir, esta tela diz para qual mesa levar.'
-        : v[2] === 4 ? 'É da rota ' + g + ', que já finalizou' + na(v[3]) + pessoa(v[3], v[4]) + '.'
+        : v[2] === 4 ? 'É da rota ' + g + ', que já finalizou' + na(v[3]) + pessoa(v[3], v[4]) + '. Entregue ao líder.'
         : 'É da rota ' + g + ', aberta agora' + na(v[3]) + pessoa(v[3], v[4]) + '.' + (mesaDe(v[3]) ? '' : ' Pergunte ao líder onde essa pessoa está.');
       o.gr = c.g && v && v[2] === 4 ? 2 : c.g && v && v[2] === 2 ? 0 : 1;       // 0 = levar agora; 1 = guardar; 2 = a rota já fechou
       o.rota = c.g; o.para = o.gr === 0 ? dig(v[3]) : '';
