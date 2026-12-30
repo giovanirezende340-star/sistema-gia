@@ -53,7 +53,7 @@
     var c = { n: l.length, ok: 0, ficou: 0, tarde: 0, sem: 0, aberto: 0, semres: 0, av: 0, okAv: 0, ficAv: 0, peg: 0, pisoLido: 0, piso: 0 };
     l.forEach(function (o) {
       c[o.t]++; if (o.av) c.av++; if (o.t === 'ok' && o.av) c.okAv++; if (o.t === 'ficou' && o.av) c.ficAv++; if (o.t === 'ficou' && o.r.peguei) c.peg++;
-      if ((o.t === 'ficou' || o.t === 'tarde') && o.r.piso) { c.pisoLido++; if (o.r.piso.s) c.piso++; }
+      if ((o.t === 'ficou' || o.t === 'tarde') && o.r.piso) { c.pisoLido++; if (o.r.piso.s && o.r.piso.s !== 'v') c.piso++; }
     });
     c.fim = c.ok + c.ficou + c.tarde; return c;
   }
@@ -92,7 +92,7 @@
   function tabErros(l, vazio) {
     var a = l.slice().sort(function (x, y) { return y.det - x.det; });
     return tab(['BR', 'Bipado em', 'Quem bipou', 'Rota certa', 'Achado', 'Aviso na mesa', 'Resultado', 'Tempo'], a.slice(0, 150).map(function (o) {
-      var x = ROT[o.t]; return [global.GIA_INV_PISO && GIA_INV_PISO.br ? GIA_INV_PISO.br(o.r.br) : '<b>' + esc(o.r.br) + '</b>', esc(o.r.achadoEm || '—'), quem(o.r.ops, o.r.nome), esc(o.certa || '—') + (o.ops ? '<br><small>' + quem(o.ops, o.nome) + '</small>' : ''), hm(o.det), o.av ? hm(o.av) : '—', '<span style="color:' + x[1] + ';font-weight:700">' + (o.r.salvamento && o.t === 'ficou' ? 'Levado ao salvamento' : x[0]) + '</span>' + ((o.t === 'ficou' || o.t === 'tarde') && o.r.piso ? '<br><small>' + (o.r.piso.s ? 'ainda no hub na varredura' : 'não estava no hub na varredura: localizar') + '</small>' : '') + (o.t === 'ficou' && o.r.peguei ? '<br><small>marcou Peguei, o SPX não confirmou</small>' : ''), dur(o.tempo)];
+      var x = ROT[o.t]; return [global.GIA_INV_PISO && GIA_INV_PISO.br ? GIA_INV_PISO.br(o.r.br) : '<b>' + esc(o.r.br) + '</b>', esc(o.r.achadoEm || '—'), quem(o.r.ops, o.r.nome), esc(o.certa || '—') + (o.ops ? '<br><small>' + quem(o.ops, o.nome) + '</small>' : ''), hm(o.det), o.av ? hm(o.av) : '—', '<span style="color:' + x[1] + ';font-weight:700">' + (o.r.salvamento && o.t === 'ficou' ? 'Levado ao salvamento' : x[0]) + '</span>' + ((o.t === 'ficou' || o.t === 'tarde') && o.r.piso ? '<br><small>' + (o.r.piso.s === 'v' ? 'voltou da rota e o hub ainda não recebeu' : o.r.piso.s ? 'ainda no hub na varredura' : 'não estava no hub na varredura: localizar') + '</small>' : '') + (o.t === 'ficou' && o.r.peguei ? '<br><small>marcou Peguei, o SPX não confirmou</small>' : ''), dur(o.tempo)];
     }), vazio) + (a.length > 150 ? nota('Mostrando os 150 mais recentes de ' + nf(a.length) + '. A lista inteira está em Incorretos.') : '');
   }
 
