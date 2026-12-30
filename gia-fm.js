@@ -7,15 +7,7 @@
   const doc = document;
   const CFG_KEY = 'gia_fm_cfg_v1';
   const WAVES = ['AM1', 'AM2', 'PM'];
-  const ALL_VIEWS = [
-    ['view-fm', 'FM (First Mile)'], ['view-fm-ritmo', 'Ritmo FM (Recebimento & Carregamento)'], ['view-radar', 'Radar G.ia (alertas)'], ['view-reportes-ia', 'Reportes IA (só Admin/Gestor)'], ['view-estudos', 'Estudos & Assistente'], ['view-reporte-diario', 'Reporte Diário'], ['view-fm-extensao', 'Extensão & Instruções'],
-    ['view-dashboard', 'Visão Geral do Dia'], ['view-rotas', 'Rotas & Gaiolas'], ['view-recebimento', 'Recebimento (Meta & Ritmo)'],
-    ['view-coleta', 'Coleta de Volumosos'], ['view-realocar', 'Realocar (Não Coube)'], ['view-salvamento', 'Salvamento / Etiqueta PDF'],
-    ['view-mapa', 'Mapa Estilo Circuit'], ['view-auditoria', 'Monitor VT e Mesas'], ['view-auditoria-live', 'Mesas & Rotas ao Vivo'],
-    ['view-auditoria-operadores', 'Operadores & Histórico'], ['view-auditoria-alertas', 'Alertas de Tempo & Pacotes'],
-    ['view-salvamento-pacotes', 'Salvamento de Pacotes'], ['view-logs', 'Histórico & Rastreabilidade'], ['view-historico', 'Histórico por Data'],
-    ['view-romaneio', 'Importar / Exportar Dia'], ['view-config', 'Configurações (raio, capacidade)'], ['view-idioma', 'Idioma']
-  ];
+  const MOD = global.GIA_MODULOS;      // módulos, funções e nomes das telas: gia-modulos.js
 
   /* ---------------- utilitários ---------------- */
   const $ = (id) => doc.getElementById(id);
@@ -52,13 +44,25 @@
 
   /* ---------------- Firebase (mesmo projeto do G.ia; login anônimo) ---------------- */
   let fbReady = null;
+  /* a tela diz uma pessoa e o banco vê outra conta (ou nenhuma): volta ao login e explica, em vez de seguir sem permissão */
+  let vigiando = false;
+  function vigiaConta(au) {
+    if (vigiando || typeof au.onAuthStateChanged !== 'function') return; vigiando = true;
+    au.onAuthStateChanged((us) => {
+      const u = user(); if (!u || !u.cloud || (us && !us.isAnonymous)) return;
+      try { global.sair(); } catch (_) { return; }
+      const m = $('login-error'); if (m) { m.textContent = 'Seu login caiu neste navegador. Entre de novo.'; m.style.display = 'block'; }
+    });
+  }
   function fb() {
     if (fbReady) return fbReady;
     fbReady = (async () => {
       if (!global.firebase) throw new Error('Firebase indisponível');
       if (!firebase.apps.length) firebase.initializeApp(GIA_FIREBASE_CONFIG);
-      /* espera o Firebase restaurar o login guardado antes de decidir entrar como anônimo */
-      const au0 = firebase.auth(); if (typeof au0.onAuthStateChanged === 'function') await new Promise((res) => { let done = false; const off = au0.onAuthStateChanged(() => { if (done) return; done = true; try { off(); } catch (_) {} res(); }); setTimeout(() => { if (!done) { done = true; res(); } }, 6000); });
+      /* espera o Firebase restaurar o login guardado, sem prazo, antes de decidir entrar como anônimo.
+       * Com prazo de 6 s, PC lento (medido: 20 s) trocava a conta da pessoa por uma anônima. */
+      const au0 = firebase.auth(); if (typeof au0.onAuthStateChanged === 'function') await new Promise((res) => { let off = null, foi = false; off = au0.onAuthStateChanged(() => { if (foi) return; foi = true; setTimeout(() => { try { off(); } catch (_) {} }, 0); res(); }); });
+      vigiaConta(au0);
       if (!firebase.auth().currentUser) await firebase.auth().signInAnonymously();
       return firebase.database();
     })().catch((e) => { fbReady = null; throw e; });
@@ -86,22 +90,24 @@
     const dica = !us || us.isAnonymous ? 'O login do banco caiu: saia e entre de novo.' : admin ? 'A conta é de administrador, mas a regra do banco recusou.' : 'O banco não reconhece esta conta como administrador.';
     return `${dica} Mande um print desta mensagem. [conta: ${conta} · perfil no banco: ${perfil} · lista de acessos: ${lista} · parou ao ${(e && e.etapa) || '—'}]`;
   }
-  async function fbListen(path, cb) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val())); }
+  async function fbListen(path, cb, erro) { const d = await fb(); d.ref(path).on('value', (s) => cb(s.val()), erro || (() => {})); }
 
   /* ---------------- Contas reais (Firebase Authentication) ----------------
    * Cada pessoa tem uma conta de e-mail/senha derivada do OPS (ops123 -> ops123@gia.local).
    * giaUid/<uid> = chave do OPS; giaProfiles/<chave> = perfil e permissões (só o ADMIN grava);
    * giaLogin/<chave> = {v} versão da conta (sobe quando a senha é redefinida). */
-  const loginEmail = (key, v) => `${key}${v > 1 ? '.' + v : ''}@gia.local`;
+  const loginEmail = (key, v, dominio) => `${key}${v > 1 ? '.' + v : ''}@${dominio || 'gia.local'}`;
+  /* conta feita sozinha pelo auxiliar em curso.html: endereço próprio e cadastro em giaCurso/alunos, nunca em giaProfiles. Só abre o curso */
+  const DOMINIO_CURSO = 'curso.gia.local';
   async function secondaryAuth() {
     let app; try { app = firebase.app('gia-sec'); } catch (_) { app = firebase.initializeApp(GIA_FIREBASE_CONFIG, 'gia-sec'); }
     return app.auth();
   }
   /* cria a conta sem derrubar o login do admin; se o e-mail já existe, sobe a versão */
-  async function createAuthUser(key, startV, password) {
+  async function createAuthUser(key, startV, password, dominio) {
     const a = await secondaryAuth(); let v = startV || 1, last = null;
     for (let i = 0; i < 12; i += 1, v += 1) {
-      try { const cred = await a.createUserWithEmailAndPassword(loginEmail(key, v), password); const uid = cred.user.uid; try { await a.signOut(); } catch (_) {} return { uid, v }; }
+      try { const cred = await a.createUserWithEmailAndPassword(loginEmail(key, v, dominio), password); const uid = cred.user.uid; try { await a.signOut(); } catch (_) {} return { uid, v }; }
       catch (e) { last = e; if (!e || e.code !== 'auth/email-already-in-use') break; }
     }
     throw last || new Error('Falha ao criar a conta');
@@ -114,13 +120,9 @@
   }
 
 
-  /* ---------- identidade visual do login (mantém a animação de fundo; só troca logo e subtítulo) ---------- */
-  const LOGO_SVG = '<svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="G.ia"><defs><linearGradient id="gialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1c44"/><stop offset="1" stop-color="#1d5fb8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gialg)"/><path d="M69 69.2A28 28 0 1 1 69 36.8" fill="none" stroke="#fff" stroke-width="11.5" stroke-linecap="butt"/><rect x="47" y="48.5" width="21" height="11" fill="#fff"/><circle cx="70.5" cy="54" r="6.4" fill="#ffb800"/><rect x="66" y="27" width="5" height="9" rx="1.5" fill="#38bdf8"/><rect x="74" y="21" width="5" height="15" rx="1.5" fill="#38bdf8"/><rect x="82" y="14" width="5" height="22" rx="1.5" fill="#ffb800"/></svg>';
+  /* ---------- identidade visual do login (logo e subtítulo já vêm no index.html; aqui só o aviso do curso) ---------- */
   function brandLogin() {
-    const box = doc.getElementById('login-logo-box');
-    if (box && !box.dataset.gia) { box.dataset.gia = '1'; box.innerHTML = LOGO_SVG; box.style.padding = '0'; box.style.background = 'transparent'; box.style.border = '0'; box.style.boxShadow = 'none'; box.style.overflow = 'hidden'; }
     const sub = doc.querySelector('#login-screen .login-card .sub');
-    if (sub && !sub.dataset.gia) { sub.dataset.gia = '1'; sub.textContent = 'Gestão Inteligente · Last Mile & First Mile'; }
     if (sub && /[?&]curso=/.test(global.location.search) && !doc.getElementById('gia-curso-banner')) { const b = doc.createElement('div'); b.id = 'gia-curso-banner'; b.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,184,0,.15);border:1px solid rgba(255,184,0,.5);font-size:13px'; b.innerHTML = '🏆 <b>Curso G.ia</b> — entre com seu OPS e senha. Se ainda não tem acesso, use <b>Solicitar acesso</b> e aguarde a aprovação.'; sub.parentNode.insertBefore(b, sub.nextSibling); }
   }
 
@@ -129,13 +131,14 @@
   const defaultHub = () => { const d = dbRef(); return (d && d.config && d.config.hubName) || 'LM Hub_MS_Campo Grande'; };
   const myHubName = () => { const u = user(); return (u && u.hubName) || defaultHub(); };
   const myHubKey = () => hubKey(myHubName());
-  const st = { hub: '', consolidated: false, hubs: {}, requests: {}, fmState: { loads: {}, scans: {}, notes: '' }, live: { status: 'AGUARDANDO', lastSyncAt: '', error: '' }, ext: {}, timer: null, syncTimer: null, unsub: null, summaries: {} };
+  const st = { hub: '', consolidated: false, hubs: {}, requests: {}, pedidosLidos: {}, pedidosErro: {}, fmState: { loads: {}, scans: {}, notes: '' }, live: { status: 'AGUARDANDO', lastSyncAt: '', error: '' }, ext: {}, timer: null, syncTimer: null, unsub: null, summaries: {} };
   const activeHub = () => st.hub || myHubKey();
   const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
   /* Outro hub: não vê dados de Campo Grande nem Reportes IA; só sobe romaneio, baixa relatórios, curso e Idioma (pedidos técnicos ficam com o admin) */
-  /* vale pelo perfil EXTERNO e também pelo hub do cadastro (analista ou líder de outro hub); a regra fica em index.html */
-  const isExterno = () => giaOutroHub(user());
-  const EXT_VIEWS = ['view-romaneio', 'view-idioma', 'view-estudos'];
+  /* vale pelo perfil EXTERNO e pelo hub do cadastro (analista ou líder de outro hub); a regra fica em gia-modulos.js */
+  const isExterno = () => !isCourse() && MOD.deOutroHub(user());
+  const abreExterno = () => global.openView('view-romaneio', 'Romaneio & dados', doc.querySelector('.nav-item[onclick*="view-romaneio"]'));
+  const EXT_VIEWS = MOD.TELAS_EXTERNO;
   const strictViews = () => isCourse() || isExterno();
   const CG_HUBS = ['LM Hub_MS_Campo Grande', 'FM Hub_MS_CampoGrande_02'];
   function allowedViews() {
@@ -143,11 +146,12 @@
     if (isExterno()) return EXT_VIEWS.slice();
     if (isCourse()) return ['view-estudos', ...((u && Array.isArray(u.allowedViews) ? u.allowedViews : []).filter((x) => x !== 'view-fm' && x !== 'ALL' && x !== 'view-estudos'))];
     if (u && String(u.role || '').toUpperCase() === 'ADMIN') return 'ALL';
+    if (MOD.porModulo(u)) return MOD.telas(u);
     const a = u && u.allowedViews;
     if (!a || a === 'ALL' || (Array.isArray(a) && a.includes('ALL'))) return 'ALL';
-    return Array.isArray(a) ? a : ['view-fm'];
+    return MOD.liberado(u) ? MOD.abre(u) : Array.isArray(a) ? a : ['view-fm'];
   }
-  const viewAllowed = (v) => { if (strictViews()) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
+  const viewAllowed = (alvo) => { const [v, aba] = String(alvo).split('/'); if (aba && !MOD.podeAba(v, aba)) return false; if (MOD.semFM(user()) && MOD.doModuloFM(v)) return false; if (strictViews() || MOD.porModulo(user())) return allowedViews().includes(v); const a = allowedViews(); return a === 'ALL' || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos'; };
 
   /* ---------------- CSS ---------------- */
   function injectCss() {
@@ -169,6 +173,11 @@
     #gia-fm-tv .tv-alerts.on{background:rgba(239,68,68,.18);border-color:#ef4444;animation:tvp 1.6s ease-in-out infinite}
     #gia-fm-tv .tv-alerts.on div{display:flex;flex-wrap:wrap;gap:.6vh 2vw}#gia-fm-tv .tv-alerts.on span{font-size:3.2vh}
     @keyframes tvp{50%{background:rgba(239,68,68,.34)}}
+    #gia-fm-tv .tv-conta:empty{display:none}
+    #gia-fm-tv .tv-conta{display:flex;flex-wrap:wrap;align-items:center;gap:.4vh 1.6vw;margin:0 0 1vh;padding:.7vh 1.4vw;border-radius:14px;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.14)}
+    #gia-fm-tv .ct-l{display:flex;align-items:center;gap:.8vw;white-space:nowrap}#gia-fm-tv .ct-e small{font-size:max(11px,1.5vh);color:#9fb3d1;margin-right:.4vw}#gia-fm-tv .ct-e b{font-size:max(14px,2.4vh);font-variant-numeric:tabular-nums}
+    #gia-fm-tv .ct-l i{font-style:normal;font-weight:800;font-size:max(12px,1.9vh);color:#fbbf24}#gia-fm-tv .ct-l i.ok{color:#34d399}
+    #gia-fm-tv .ct-v{font-size:max(12px,2vh);font-weight:700;flex:1;min-width:260px}#gia-fm-tv .ct-v small{color:#fcd34d;font-weight:400}#gia-fm-tv .ct-v small.ok{color:#6ee7b7}
     #gia-fm-tv .tv-body{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vw}
     #gia-fm-tv .tv-col{display:flex;flex-direction:column;min-height:0;background:rgba(17,25,46,.78);border:1px solid rgba(255,255,255,.1);border-top:.6vh solid var(--c);border-radius:18px;padding:1.4vh 1vw;backdrop-filter:blur(8px)}
     #gia-fm-tv .tv-s-warn{border-color:#f59e0b;border-top-color:#f59e0b}#gia-fm-tv .tv-s-bad{border-color:#ef4444;border-top-color:#ef4444}
@@ -205,6 +214,10 @@
     @media (orientation:portrait){#gia-fm-tv .tv-body{grid-template-columns:1fr;grid-template-rows:repeat(3,1fr)}#gia-fm-tv .tv-chart{display:none}#gia-fm-tv .tv-big b{font-size:6vh}#gia-fm-tv .tv-r{font-size:1.9vh;padding:.5vh .7vw}}
     #gia-fm-tv .tv-big,#gia-fm-tv .tv-col header,#gia-fm-tv .tv-chart,#gia-fm-tv .tv-head{flex:none}
 
+    .fm-modl{display:flex!important;align-items:center;gap:10px;margin:6px 0!important;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);cursor:pointer}.fm-modl.on{border-color:#38bdf8;background:rgba(56,189,248,.16)}
+    .fm-modl input,.fm-abal input{width:20px;height:20px;flex:none;margin:0}.fm-modl small{margin-left:auto;color:var(--text-muted)}.fm-abal{display:flex!important;align-items:center;gap:10px;min-height:36px;margin:0!important}
+    #fm-acesso details{margin:10px 0}#fm-acesso summary{cursor:pointer;padding:8px 0;color:#7dd3fc}
+    .fm-muda{display:flex;flex-direction:column;gap:4px;margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(17,25,46,.8);font-size:13px;line-height:1.45}.fm-muda .g{color:#6ee7b7}.fm-muda .p{color:#fca5a5}
     .fm-layout{display:grid;grid-template-columns:200px 1fr;gap:14px;align-items:start}
     .fm-side{display:flex;flex-direction:column;gap:8px;position:sticky;top:8px}
     .fm-tabbtn{display:flex;align-items:center;gap:10px;text-align:left;padding:11px 12px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);backdrop-filter:blur(10px);color:inherit;cursor:pointer;position:relative}
@@ -239,6 +252,12 @@
     .fm-toast.m1{padding:12px 16px 12px 20px;border-radius:18px;background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.22);border-left:6px solid #f59e0b;backdrop-filter:blur(16px);box-shadow:0 10px 30px rgba(0,0,0,.4)}
     .fm-toast.m2{padding:15px 16px;border-radius:22px;background:linear-gradient(145deg,rgba(52,211,153,.45),rgba(14,116,144,.38));border:1px solid rgba(255,255,255,.4);backdrop-filter:blur(16px);box-shadow:0 22px 38px rgba(0,0,0,.5),0 0 26px rgba(52,211,153,.4),inset 0 2px 0 rgba(255,255,255,.5);transform:perspective(600px) rotateX(3deg)}
     .fm-toast.m3{padding:15px 16px;border-radius:20px;background:linear-gradient(135deg,rgba(239,68,68,.42),rgba(127,29,29,.34));border:1.5px solid #f87171;backdrop-filter:blur(14px);box-shadow:0 0 0 5px rgba(239,68,68,.15),0 0 32px rgba(239,68,68,.55);animation:fmtin .35s ease,fmtp 1.6s ease-in-out infinite .4s}
+    /* No Modo TV: embaixo à direita (não cobre relógio nem ✕), letra para ler de longe, sem desfoque nem pulso (PC de 2 GB). */
+    #gia-fm-tv #fm-toasts{top:auto;bottom:2.4vh;right:1.6vw;z-index:5;gap:1.2vh;width:min(31vw,640px)}
+    #gia-fm-tv .fm-toast{padding:1.6vh 1.2vw;transform:none;animation:fmtin .35s ease;backdrop-filter:none;-webkit-backdrop-filter:none}
+    #gia-fm-tv .fm-toast b{font-size:max(15px,2.3vh);padding-right:4em}#gia-fm-tv .fm-toast span{font-size:max(13px,2vh);opacity:1}#gia-fm-tv .fm-toast small{font-size:max(11px,1.5vh);opacity:.8}
+    #gia-fm-tv .fm-toast.m1{background:#3a2c12}#gia-fm-tv .fm-toast.m2{background:linear-gradient(145deg,#12805f,#0c4a5a)}#gia-fm-tv .fm-toast.m3{background:linear-gradient(135deg,#a32a2f,#5c1719)}
+    @media (max-width:760px),(orientation:portrait){#gia-fm-tv #fm-toasts{width:min(420px,92vw)}}
     @keyframes fmtp{50%{box-shadow:0 0 0 9px rgba(239,68,68,.25),0 0 44px rgba(239,68,68,.75)}}
     .fm-gk small{display:block;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}.fm-gk b{display:block;font-size:28px;margin:4px 0;color:#38bdf8}.fm-gk span{font-size:12px;color:var(--text-muted)}
     .fm-gk.ok b{color:#10b981}.fm-gk.warn b{color:#f59e0b}
@@ -295,12 +314,28 @@
     return { key, name: clean };
   }
 
+  const protocolo = (id) => String(id || '').slice(-6).toUpperCase();
+  /* grava um pedido feito na tela de login. Só devolve null (deu certo) depois que o banco confirma; senão devolve o motivo.
+   * Sem internet o Firebase fica esperando sem dar erro: avisa a pessoa para não fechar a tela. */
+  async function gravarPedido(path, dados, msg, btn) {
+    btn.disabled = true; msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
+    const lento = setTimeout(() => { msg.textContent = 'A internet está lenta e o pedido ainda NÃO foi enviado. Não feche esta tela.'; }, 8000);
+    try { await fbSet(path, dados); return null; }
+    catch (e) {
+      const codigo = String((e && (e.code || e.message)) || 'erro');
+      const motivo = /permission.?denied/i.test(codigo) ? 'O banco recusou o pedido.' : /network/i.test(codigo) ? 'Sem internet agora.' : 'O banco não respondeu como deveria.';
+      msg.className = 'fm-msg bad'; btn.disabled = false;
+      return { codigo, texto: `O pedido NÃO foi enviado. ${motivo} Toque de novo para tentar outra vez. (${codigo})` };
+    } finally { clearTimeout(lento); }
+  }
+
   function openRequestAccess() {
+    const reqId = `req_${Date.now()}_${randHex(3)}`;      // o mesmo em toda tentativa: tentar de novo não duplica o pedido
     const hubs = Object.values(st.hubs || {}), d = dbRef();
     if (d && d.hubs) Object.values(d.hubs).forEach((h) => { if (!hubs.some((x) => x.key === h.key)) hubs.push(h); });
     modal(`<h3>Solicitar acesso</h3>
       <label>Nome completo</label><input id="fm-rq-nome" class="form-control">
-      <label>Cargo</label><select id="fm-rq-cargo" class="form-control"><option>Analista de FM</option><option>Analista de Inventário</option><option>Líder</option><option>Gestor</option><option>Auxiliar de Logística</option></select>
+      <label>Cargo</label><select id="fm-rq-cargo" class="form-control">${MOD.CARGOS.map((c) => `<option>${esc(c)}</option>`).join('')}</select>
       <label>Hub / Local / Unidade</label>
       <select id="fm-rq-hubsel" class="form-control"><option value="">— escolher hub —</option>${CG_HUBS.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}${hubs.filter((h) => !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(h.name).toLowerCase())).map((h) => `<option value="${esc(h.name)}">${esc(h.name)}</option>`).join('')}<option value="__novo">Outro hub (digitar o nome)</option></select>
       <input id="fm-rq-hubnew" class="form-control" placeholder="Nome do seu hub (ex.: LM Hub_MS_Dourados)" style="display:none;margin-top:6px">
@@ -320,16 +355,20 @@
         const wpp = g('#fm-rq-wpp').replace(/\D/g, '');
         if (!g('#fm-rq-nome') || !hubName || wpp.length < 10 || !g('#fm-rq-ops') || !g('#fm-rq-opsx')) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha nome, hub, WhatsApp com DDD, matrícula e a operação (LM ou FM).'; return; }
         msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
-        const hub = await registerHub(hubName);
-        const id = `req_${Date.now()}_${randHex(3)}`;
-        const req = { id, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), opsAccess: g('#fm-rq-opsx'), externo: !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(hubName).toLowerCase()), status: 'PENDENTE', createdAt: nowIso() };
-        const d2 = dbRef(); if (d2) { d2.accessRequests = d2.accessRequests || []; d2.accessRequests.unshift(req); try { saveDB(false); } catch (_) {} }
-        let saved = true; try { await fbSet(`giaAccess/requests/${id}`, req); } catch (_) { saved = false; }
+        /* só monta o nome do hub; quem cria o hub no banco é o admin, ao aprovar */
+        const chave = hubKey(hubName), hub = { key: chave, name: ((st.hubs || {})[chave] || {}).name || normHub(hubName) };
+        const req = { id: reqId, nome: g('#fm-rq-nome'), cargo: g('#fm-rq-cargo'), hubKey: hub.key, hubName: hub.name, whatsapp: wpp, ops: g('#fm-rq-ops'), opsAccess: g('#fm-rq-opsx'), externo: !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(hubName).toLowerCase()), status: 'PENDENTE', createdAt: nowIso() };
+        const avisar = (texto) => `<a class="btn btn-success" target="_blank" rel="noopener" href="${esc(`https://wa.me/?text=${encodeURIComponent(texto)}`)}">Avisar o administrador no WhatsApp</a>`;
+        const erro = await gravarPedido(`giaAccess/requests/${reqId}`, req, msg, m.querySelector('#fm-rq-send'));
+        if (erro) {      // o formulário continua preenchido para tentar de novo
+          msg.innerHTML = `${esc(erro.texto)}<div class="fm-row">${avisar(`Tentei pedir acesso ao G.ia (${req.hubName}) e o pedido NÃO foi enviado. Nome: ${req.nome}. OPS: ${req.ops}. Erro: ${erro.codigo}.`)}</div>`;
+          return;
+        }
         webhookPost({ type: 'ACCESS_REQUEST', ...req });
         safeLog('ACCESS_REQUEST', req.ops, `Solicitação de acesso: ${req.nome} (${req.hubName})`);
-        const text = `Olá! Recebemos sua solicitação de acesso ao G.ia (${req.hubName}). Ela está em processo de liberação. Você receberá o login e a senha provisória por aqui.`;
-        m.querySelector('.box').innerHTML = `<h3>Solicitação ${saved ? 'enviada' : 'salva neste aparelho'}</h3><p>Status: <b>PENDENTE</b>. ${saved ? 'O administrador do hub vai liberar seu acesso.' : 'Sem conexão com o banco; reenvie quando houver internet.'}</p>
-          <div class="fm-row"><a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(wpp, text))}">Abrir WhatsApp</a><button class="btn btn-secondary" id="fm-rq-ok">Fechar</button></div>`;
+        const prot = protocolo(reqId);
+        m.querySelector('.box').innerHTML = `<h3>Solicitação enviada</h3><p>Protocolo: <b>${esc(prot)}</b><br>Status: <b>PENDENTE</b>. O pedido já está na lista do administrador, que vai liberar seu acesso e mandar o login e a senha provisória no seu WhatsApp.</p>
+          <div class="fm-row">${avisar(`Pedi acesso ao G.ia (${req.hubName}). Nome: ${req.nome}. OPS: ${req.ops}. Protocolo: ${prot}.`)}<button class="btn btn-secondary" id="fm-rq-ok">Fechar</button></div>`;
         m.querySelector('#fm-rq-ok').onclick = close;
       };
     });
@@ -347,10 +386,10 @@
   /* ================= 2) LOGIN NA NUVEM, SENHA PROVISÓRIA ================= */
   function startSession(u) {
     try { currentUser = u; } catch (_) {}
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}   // vale em todas as abas até Sair (28/12)
     safeLog('LOGIN', '-', `Acesso ao painel G.ia (${u.role} · ${u.hubName || ''})`);
     iniciarApp();
-    if (String(u.role || '').toUpperCase() === 'EXTERNO') setTimeout(() => { try { global.openView('view-romaneio'); } catch (_) {} }, 600);
+    if (isExterno()) setTimeout(() => { try { global.openView('view-romaneio'); } catch (_) {} }, 600);
   }
   function askNewPassword(record, done, provisoria) {
     modal(`<h3>Crie sua senha definitiva</h3><p style="color:var(--text-muted);font-size:13px">Você entrou com uma senha provisória. Defina uma senha nova para continuar.</p>
@@ -409,7 +448,7 @@
       const self = this, args = arguments;
       cloudLogin(u, p).then((rec) => {
         if (!rec) return orig.apply(self, args);
-        const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], opsAccess: rec.opsAccess || '', hubScope: rec.hubScope || 'HUB', cloud: true });
+        const go = () => startSession({ id: rec.id, name: rec.name, role: rec.role, hubName: rec.hubName, hubKey: rec.hubKey, allowedViews: rec.allowedViews || ['view-fm'], ...(rec.acesso ? { acesso: rec.acesso } : {}), opsAccess: rec.opsAccess || '', hubScope: rec.hubScope || 'HUB', cloud: true });
         if (rec.mustChangePassword !== true) return go();
         const uid = firebase.auth().currentUser && firebase.auth().currentUser.uid;
         firebase.database().ref(`giaFm/senhaTrocada/${uid}`).once('value').then((sn) => { if (sn.exists()) go(); else askNewPassword(rec, go, p); }).catch(() => askNewPassword(rec, go, p));
@@ -439,6 +478,7 @@
     if (!holder) return;
     holder.insertAdjacentHTML('beforeend', sectionHtml());
   }
+  const fmAba = (t) => (FM_TABS.some((x) => x[0] === t) && MOD.podeAba('view-fm', t) ? t : (FM_TABS.find((x) => MOD.podeAba('view-fm', x[0])) || FM_TABS[0])[0]);      // aba pedida ou a primeira que a pessoa tem
   global.giaFmTab = (t) => { try { st.ops.tab = t; } catch (_) {} };
   function injectMenu() {
     if ($('fm-nav-group')) return;
@@ -456,11 +496,17 @@
     firstGroup.parentElement.insertBefore(g, firstGroup);
   }
   function applyScope() {
-    const a = allowedViews();
+    const a = allowedViews(), chip = $('current-user-label');
+    if (MOD.porModulo(user()) && !strictViews()) {
+      if (chip) chip.textContent = `${user().name} [${MOD.nomeFuncao(user()) || roleLabel(user().role)}]`;
+      doc.querySelectorAll('.nav-item').forEach((b) => { if (b.id !== 'menu-users-btn') b.style.display = ''; });      // limpa o que sobrou de quem usou este PC antes
+      const ub = $('menu-users-btn'); if (ub) ub.style.display = user().role === 'ADMIN' ? '' : 'none';
+      MOD.esconder(a); return;
+    }
     doc.querySelectorAll('.nav-item').forEach((b) => {
       const m = /openView\('([^']+)'/.exec(b.getAttribute('onclick') || '');
       const v = b.dataset.fmView || (m && m[1]);
-      b.style.display = strictViews() ? (v && allowedViews().includes(v) ? '' : 'none') : ((a === 'ALL' || !v || a.includes(v) || v === 'view-fm' || v === 'view-fm-ritmo' || v === 'view-radar' || v === 'view-reportes-ia' || v === 'view-estudos') ? '' : 'none');
+      b.style.display = strictViews() ? (v && allowedViews().includes(v) ? '' : 'none') : (!v || viewAllowed(v) ? '' : 'none');
     });
     doc.querySelectorAll('.nav-group').forEach((g) => {
       const visible = [...g.querySelectorAll('.nav-item')].some((b) => b.style.display !== 'none');
@@ -468,6 +514,7 @@
     });
     const usersBtn = $('menu-users-btn'); // controle de acessos só para ADMIN (regra existente do sistema)
     if (usersBtn && user() && user().role !== 'ADMIN') usersBtn.style.display = 'none';
+    MOD.esconder(a === 'ALL' && !MOD.semFM(user()) ? 'ALL' : MOD.abre(user()));
     if (isExterno()) doc.querySelectorAll('.sidebar button, .sidebar .nav-item').forEach((b) => { const t = b.getAttribute('onclick') || '', v = b.dataset.fmView || ((/openView\('([^']+)'/.exec(t) || [])[1]); if (v && !EXT_VIEWS.includes(v)) b.style.display = 'none'; });
     if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('button, .badge, .chip, span, div').forEach((e) => { if (e.children.length > 1) return; const t = (e.textContent || '').trim(); if (/^(Modo Operador|Sincronizar$|Raio:)/.test(t) || /^Unidade Ativa/i.test(t)) e.style.display = 'none'; });
     if (isCourse() && allowedViews().length === 1) doc.querySelectorAll('.sidebar button, .sidebar .nav-item, header button').forEach((b) => { const t = b.getAttribute('onclick') || ''; if (/openView\(/.test(t) && !/view-estudos/.test(t)) b.style.display = 'none'; });
@@ -512,7 +559,8 @@
         bindHubState();
         if (/[?&]curso=/.test(global.location.search) && !isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); if (global.GIA_KB && global.GIA_KB._S) global.GIA_KB._S.tab = 'quiz'; return r; }
         if (isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); return r; }
-        if (isExterno()) { global.openView('view-romaneio', 'Romaneio & dados', doc.querySelector('.nav-item[onclick*="view-romaneio"]')); return r; }          // com F5 ficava aberta a Visão Geral de Campo Grande
+        if (isExterno()) { abreExterno(); return r; }          // antes ficava aberta a Visão Geral de Campo Grande
+        if (MOD.porModulo(user()) || MOD.semFM(user())) { MOD.abrirInicio(user()); return r; }
         const btn = doc.querySelector('[data-fm-view="view-fm"]');
         global.openView('view-fm', 'FM / First Mile', btn);
       } catch (e) { console.warn('[GIA-FM] iniciarApp', e); }
@@ -523,6 +571,13 @@
 
   /* ================= 4) FM: dados, bipagem, KPIs ================= */
   const statePath = () => `giaFm/${activeHub()}/${dayKey()}`;
+  /* lista de pedidos do admin: se a leitura cair, a tela diz, em vez de mostrar lista velha ou "0 pendente" */
+  function ouvirPedidos(so) {
+    [['requests', 'giaAccess/requests'], ['resets', 'giaAccess/resets']].filter(([nome]) => !so || so.includes(nome)).forEach(([nome, path]) => {
+      const falhou = (e) => { st.pedidosErro[nome] = String((e && (e.code || e.message)) || 'erro'); accessPanelRender(); };
+      fbListen(path, (v) => { st[nome] = v || {}; st.pedidosLidos[nome] = true; delete st.pedidosErro[nome]; accessPanelRender(); }, falhou).catch(falhou);
+    });
+  }
   function bindHubState() {
     if (st.unsub) { try { st.unsub(); } catch (_) {} st.unsub = null; }
     const path = statePath();
@@ -538,8 +593,7 @@
     }).catch(() => setLive('ERRO', 'Sem conexão com o banco'));
     fbListen('giaAccess/hubs', (v) => { st.hubs = v || {}; }).catch(() => {});
     if ((user() || {}).role === 'ADMIN') {
-      fbListen('giaAccess/requests', (v) => { st.requests = v || {}; accessPanelRender(); }).catch(() => {});
-      fbListen('giaAccess/resets', (v) => { st.resets = v || {}; accessPanelRender(); }).catch(() => {});
+      ouvirPedidos();
     }
     fbListen('giaAccess/ext', (v) => { st.ext = v || {}; }).catch(() => {});
   }
@@ -648,7 +702,7 @@
   }
   async function fmSyncApi() {
     const c = cfg(); setLive('SINCRONIZANDO');
-    global.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_FM_DATA', hub: activeHub() }, '*');       // extensão/ponte
+    global.postMessage({ source: 'GIA_WEB_APP', type: 'REQUEST_FM_DATA', hub: activeHub() }, global.location.origin);       // extensão/ponte
     if (!c.apiUrl) { setTimeout(() => { if (st.live.status === 'SINCRONIZANDO') setLive('AGUARDANDO', 'Nenhuma fonte configurada ou enviando dados'); fmRender(); }, 1500); return; }
     try {
       const headers = {}; String(c.apiHeaders || '').split('\n').forEach((ln) => { const i = ln.indexOf(':'); if (i > 0) headers[ln.slice(0, i).trim()] = ln.slice(i + 1).trim(); });
@@ -664,7 +718,7 @@
     const s = Number(cfg().syncSec || 0); if (s >= 10) st.syncTimer = setInterval(fmSyncApi, s * 1000);
   }
   global.addEventListener('message', (ev) => {
-    const d = ev.data; if (!d || d.source !== 'GIA_EXTENSION') return;
+    const d = ev.data; if (ev.source !== global || !d || d.source !== 'GIA_EXTENSION') return;   // só aceita da própria página (a extensão fala por ela)
     if (d.type === 'FM_DATA' && d.payload) { fmIngestLiveData(d.payload); fmRender(); }
   });
 
@@ -686,7 +740,9 @@
   const fmDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
   /* Aviso de extensão parada: lê o diagnóstico que a extensão publica a cada ~1 min (giaFmStations/<estação>/diag) */
   function fmExtProblem(o) {
+    const C = global.GIA_FM_CONTA, ig = C && o ? C.avisoIgnorada(o.data) : ''; if (ig) return ig;
     const g = o && o.diag; if (!g) return '';
+    if (C && C.antiga(g.ver) && g.tabsSpx === 0) return '';              // diagnóstico da extensão antiga não fala pela que está lendo
     const age = g.at ? Date.now() - Date.parse(g.at) : Infinity;
     if (age > 4 * 60000) return `Extensão sem sinal há ${Math.round(age / 60000)} min — confira se o PC do FM está ligado, com o Chrome aberto`;
     const a = g.guarda; if (a && a.estado && a.estado !== 'ok' && a.estado !== 'iniciando') return `Leitura parada: ${a.motivo || a.estado}${a.acao ? ' → ' + a.acao : ''}`;
@@ -696,9 +752,12 @@
   /* Piso (estimativa que tem de bater com os números da tela): falta descarregar = previsto − recebido; aguardando separação = descarregado − separado (1ª etapa). Nunca soma as 2 etapas da separação. */
   function fmFloor(d) {
     const hv = (d && d.handovers) || {}, so = (d && d.sorting) || {}, rec = Number(hv.recv) || 0, prev = Number(hv.qty) || 0, s1 = Number(so.stage1 ? so.stage1.orders : so.orders) || 0;
-    const pkg = (d && d.packing) || {}, loaded = Object.values((d && d.loads) || {}).reduce((x, l) => x + (l.qty || 0), 0);
-    return { previsto: prev, recebido: rec, falta: Math.max(0, prev - rec), separado: s1, aguardando: Math.max(0, rec - s1), embalado: Number(pkg.total) || 0, carregado: loaded, naoCarregado: Math.max(0, (Number(pkg.total) || 0) - loaded) };
+    /* As cargas vêm das mesmas TOs do "embalado": subtrair uma da outra dá sempre zero. O que ainda não saiu vem da situação da carga no SPX. */
+    const pkg = (d && d.packing) || {}, lds = d && d.loads ? Object.values(d.loads) : null, fora = lds ? lds.reduce((x, l) => x + (l.status !== 'SAIU' ? Number(l.qty) || 0 : 0), 0) : null;
+    return { previsto: prev, recebido: rec, falta: Math.max(0, prev - rec), separado: s1, aguardando: Math.max(0, rec - s1), embalado: Number(pkg.total) || 0, carregado: fora == null ? null : Math.max(0, (Number(pkg.total) || 0) - fora), naoCarregado: fora };
   }
+  /* Conta das 3 etapas (gia-fm-conta.js): recebido × separado × em TO */
+  const fmConta = (d, isToday) => global.GIA_FM_CONTA.calc(d, { live: isToday, hora: fmHourNow(), min: new Date().getMinutes() });
   const soPk = (so) => (so ? Number(so.stage1 ? so.stage1.orders : so.orders) || 0 : 0);
   function opStatusHtml(d, isToday) {
     if (!d) return '<span class="fm-chip wait">Sem dados</span>';
@@ -741,7 +800,7 @@
     const day = o.date || todayStr();
     try {
       const d = await fb(); const ref = d.ref(`giaFmDay/${o.sel}/${day}`);
-      const h = ref.on('value', (sn) => { o.data = sn.val() || null; try { fmFill(o.data); } catch (_) {} fmOpsRender(); try { ritmoRender(); } catch (_) {}
+      const h = ref.on('value', (sn) => { o.data = fmLimpa(sn.val() || null); fmOpsRender(); try { ritmoRender(); } catch (_) {}
         /* cartões de conferência (fora do bloco SPX) acompanham a descarga do SPX; só redesenha quando esses números mudam */
         try { const hv = o.data && o.data.handovers, sig = hv ? [hv.drivers, hv.open, hv.recv, hv.qty, hv.hold, (hv.items || []).filter((x) => x.st === 3).length].join('|') : ''; if (sig !== o.kSig) { o.kSig = sig; const root = $('fm-ops'); if (root && typeof fmRender === 'function') fmRender(true); } } catch (_) {} });
       const mref = d.ref(`giaFm/cfg_${o.sel}/meta`);
@@ -886,7 +945,8 @@
     }
     return h;
   }
-  const FM_TABS = [['geral', 'Visão geral'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
+  const FM_TABS = [['geral', 'Visão geral'], ['conta', 'Conta das 3 etapas'], ['descarga', 'Descarga e fila'], ['docas', 'Docas'], ['separacao', 'Separação'], ['carregamento', 'Carregamento'], ['pendencias', 'Pendências'], ['detalhes', 'Detalhes'], ['manual', 'Conferência manual']];
+  MOD.abas('view-fm', FM_TABS);
   const fbKey = (s) => String(s || '').replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 80);
   const fmHourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Campo_Grande', hour: '2-digit', hour12: false }).format(new Date())) % 24;
   let fmUid = 0;
@@ -959,7 +1019,14 @@
   /* Recebimento/TOs em 0 mas outra etapa do mesmo dia prova que houve pacote: é falha de leitura -> "—", não 0. */
   const fmRecFail = (d) => !(Number(((d && d.receiving) || {}).total) > 0) && Number(((d && d.handovers) || {}).recv) > 0;
   const fmToFail = (d) => !(Number(((d && d.packing) || {}).total) > 0) && (Number(((((d && d.sorting) || {}).stage2) || {}).tos) > 0 || Object.values((((d && d.totals) || {}).byDest) || {}).some((v) => Number(v && v.qty != null ? v.qty : v) > 0));
-  const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}</div>`; };
+  /* Quem gravou a leitura: versão e final do código do PC. A 1.9.47 em diante não grava o dia quando as 7 consultas falham juntas; se isso apareceu, veio de extensão antiga. */
+  const FM_SETE = ['viagens', 'docas', 'fila', 'docas-operação', 'descarga', 'separação', 'coleta'];
+  function fmQuemLeu(d, errs) {
+    const ver = String((d.health && d.health.ver) || ''), pc = String(d.sourceDeviceId || '').slice(-4), nomes = errs.map((x) => String(x).split(':')[0]);
+    const n = ver.split('.').map(Number), velha = ver ? (n[0] - 1 || n[1] - 9 || (n[2] || 0) - 47) < 0 : false;
+    return ` <small>Gravado pela extensão ${ver ? 'versão ' + esc(ver) : 'de versão não informada'}${pc ? ' · PC final ' + esc(pc) : ''}.${velha || FM_SETE.every((x) => nomes.includes(x)) ? ' Parece uma extensão antiga aberta em outro Chrome ou PC: atualize ou feche.' : ''}</small>`;
+  }
+  const fmPartialBar = (d, isToday) => { const e = isToday && d && !d.closed ? Object.values(d.apiErrors || {}) : []; if (!e.length) return ''; const aba = e.some((x) => /sem script/.test(x)); return `<div class="fm-extbar">⚠ Leitura incompleta do SPX: ${esc(e.map((x) => String(x).split(':')[0]).join(', '))}. ${aba ? 'A aba do SPX parou de responder: aperte F5 nela e deixe-a aberta.' : 'Esses números podem estar atrasados.'}${fmQuemLeu(d, e)}</div>`; };
   const fmCard = (t, v, s, cls) => `<div class="fm-glass fm-gk ${cls || ''}"><small>${t}</small><b>${v}</b><span>${s || ''}</span></div>`;
   const fmHoursItems = (arr) => { const a = (arr || []).map((v) => Number(v) || 0); const first = a.findIndex((v) => v > 0); if (first < 0) return []; const to = Math.max(fmHourNow(), a.length ? a.reduce((m, v, i) => (v > 0 ? i : m), 0) : 0); const out = []; for (let h = first; h <= to; h++) out.push({ l: h + 'h', v: a[h] || 0 }); return out; };
   function fmPending(d) {
@@ -975,7 +1042,7 @@
       const at = Date.parse(d.closed.at) || 0;
       if (fz.falta > 0) push('piso_desc', 'piso', `${num(fz.falta)} pacotes sem descarregar (previstos ${num(fz.previsto)} − recebidos ${num(fz.recebido)})`, at, fz.falta);
       if (fz.aguardando > 0) push('piso_sep', 'piso', `${num(fz.aguardando)} pacotes descarregados sem separar (descarregados ${num(fz.recebido)} − separados ${num(fz.separado)})`, at, fz.aguardando);
-      if (fz.naoCarregado > 0) push('piso_car', 'piso', `${num(fz.naoCarregado)} pacotes embalados sem carregar (embalados ${num(fz.embalado)} − carregados ${num(fz.carregado)})`, at, fz.naoCarregado);
+      if (fz.naoCarregado > 0) push('piso_car', 'piso', `${num(fz.naoCarregado)} pacotes em cargas sem saída no SPX (em TO ${num(fz.embalado)} − em cargas que saíram ${num(fz.carregado)})`, at, fz.naoCarregado);
     }
     return out;
   }
@@ -1006,7 +1073,7 @@
     const day = o.date || todayStr(), d = o.data, isToday = day === todayStr();
     const sel = $('fm-ops-station');
     if (sel && document.activeElement === sel) return;
-    const tab = o.tab && FM_TABS.some((t) => t[0] === o.tab) ? o.tab : 'geral';
+    const tab = fmAba(o.tab || 'geral'), inteiro = MOD.podeAba('view-fm', 'geral');      // Modo TV, avisos e fechamento mostram o FM todo: só para quem tem a Visão geral
     try { const nb = document.querySelector('[data-fm-tabnav="pendencias"]'); if (nb) { const n = d ? fmPending(d).filter((x) => !x.v).length : 0; nb.innerHTML = 'Pendências' + (n ? ` <span class="fm-nbadge">${n}</span>` : ''); } } catch (_) {}
     try { const man = $('fm-manual'); if (man) { man.style.display = tab === 'manual' ? '' : 'none'; if (tab === 'manual') man.open = true; } box.style.display = tab === 'manual' ? 'none' : ''; } catch (_) {}
     if (tab === 'manual') return;
@@ -1020,7 +1087,7 @@
       const mt = o.meta || {}, nowHour = fmHourNow(), q = (d.queue || []).filter((x) => !d.shiftStart || x.at >= d.shiftStart).sort((a, b) => (b.at || 0) - (a.at || 0));
       const dur = (ms) => (ms > 0 ? mm(ms / 60000) : '—');
       const loadedQty = loads.reduce((s, l) => s + (l.qty || 0), 0), saiu = loads.filter((l) => l.status === 'SAIU');
-      const notLoaded = Math.max(0, (pkg.total || 0) - loadedQty);
+      const notLoaded = loads.length ? loads.reduce((s, l) => s + (l.status !== 'SAIU' ? l.qty || 0 : 0), 0) : null;   // em cargas que ainda não saíram
       if (tab === 'geral') {
         const tt = d.totals || {};
         const gR = fmLastGood(d, rec.total, 'rc'), gP = fmLastGood(d, pkg.total, 'pack');
@@ -1033,12 +1100,14 @@
           ${fmCard('Total descarregado', hv ? num(hv.recv) : '—', 'recebido na descarga dos motoristas')}
           ${(() => { const f = fmFloor(d); return hv ? fmCard('Falta descarregar', num(f.falta), `${num(f.previsto)} previstos − ${num(f.recebido)} recebidos`, f.falta > 0 ? 'warn' : 'ok') + fmCard('Descarregado aguardando separação', num(f.aguardando), `${num(f.recebido)} descarregados − ${num(f.separado)} separados (1ª etapa)`, f.aguardando > 0 ? 'warn' : 'ok') : ''; })()}
           ${d.closed && d.closed.fechamento ? (() => { const ps = fmPending(d).filter((x) => x.kind === 'piso'), okq = ps.filter((x) => x.v === 'ok').reduce((n, x) => n + (x.cq != null ? x.cq : (x.qty || 0)), 0), wait = ps.filter((x) => !x.v).length; return fmCard('Ficou para trás (confirmado)', num(okq), wait ? `${wait} item(ns) aguardando sua confirmação na aba Pendências` : (ps.length ? 'conferido no físico' : 'nada ficou'), wait ? 'warn' : (okq > 0 ? 'warn' : 'ok')); })() : ''}
-          ${fmToFail(d) ? fmCard('Embalado ainda não carregado', '—', 'aguardando nova leitura do SPX') : fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}
+          ${fmToFail(d) ? fmCard('Em TO, carga ainda não saiu', '—', 'aguardando nova leitura do SPX') : fmCard('Em TO, carga ainda não saiu', notLoaded == null ? '—' : num(notLoaded), notLoaded == null ? 'sem cargas ainda' : `de ${num(loadedQty)} pacotes em cargas`, notLoaded > 0 ? 'warn' : 'ok')}
           ${fmToFail(d) ? fmCard('Cargas', '—', 'aguardando nova leitura do SPX') : fmCard('Cargas', `${num(saiu.length)} / ${num(loads.length)}`, 'saíram / com pacotes no dia')}
           ${fmCard('Pendências de outro dia', num(pend), pend ? 'aguardando sua confirmação' : 'nada pendente', pend ? 'warn' : 'ok')}</div>
         ${fmColetaBlock(d)}
         <div class="fm-gridc">${fmChart('Recebimento por hora', fmLine(fmHoursItems(rec.teamByHour), '#38bdf8', 'pacotes', mt.rec))}${fmChart('Separação por hora', fmLine(fmHoursItems(so && so.teamByHour), '#a78bfa', 'pedidos', mt.sep))}${fmChart('Carregamento por hora', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}</div>
         <div class="fm-gridc2" style="margin-top:12px">${fmChart('Meta da hora atual', fmGauges([{ l: 'Recebimento', c: '#38bdf8', cur: (rec.teamByHour || [])[nowHour] || 0, goal: Number(mt.rec) || 0 }, { l: 'Separação', c: '#a78bfa', cur: ((so && so.teamByHour) || [])[nowHour] || 0, goal: Number(mt.sep) || 0 }, { l: 'Carregamento', c: '#34d399', cur: (pkg.teamByHour || [])[nowHour] || 0, goal: Number(mt.car) || 0 }]))}${fmChart('Cargas por situação', fmDonut([{ l: 'Saíram', v: saiu.length, c: '#34d399' }, { l: 'Aguardando saída', v: loads.filter((l) => fmLoadStatus(l, d, now)[1] === 'Carregado, aguardando saída').length, c: '#fbbf24' }, { l: 'Carregando', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Carregando').length, c: '#38bdf8' }, { l: 'Finalizadas', v: loads.filter((l) => l.status !== 'SAIU' && fmLoadStatus(l, d, now)[1] === 'Finalizado').length, c: '#94a3b8' }], 'cargas no dia'))}</div>`;
+      } else if (tab === 'conta') {
+        body = fmPartialBar(d, isToday) + (global.GIA_FM_CONTA ? global.GIA_FM_CONTA.painel(fmConta(d, isToday)) : '<p>Carregando a conta das 3 etapas…</p>');
       } else if (tab === 'descarga') {
         const its = (hv && hv.items) || [], fin = its.filter((x) => x.st === 3 && x.end && x.at), opn = its.filter((x) => x.st !== 3);
         const avg = fin.length ? fin.reduce((s, x) => s + (x.end - x.at), 0) / fin.length : 0;
@@ -1086,7 +1155,7 @@
           ${fmCard('Aguardando saída', num(wait), 'sem TO novo há 30 min', wait ? 'warn' : '')}
           ${fmCard('Tempo médio de carregamento', avgLoad == null ? '—' : mm(avgLoad), 'do 1.º ao último TO (cargas que saíram)')}
           ${fmCard('Pacotes carregados', num(loadedQty), `${num(loads.reduce((s, l) => s + (l.tos || 0), 0))} TOs`)}
-          ${fmCard('Embalado ainda não carregado', num(notLoaded), `${num(pkg.total || 0)} embalados − ${num(loadedQty)} nas cargas`, notLoaded > 0 ? 'warn' : 'ok')}</div>
+          ${fmCard('Em TO, carga ainda não saiu', notLoaded == null ? '—' : num(notLoaded), notLoaded == null ? 'sem cargas ainda' : `de ${num(loadedQty)} pacotes em cargas`, notLoaded > 0 ? 'warn' : 'ok')}</div>
         <div class="fm-gridc2">${fmChart('Carregamento por hora (pacotes)', fmLine(fmHoursItems(pkg.teamByHour), '#34d399', 'pacotes', mt.car))}${fmChart('Tempo de carregamento por destino (min)', fmBars(withMin.slice(0, 14).map((l) => ({ l: String(l.dest || l.lh || '').slice(0, 10), v: Math.round(l.loadingMin) })), '#34d399', 'min'))}</div>
         ${dest.length ? `<div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Carregado por destino (TOs)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${dest.map(([k, v]) => `<span class="fm-chip on">${esc(k)}: ${num(v)}</span>`).join('')}</div></div>` : ''}
         <div class="fm-glass" style="margin:12px 0"><div class="fm-gt">Cargas por destino / doca</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Viagem LH</th><th>Destino</th><th>TOs</th><th>Pacotes</th><th>Início</th><th>Último TO</th><th>Carregamento</th><th>Saída (aprox.)</th><th>Status</th></tr></thead><tbody>
@@ -1103,14 +1172,14 @@
     }
     box.innerHTML = fmExtBanner(o, isToday) + `<div class="fm-glass" style="margin-bottom:12px">
       <div class="panel-title"><span>Operação FM no SPX · ${esc(d && d.station ? d.station.name : (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-        <span><button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(d, isToday)} ${opCloseBtn(d, isToday)}</span></div>
+        <span>${inteiro ? '<button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">Modo TV</button>' : ''} ${opStatusHtml(d, isToday)} ${inteiro ? opCloseBtn(d, isToday) : ''}</span></div>
       <div class="fm-row">
         <select id="fm-ops-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
         <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-ops-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label>
         <button class="btn btn-secondary btn-sm" id="fm-ops-today">Hoje</button>
         <small style="color:var(--text-muted)">Cada dia fica salvo por data (não zera no SPX).</small></div></div>
       <div class="fm-main">${body}</div>`;
-    fmNotifyCheck(d, o);
+    if (inteiro) fmNotifyCheck(d, o);
     const s2 = $('fm-ops-station'); if (s2) s2.onchange = () => { o.sel = s2.value; opsBindDay(); };
     const dt = $('fm-ops-date'); if (dt) dt.onchange = () => { o.date = dt.value && dt.value !== todayStr() ? dt.value : ''; o.data = null; opsBindDay(); fmOpsRender(); };
     const bt = $('fm-ops-today'); if (bt) bt.onclick = () => { o.date = ''; o.data = null; opsBindDay(); fmOpsRender(); };
@@ -1186,7 +1255,7 @@
     if (o.sel && !o.unsubDay) opsBindDay();
     const names = Object.entries(o.stations);
     box.innerHTML = fmExtBanner(o, isToday) + `<div class="panel-box" style="margin-bottom:12px"><div class="panel-title"><span>Ritmo FM · ${esc((o.data && o.data.station && o.data.station.name) || (o.stations[o.sel] || {}).name || 'sem estação')}</span>
-      <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">📺 Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
+      <span><button class="btn btn-secondary btn-sm" id="fm-meta-open" title="Definir a meta por hora de cada processo">🎯 Metas</button> <button class="btn btn-sm" id="fm-tv-open" title="3 processos numa tela, para TV/monitor">Modo TV</button> ${opStatusHtml(o.data, isToday)} ${opCloseBtn(o.data, isToday)}</span></div>
       <div class="fm-row"><select id="fm-rt-station" class="form-control">${names.length ? names.map(([k, v]) => `<option value="${esc(k)}" ${o.sel === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Nenhuma estação FM enviada pela extensão ainda</option>'}</select>
       <label style="display:flex;gap:6px;align-items:center">Data <input id="fm-rt-date" type="date" class="form-control" value="${esc(day)}" max="${esc(todayStr())}"></label><button class="btn btn-secondary btn-sm" id="fm-rt-today">Hoje</button></div></div>${ritmoHtml(o.data, day, isToday)}`;
     const a = $('fm-rt-station'); if (a) a.onchange = () => { o.sel = a.value; opsBindDay(); };
@@ -1196,13 +1265,16 @@
 
 
   /* ================= MODO TV: 3 processos numa tela, ranking com rolagem automática e alertas de queda/parada ================= */
-  const TV = { open: false, timer: 0, raf: 0, scroll: {}, cfg: { drop: 0.3, idleMin: 10, minElapsedMin: 15 } };
+  const TV = { open: false, fila: [], timer: 0, raf: 0, scroll: {}, cfg: { drop: 0.3, idleMin: 10, minElapsedMin: 15 } };
   function tvShort(n) {
     const p = String(n || '').trim().toLowerCase().split(/\s+/).filter((x) => x && !['da', 'de', 'do', 'das', 'dos', 'e'].includes(x));
     const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
     return p.length <= 1 ? cap(p[0] || '—') : cap(p[0]) + ' ' + cap(p[p.length - 1]);
   }
   /* Completa o dia recebido: etapa que veio zerada por falha de leitura volta com o último bloco bom (com os auxiliares), sempre marcado em d._fb. */
+  /* Tudo o que vem do banco passa por aqui: ignora gravação sem leitura de extensão antiga e completa etapa zerada com a última boa */
+  const fmLimpa = (d) => { try { if (global.GIA_FM_CONTA) global.GIA_FM_CONTA.guarda(d); } catch (_) {} try { fmFill(d); } catch (_) {} return d; };
+  global.giaFmLimpa = fmLimpa;
   const fmGoodMem = {};
   function fmFill(d) {
     if (!d || !d.day) return d;
@@ -1293,6 +1365,7 @@
     const minInHour = new Date().getMinutes() + new Date().getSeconds() / 60;
     const live = today && !d.closed;
     const rec = d.receiving || {}, so = d.sorting || {}, pk = d.packing || {};
+    try { const ct = root.querySelector('.tv-conta'); if (ct && global.GIA_FM_CONTA) ct.innerHTML = global.GIA_FM_CONTA.tira(fmConta(d, today)); } catch (_) {}
     if (d.closed) { root.querySelector('.tv-alerts').className = 'tv-alerts'; root.querySelector('.tv-alerts').innerHTML = ''; root.querySelector('.tv-body').innerHTML = tvThanks(d, rec, so, pk); root.querySelector('.tv-body').className = 'tv-body tv-end'; root.querySelector('.tv-sub').innerHTML = `Turno finalizado ${esc(hhmm(d.closed.at))}`; root.querySelector('.tv-title').textContent = `${(d.station && d.station.name) || 'FM'} · ${d.day || ''}`; return; }
     root.querySelector('.tv-body').className = 'tv-body';
     const mt = o.meta || {};
@@ -1323,6 +1396,7 @@
     ab.innerHTML = al.length ? `<span>⚠</span><div>${al.slice(0, 4).map((a) => `<b>${esc(a)}</b>`).join('')}${al.length > 4 ? `<b>+${al.length - 4} alertas</b>` : ''}</div>` : '<span class="ok">✔ Operação dentro do ritmo</span>';
     root.querySelector('.tv-body').innerHTML = P.map((p) => p.html).join('');
     root.querySelectorAll('.tv-list').forEach((l) => { if (keep[l.dataset.k] != null) l.scrollTop = keep[l.dataset.k]; });
+    if (live && !document.hidden) fmNotifyFire(P, nowHour);   // mesmos cartões das outras abas, com a conta que a TV já fez
   }
   function tvAuto() {
     if (!TV.open) return;
@@ -1339,15 +1413,17 @@
   }
   function tvClose() {
     TV.open = false; clearInterval(TV.timer); cancelAnimationFrame(TV.raf);
-    const r = document.getElementById('gia-fm-tv'); if (r) r.remove();
+    const r = document.getElementById('gia-fm-tv'), tb = document.getElementById('fm-toasts'); if (tb) document.body.appendChild(tb); if (r) r.remove();
+    TV.fila.splice(0).forEach((x) => giaFmToast(...x));
     try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) {}
   }
   function tvOpen() {
     if (TV.open) return; injectCss();
     const o = st.ops; if (o.date) { o.date = ''; o.data = null; opsBindDay(); }
     const root = document.createElement('div'); root.id = 'gia-fm-tv';
-    root.innerHTML = `<div class="tv-top"><div><div class="tv-title">FM</div><div class="tv-sub"></div></div><div class="tv-clock"></div><button class="tv-x" title="Fechar (Esc)">✕</button></div><div class="tv-alerts"></div><div class="tv-body"></div>`;
+    root.innerHTML = `<div class="tv-top"><div><div class="tv-title">FM</div><div class="tv-sub"></div></div><div class="tv-clock"></div><button class="tv-x" title="Fechar (Esc)">✕</button></div><div class="tv-alerts"></div><div class="tv-conta"></div><div class="tv-body"></div>`;
     document.body.appendChild(root); TV.open = true; TV.scroll = {};
+    { const tb = document.getElementById('fm-toasts'); if (tb) root.appendChild(tb); }   // em tela cheia só aparece o que está dentro da TV
     root.querySelector('.tv-x').onclick = tvClose;
     document.addEventListener('keydown', function esc1(e) { if (!TV.open) { document.removeEventListener('keydown', esc1); return; } if (e.key === 'Escape') { tvClose(); document.removeEventListener('keydown', esc1); } });
     try { if (root.requestFullscreen) root.requestFullscreen().catch(() => {}); } catch (_) {}
@@ -1396,15 +1472,26 @@
   const FM_TOAST_SEEN = {};
   function giaFmToast(model, title, msg, ms) {
     try {
-      let box = document.getElementById('fm-toasts'); if (!box) { box = document.createElement('div'); box.id = 'fm-toasts'; document.body.appendChild(box); }
+      let box = document.getElementById('fm-toasts'); if (!box) { box = document.createElement('div'); box.id = 'fm-toasts'; (document.getElementById('gia-fm-tv') || document.body).appendChild(box); }
+      if (TV.open && box.children.length >= 3) { if (TV.fila.length < 6) TV.fila.push([model, title, msg, ms]); return; }   // na TV aparecem 3 por vez; o resto espera a vez
       const t = document.createElement('div'); t.className = 'fm-toast ' + (model || 'm1');
       t.innerHTML = `<b>${esc(title)}</b><span>${esc(msg || '')}</span><small>${esc(hhmm(new Date().toISOString()))}</small>`;
-      box.appendChild(t); const kill = () => { try { t.remove(); } catch (_) {} };
+      box.appendChild(t); const kill = () => { if (!t.isConnected) return; t.remove(); if (TV.open && TV.fila.length) giaFmToast(...TV.fila.shift()); };
       t.onclick = kill; setTimeout(kill, ms || (model === 'm3' ? 20000 : 12000));
       while (box.children.length > 4) box.removeChild(box.firstChild);
     } catch (_) {}
   }
   global.giaFmToast = giaFmToast;
+  /* Dispara os cartões; a memória do que já avisou é uma só, então abrir ou fechar a TV não repete aviso. */
+  function fmNotifyFire(P, nowHour) {
+    try {
+      const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
+      P.forEach((p) => {
+        p.alerts.forEach((a) => { const parado = /parado|sem bipar/.test(a); fire((parado ? 'p' : 'w') + a.replace(/\d+/g, '#'), parado ? 15 * 60000 : 30 * 60000, () => giaFmToast(parado ? 'm3' : 'm1', parado ? 'Atenção: processo parado' : 'Ritmo abaixo da meta', a)); });
+        if (p.hit) fire('hit' + p.title + nowHour, 60 * 60000, () => giaFmToast('m2', 'Meta batida · ' + p.title, 'Parabéns, equipe! Meta da hora alcançada.'));
+      });
+    } catch (_) {}
+  }
   function fmNotifyCheck(d, o) {
     try {
       const isToday = !o.date || o.date === todayStr(); if (!d || !isToday || d.closed || document.hidden || TV.open) return;
@@ -1414,11 +1501,7 @@
       TV.lastOp = fmLastOps(rec, so, pk);
       const okL = (k) => !Object.values(d.apiErrors || {}).some((x) => String(x).split(':')[0] === k);   // leitura falhou = não acusa ninguém
       const P = [tvProc('Recebimento', '', rec.total, rec.teamByHour, rec.operators, nowHour, minIn, okL('recebimento') && !(d._fb && d._fb.rc), mt.rec), tvProc('Separação', '', soPk(so), so.teamByHour, so.operators, nowHour, minIn, okL('separação'), mt.sep), tvProc('Carregamento', '', pk.total, pk.teamByHour, pk.operators, nowHour, minIn, okL('TOs') && !(d._fb && d._fb.pack), mt.car)];
-      const now = Date.now(), fire = (key, gap, fn) => { if (!FM_TOAST_SEEN[key] || now - FM_TOAST_SEEN[key] > gap) { FM_TOAST_SEEN[key] = now; fn(); } };
-      P.forEach((p) => {
-        p.alerts.forEach((a) => { const parado = /parado|sem bipar/.test(a); fire((parado ? 'p' : 'w') + a.replace(/\d+/g, '#'), parado ? 15 * 60000 : 30 * 60000, () => giaFmToast(parado ? 'm3' : 'm1', parado ? 'Atenção: processo parado' : 'Ritmo abaixo da meta', a)); });
-        if (p.hit) fire('hit' + p.title + nowHour, 60 * 60000, () => giaFmToast('m2', 'Meta batida · ' + p.title, 'Parabéns, equipe! Meta da hora alcançada.'));
-      });
+      fmNotifyFire(P, nowHour);
     } catch (_) {}
   }
 
@@ -1576,16 +1659,22 @@
     let box = $('fm-access-panel');
     if (!box) { box = doc.createElement('div'); box.id = 'fm-access-panel'; box.className = 'panel-box'; view.appendChild(box); }
     const u = user(); if (!u || u.role !== 'ADMIN') { box.style.display = 'none'; return; } box.style.display = '';
-    const reqs = Object.values(st.requests || {}).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    const resets = Object.values(st.resets || {}).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    box.innerHTML = `<div class="panel-title"><span>Solicitações de acesso</span><span class="fm-chip ${reqs.some((r) => r.status === 'PENDENTE') ? 'wait' : 'on'}">${reqs.filter((r) => r.status === 'PENDENTE').length} pendente(s)</span></div>
+    /* pendente sempre em cima: a data vem do celular de quem pediu e pode estar errada */
+    const pend = (r) => (r.status === 'PENDENTE' ? 1 : 0), ordem = (a, b) => pend(b) - pend(a) || String(b.createdAt).localeCompare(String(a.createdAt));
+    const reqs = Object.values(st.requests || {}).sort(ordem);
+    const resets = Object.values(st.resets || {}).sort(ordem);
+    const conta = (nome, lista) => { const ok = st.pedidosLidos[nome] && !st.pedidosErro[nome], n = lista.filter(pend).length; return `<span class="fm-chip ${!ok || n ? 'wait' : 'on'}">${ok ? n : '—'} pendente(s)</span>`; };
+    const vazio = (nome, texto) => (st.pedidosLidos[nome] ? texto : st.pedidosErro[nome] ? '—' : 'Lendo os pedidos…');
+    const erros = Object.values(st.pedidosErro);
+    box.innerHTML = `<div class="panel-title"><span>Solicitações de acesso</span>${conta('requests', reqs)}</div>
+      ${erros.length ? `<div class="fm-msg bad">Não consegui ler os pedidos agora; pode haver pedido novo que não aparece aqui. (${esc(erros[0])}) <button class="btn btn-secondary btn-sm" id="fm-ped-reler">Ler de novo</button></div>` : ''}
       <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>Cargo</th><th>Hub</th><th>OPS</th><th>WhatsApp</th><th>Status</th><th>Ação</th></tr></thead><tbody>
-      ${reqs.length ? reqs.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.cargo)}</td><td>${esc(r.hubName)}</td><td>${esc(r.ops)}</td><td>${esc(r.whatsapp)}</td><td>${esc(r.status)}</td>
-        <td>${r.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-appr="${esc(r.id)}">Aprovar</button> <button class="btn btn-danger btn-sm" data-fm-rej="${esc(r.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">Nenhuma solicitação.</td></tr>'}
+      ${reqs.length ? reqs.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.cargo)}</td><td>${esc(r.hubName)}</td><td>${esc(r.ops)}</td><td>${esc(r.whatsapp)}</td><td>${esc(r.status)}<br><small style="color:var(--text-muted)">${esc(protocolo(r.id))}</small></td>
+        <td>${r.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-appr="${esc(r.id)}">Aprovar</button> <button class="btn btn-danger btn-sm" data-fm-rej="${esc(r.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">' + vazio('requests', 'Nenhuma solicitação.') + '</td></tr>'}
       </tbody></table></div>
-      <div class="panel-title" style="margin-top:14px"><span>Pedidos de nova senha</span><span class="fm-chip ${resets.some((x) => x.status === 'PENDENTE') ? 'wait' : 'on'}">${resets.filter((x) => x.status === 'PENDENTE').length} pendente(s)</span></div>
+      <div class="panel-title" style="margin-top:14px"><span>Pedidos de nova senha</span>${conta('resets', resets)}</div>
       <div class="fm-scroll"><table><thead><tr><th>Nome</th><th>OPS</th><th>WhatsApp informado</th><th>Status</th><th>Ação</th></tr></thead><tbody>
-      ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">Nenhum pedido.</td></tr>'}
+      ${resets.length ? resets.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.ops)}${x.curso ? '<br><small>curso</small>' : ''}</td><td>${esc(x.whatsapp)}</td><td>${esc(x.status)}</td><td>${x.status === 'PENDENTE' ? `<button class="btn btn-success btn-sm" data-fm-rst="${esc(x.id)}">Gerar senha</button> <button class="btn btn-danger btn-sm" data-fm-rstno="${esc(x.id)}">Recusar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--text-muted)">' + vazio('resets', 'Nenhum pedido.') + '</td></tr>'}
       </tbody></table></div>
       <div class="fm-row" style="margin-top:10px"><button class="btn btn-secondary btn-sm" id="fm-migrate">Migrar acessos antigos para o login seguro</button><button class="btn btn-secondary btn-sm" id="fm-extacc">Criar conta técnica (extensão / PC de mesa)</button></div><div id="fm-migrate-out"></div>
       <div id="fm-access-users" style="margin-top:14px"></div>`;
@@ -1593,6 +1682,7 @@
     box.querySelectorAll('[data-fm-rej]').forEach((b) => { b.onclick = () => rejectRequest(b.dataset.fmRej); });
     box.querySelectorAll('[data-fm-rst]').forEach((b) => { b.onclick = () => approveReset(b.dataset.fmRst); });
     box.querySelectorAll('[data-fm-rstno]').forEach((b) => { b.onclick = async () => { if (!confirm('Recusar este pedido?')) return; await fbUpdate(`giaAccess/resets/${b.dataset.fmRstno}`, { status: 'RECUSADO', doneAt: nowIso() }); }; });
+    if ($('fm-ped-reler')) $('fm-ped-reler').onclick = () => { const f = Object.keys(st.pedidosErro); st.pedidosErro = {}; ouvirPedidos(f); accessPanelRender(); };
     if ($('fm-migrate')) $('fm-migrate').onclick = migrateLegacy;
     if ($('fm-extacc')) $('fm-extacc').onclick = createExtDialog;
     renderCloudUsers();
@@ -1601,33 +1691,61 @@
     const box = $('fm-access-users'); if (!box) return;
     let users = {}; try { users = (await fbGet('giaProfiles')) || {}; } catch (_) {}
     const arr = Object.values(users);
-    box.innerHTML = `<div class="panel-title"><span>Acessos liberados (nuvem)</span></div><table><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Hub</th><th>Operação</th><th>Telas</th><th>Ação</th></tr></thead><tbody>
-      ${arr.length ? arr.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td>${esc(roleLabel(x.role))}</td><td>${esc(x.hubName)}</td><td>${esc(x.opsAccess || '—')}</td><td>${esc(x.allowedViews === 'ALL' || (x.allowedViews || []).includes('ALL') ? 'Sistema inteiro' : (x.allowedViews || []).length + ' tela(s)')}</td>
+    box.innerHTML = `<div class="panel-title"><span>Acessos liberados (nuvem)</span></div><table><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Hub</th><th>Operação</th><th>Acesso</th><th>Ação</th></tr></thead><tbody>
+      ${arr.length ? arr.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.name)}</td><td>${esc(MOD.nomeFuncao(x) || roleLabel(x.role))}</td><td>${esc(x.hubName)}</td><td>${esc(x.opsAccess || '—')}</td><td>${esc(MOD.resumo(x) || (x.allowedViews === 'ALL' || (x.allowedViews || []).includes('ALL') ? 'Sistema inteiro' : (x.allowedViews || []).length + ' tela(s) marcada(s), do jeito antigo'))}</td>
       <td><button class="btn btn-secondary btn-sm" data-fm-edit="${esc(idKey(x.id))}">Permissões</button> <button class="btn btn-danger btn-sm" data-fm-del="${esc(idKey(x.id))}">Remover</button></td></tr>`).join('') : '<tr><td colspan="7" style="color:var(--text-muted)">Nenhum acesso liberado ainda.</td></tr>'}</tbody></table>`;
     box.querySelectorAll('[data-fm-edit]').forEach((b) => { b.onclick = () => permDialog(users[b.dataset.fmEdit]); });
     box.querySelectorAll('[data-fm-del]').forEach((b) => { b.onclick = async () => { if (!confirm('Remover este acesso?')) return; { const pr = users[b.dataset.fmDel]; if (pr && pr.uid) await fbSet(`giaUid/${pr.uid}`, null); await fbSet(`giaProfiles/${b.dataset.fmDel}`, null); } safeLog('USER_DELETE', b.dataset.fmDel, 'Acesso removido (nuvem)'); renderCloudUsers(); }; });
   }
   const ROLES = [['ANALISTA', 'Analista (só a sua operação)'], ['LIDER', 'Líder (só o seu setor LM ou FM)'], ['GESTOR', 'Gestor (todos os hubs, sem configurações)'], ['OPERADOR_CURSO', 'Auxiliar de Logística (somente curso)'], ['EXT', 'Conta técnica (extensão ou PC de mesa)'], ['EXTERNO', 'Outro hub (sem dados de Campo Grande: só romaneio, relatórios, curso e idioma)'], ['ADMIN', 'Administrador']];
   const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1].replace(/ \(.*/, '');
-  const roleOptions = (cur) => ROLES.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(n)}</option>`).join('');
   const scopeSelect = (id, cur, role) => { const v = cur || (role === 'GESTOR' || role === 'ADMIN' ? 'ALL' : 'HUB'); return `<label>Alcance de hubs</label><select id="${id}" class="form-control"><option value="HUB" ${v === 'HUB' ? 'selected' : ''}>Só o hub dele</option><option value="ALL" ${v === 'ALL' ? 'selected' : ''}>Todos os hubs</option></select>`; };
-  function viewChecks(selected) {
-    const all = selected === 'ALL' || (selected || []).includes('ALL');
-    return `<label><input type="checkbox" id="fm-all" ${all ? 'checked' : ''}> Liberar o sistema inteiro (ALL)</label>
-      <div class="fm-scroll" style="max-height:200px;margin-top:6px">${ALL_VIEWS.map(([v, n]) => `<label style="display:block;margin:2px 0"><input type="checkbox" class="fm-vw" value="${v}" ${v === 'view-fm' ? 'checked disabled' : ((selected || []).includes(v) ? 'checked' : '')}> ${esc(n)}</label>`).join('')}</div>`;
+  /* Função + módulos. O módulo da função já vem marcado e travado; o resto é extra e nunca vem marcado. */
+  function acessoForm(m, funcao, atual, antes) {
+    const box = m.querySelector('#fm-acesso'), ops = m.querySelector('#fm-ops'), alcance = m.querySelector('#fm-scope'), a = atual || {};
+    const S = { funcao: funcao || '', modulos: new Set(MOD.modulosDe(a)), telas: new Set() }, solta = (l) => l.forEach((v) => (MOD.ABAS[v] ? MOD.ABAS[v].forEach((x) => S.telas.add(`${v}/${x[0]}`)) : S.telas.add(v)));      // tela com sub-abas aparece aba por aba
+    solta(Object.values(a.telas || []));
+    const papel = antes ? antes.role : '', valor = () => MOD.montar(S.funcao, ops.value, { modulos: [...S.modulos], telas: [...S.telas] }, papel);
+    const nomes = (l) => l.map(esc).join(', ');
+    function desenha() {
+      const f0 = MOD.FUNCOES[S.funcao], f = f0 && f0.soAntigo ? { ...f0, role: papel } : f0, fixos = f && f.fixos ? f.fixos(ops.value) : [];
+      const marcado = (k) => fixos.includes(k) || S.modulos.has(k);
+      /* abas que dá para liberar sozinhas, sem o módulo todo: as telas e, nas que têm, as sub-abas */
+      const doModulo = (k) => MOD.TELAS.filter((t) => t[2] === k && MOD.perfilAbre(t[0], f.role) && $(t[0])).flatMap((t) => (MOD.ABAS[t[0]] && !f.especial ? MOD.ABAS[t[0]].map((x) => [`${t[0]}/${x[0]}`, x[1]]) : [[t[0], t[1]]]));
+      const abre1 = (k) => { const e = box.querySelector(`details[data-soltas="${k}"]`); return e && e.open ? 'open' : ''; };
+      const soltas = (k, titulo) => { const l = doModulo(k), n = l.filter((x) => S.telas.has(x[0])).length; return l.length ? `<details data-soltas="${k}" ${abre1(k)}><summary>${titulo}${n ? ` <b>(${n} marcada${n > 1 ? 's' : ''})</b>` : ''}</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:0 10px">${l.map((x) => `<label class="fm-abal"><input type="checkbox" data-aba="${x[0]}" ${S.telas.has(x[0]) ? 'checked' : ''}> ${esc(x[1])}</label>`).join('')}</div></details>` : ''; };
+      const nota = (k) => (fixos.includes(k) ? 'já vem com a função' : f.soAntigo ? (S.modulos.has(k) ? 'liberado' : 'tirado') : S.modulos.has(k) ? 'extra liberado por você' : 'extra');
+      const mods = !f || f.especial ? '' : `<label>Módulos</label>${Object.entries(MOD.MODULOS).map(([k, n]) => `<label class="fm-modl ${marcado(k) ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${marcado(k) ? 'checked' : ''} ${fixos.includes(k) ? 'disabled' : ''}><b>${esc(n)}</b><small>${nota(k)}</small></label>${marcado(k) ? '' : soltas(k, 'Escolher só algumas abas')}`).join('')}${soltas('AVULSA', 'Fora dos módulos')}`;
+      const curso = S.funcao === 'CURSO' ? Object.entries(MOD.MODULOS).map(([k, n]) => soltas(k, `Liberar aba de ${esc(n)}`)).join('') : '';
+      const v = valor(); let fim = '';
+      if (f && !v.erro) {
+        const novo = { role: v.role, allowedViews: v.allowedViews, acesso: v.acesso }, abas = MOD.nomes(novo);
+        const d = antes ? MOD.diferenca(antes, novo) : null;
+        fim = d ? `<div class="fm-muda"><b>O que muda para esta pessoa</b><span class="g">Ganha: ${nomes(d.ganha) || 'nada'}</span><span class="p">Perde: ${nomes(d.perde) || 'nada'}</span></div>` : `<div class="fm-muda"><b>Vai ver ${abas.length} abas</b><span>${nomes(abas)}</span></div>`;
+      }
+      box.innerHTML = `<label>Função</label><select id="fm-funcao" class="form-control"><option value="">— escolha a função —</option>${Object.entries(MOD.FUNCOES).filter(([k, x]) => !x.soAntigo || k === funcao).map(([k, x]) => `<option value="${k}" ${k === S.funcao ? 'selected' : ''}>${esc(x.nome)}${x.nota ? ` (${esc(x.nota)})` : ''}</option>`).join('')}</select>${mods}${curso}${fim}`;
+      box.querySelector('#fm-funcao').onchange = (e) => {      // outra função: os extras da anterior não passam para ela
+        S.funcao = e.target.value; S.modulos.clear(); S.telas.clear(); const n = MOD.FUNCOES[S.funcao] || {};
+        if (n.soAntigo) { (a.modulos || []).forEach((k) => S.modulos.add(k)); solta(Object.values(a.telas || [])); ops.value = ops0; alcance.value = alcance0; desenha(); return; }      // voltou para o que a pessoa já tinha
+        if (n.ops) ops.value = n.ops; alcance.value = n.role === 'GESTOR' || n.role === 'ADMIN' ? 'ALL' : 'HUB'; desenha();
+      };
+      box.querySelectorAll('[data-mod]').forEach((c) => { c.onchange = () => { S.modulos[c.checked ? 'add' : 'delete'](c.dataset.mod); desenha(); }; });
+      box.querySelectorAll('[data-aba]').forEach((c) => { c.onchange = () => { S.telas[c.checked ? 'add' : 'delete'](c.dataset.aba); desenha(); }; });
+    }
+    const ops0 = ops.value, alcance0 = alcance.value; ops.addEventListener('change', desenha); desenha();
+    return valor;
   }
   const opsKindOf = (name) => (/^\s*FM/i.test(name || '') ? 'FM' : (/^\s*LM/i.test(name || '') ? 'LM' : 'LM,FM'));
   const opsSelect = (id, cur, hubName) => { const v = cur || opsKindOf(hubName); return `<label>Operação (qual SOP/curso ele acessa)</label><select id="${id}" class="form-control"><option value="LM" ${v === 'LM' ? 'selected' : ''}>LM (Last Mile)</option><option value="FM" ${v === 'FM' ? 'selected' : ''}>FM (First Mile)</option><option value="LM,FM" ${v === 'LM,FM' ? 'selected' : ''}>LM e FM (os dois)</option></select>`; };
-  const courseViews = (m) => ['view-estudos', ...[...m.querySelectorAll('.fm-vw:checked:not(:disabled)')].map((x) => x.value).filter((x) => x !== 'view-fm' && x !== 'view-estudos')];
-  const readViews = (m) => (m.querySelector('#fm-all').checked ? ['ALL'] : ['view-fm', ...[...m.querySelectorAll('.fm-vw:checked:not(:disabled)')].map((x) => x.value)]);
-  const guessRole = (cargo) => (/Auxiliar/i.test(cargo || '') ? 'OPERADOR_CURSO' : /Gestor/i.test(cargo || '') ? 'GESTOR' : /L[ií]der/i.test(cargo || '') ? 'LIDER' : 'ANALISTA');
-  const guessOps = (r) => r.opsAccess || (/Invent/i.test(r.cargo || '') ? 'LM' : /FM/i.test(r.cargo || '') ? 'FM' : '');
-  const msgSenha = (nome, ops, pass, novo) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
+  const guessOps = (r) => r.opsAccess || (/Invent|Parcel/i.test(r.cargo || '') ? 'LM' : /FM/i.test(r.cargo || '') ? 'FM' : '');
+  /* só o curso, sem nenhuma aba avulsa da operação */
+  const soCurso = (p) => p.role === 'OPERADOR_CURSO' && !(Array.isArray(p.allowedViews) ? p.allowedViews : []).some((v) => v !== 'view-estudos');
+  const msgSenha = (nome, ops, pass, novo, curso) => `Olá ${nome}! ${novo ? 'Seu acesso ao G.ia foi liberado.' : 'Sua senha do G.ia foi redefinida.'}\nLogin: ${ops}\nSenha provisória: ${pass}\nLink: ${location.origin}${curso ? location.pathname.replace(/[^/]*$/, 'curso.html') : location.pathname}\nNo primeiro acesso você vai criar uma senha definitiva.`;
   /* número de WhatsApp: só dígitos, sem o 55; vazio se não for um telefone com DDD */
   const foneOk = (x) => { let p = String(x || '').replace(/\D/g, '').replace(/^0+/, ''); if (p.length > 11 && p.startsWith('55')) p = p.slice(2); return p.length === 10 || p.length === 11 ? p : ''; };
   const mesmoFone = (a, b) => { a = foneOk(a); b = foneOk(b); return !!a && !!b && a.slice(0, 2) === b.slice(0, 2) && a.slice(-8) === b.slice(-8); };   // com ou sem o 9 na frente
-  function showPass(m, close, nome, phone, ops, pass, novo) {
-    const text = msgSenha(nome, ops, pass, novo);
+  function showPass(m, close, nome, phone, ops, pass, novo, curso) {      // curso: auxiliar entra pela página leve
+    const text = msgSenha(nome, ops, pass, novo, curso);
     m.querySelector('.box').innerHTML = `<h3>${novo ? 'Acesso liberado' : 'Senha redefinida'}</h3><p>Senha provisória (mostrada só agora): <b style="font-size:20px">${esc(pass)}</b></p><div class="fm-pre">${esc(text)}</div>
       ${foneOk(phone) ? `<p style="font-size:13px;color:var(--text-muted)">Vai para o WhatsApp ${novo ? 'do pedido' : 'do cadastro'}, final ${esc(foneOk(phone).slice(-4))}.</p>` : '<p class="fm-msg warn">Sem WhatsApp no cadastro. Entregue a senha pessoalmente e depois cadastre o número em Permissões.</p>'}
       <div class="fm-row">${foneOk(phone) ? `<a class="btn btn-success" target="_blank" rel="noopener" href="${esc(waLink(foneOk(phone), text))}">Enviar por WhatsApp</a>` : ''}<button class="btn btn-secondary" id="fm-ap-copy">Copiar mensagem</button><button class="btn btn-secondary" id="fm-ap-close">Fechar</button></div>`;
@@ -1636,58 +1754,67 @@
   }
   function approveDialog(id) {
     const r = (st.requests || {})[id]; if (!r) return;
-    const gr = r.externo || (r.hubName && !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(r.hubName).toLowerCase())) ? 'EXTERNO' : guessRole(r.cargo);
+    const gr = r.externo || (r.hubName && !CG_HUBS.some((n) => normHub(n).toLowerCase() === normHub(r.hubName).toLowerCase())) ? 'EXTERNO' : MOD.porCargo(r.cargo);
     modal(`<h3>Aprovar ${esc(r.nome)}</h3><p style="color:var(--text-muted);font-size:13px">${esc(r.cargo)} · ${esc(r.hubName)} · ${esc(r.ops)}</p>
-      <label>Perfil</label><select id="fm-ap-role" class="form-control">${roleOptions(gr)}</select>
       <label>Hub</label><input id="fm-ap-hub" class="form-control" value="${esc(r.hubName)}">
-      ${opsSelect('fm-ap-ops', guessOps(r), r.hubName)}
-      ${scopeSelect('fm-ap-scope', '', gr)}
-      <label>Telas liberadas</label><small style="color:var(--text-muted)">Auxiliar de Logística (somente curso): sem marcar nada = vê só o curso. Marque só o que mais ele pode ver.</small>${viewChecks(['view-fm'])}
+      ${opsSelect('fm-ops', guessOps(r), r.hubName)}
+      ${scopeSelect('fm-scope', '', gr)}
+      <div id="fm-acesso"></div>
       <div class="fm-row"><button class="btn btn-primary" id="fm-ap-ok">Aprovar e gerar senha</button><button class="btn btn-secondary" id="fm-ap-cancel">Cancelar</button></div><div id="fm-ap-msg" class="fm-msg"></div>`,
     (m, close) => {
+      const acesso = acessoForm(m, gr);
       m.querySelector('#fm-ap-cancel').onclick = close;
       m.querySelector('#fm-ap-ok').onclick = async () => {
-        const msg = m.querySelector('#fm-ap-msg'); msg.className = 'fm-msg warn'; msg.textContent = 'Criando a conta…';
+        const msg = m.querySelector('#fm-ap-msg'), novo = acesso();
+        if (novo.erro) { msg.className = 'fm-msg bad'; msg.textContent = novo.erro; return; }
+        msg.className = 'fm-msg warn'; msg.textContent = 'Criando a conta…';
         const hub = await registerHub(m.querySelector('#fm-ap-hub').value || r.hubName);
         const pass = tempPassword(), key = idKey(r.ops);
-        const roleSel = m.querySelector('#fm-ap-role').value;
         try {
           // OPS que já tem acesso: aprovar de novo trocaria a senha e o WhatsApp dele pelos de quem pediu
           if (await fbGet(`giaProfiles/${key}`)) { msg.className = 'fm-msg bad'; msg.textContent = 'Esse OPS já tem acesso liberado. Se a pessoa esqueceu a senha, use "Pedidos de nova senha". Para refazer o acesso, remova o atual primeiro.'; return; }
           const { uid, v } = await provisionAccount(key, pass);
-          const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, role: roleSel, hubKey: hub.key, hubName: hub.name, allowedViews: roleSel === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : roleSel === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-ap-ops').value, hubScope: m.querySelector('#fm-ap-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
+          const rec = { id: r.ops, key, uid, loginV: v, name: r.nome, ...novo, hubKey: hub.key, hubName: hub.name, opsAccess: m.querySelector('#fm-ops').value, hubScope: m.querySelector('#fm-scope').value, mustChangePassword: true, phone: r.whatsapp, cargo: r.cargo, active: true, createdAt: nowIso() };
           await fbSet(`giaProfiles/${key}`, rec);
           await fbUpdate(`giaAccess/requests/${id}`, { status: 'APROVADO', approvedAt: nowIso(), approvedBy: (user() || {}).id || '' });
           safeLog('ACCESS_APPROVE', r.ops, `Acesso aprovado: ${r.nome} (${rec.role} · ${hub.name} · ${rec.opsAccess})`);
-          showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true);
+          showPass(m, close, r.nome, r.whatsapp, r.ops, pass, true, soCurso(rec));
         } catch (e) { msg.className = 'fm-msg bad'; msg.textContent = 'Falha ao criar o acesso (' + ((e && e.code) || (e && e.message) || 'erro') + '). Tente de novo.'; const dg = await diagnostico(e); if (dg) msg.textContent = 'O banco recusou. ' + dg; msg.scrollIntoView({ block: 'nearest' }); }
       };
     });
   }
   function permDialog(rec) {
     if (!rec) return;
+    const solto = MOD.liberado(rec), antigo = !solto && !MOD.porModulo(rec), jaTem = solto ? MOD.atual(rec) : rec.acesso;      // cadastro de antes dos módulos: só muda de jeito se o Giovani mandar
     modal(`<h3>Permissões de ${esc(rec.name)}</h3>
-      <label>Perfil</label><select id="fm-pm-role" class="form-control">${roleOptions(rec.role)}</select>
       <label>Hub</label><input id="fm-pm-hub" class="form-control" value="${esc(rec.hubName)}">
       <label>WhatsApp do cadastro (com DDD)</label><input id="fm-pm-fone" class="form-control" inputmode="tel" value="${esc(rec.phone || '')}"><small style="color:var(--text-muted)">A senha provisória só é enviada para este número.</small>
-      ${opsSelect('fm-pm-ops', rec.opsAccess, rec.hubName)}
-      ${scopeSelect('fm-pm-scope', rec.hubScope, rec.role)}
-      <label>Telas liberadas</label><small style="color:var(--text-muted)">Auxiliar de Logística (somente curso): sem marcar nada = só o curso.</small>${viewChecks(rec.allowedViews)}
+      ${opsSelect('fm-ops', rec.opsAccess, rec.hubName)}
+      ${scopeSelect('fm-scope', rec.hubScope, rec.role)}
+      ${antigo ? `<label>Acesso</label><select id="fm-pm-modo" class="form-control"><option value="">Manter como está hoje (${esc(roleLabel(rec.role))}, ${MOD.abre(rec).length} abas)</option><option value="1">Trocar para função e módulos</option></select>` : ''}
+      <div id="fm-acesso" ${antigo ? 'style="display:none"' : ''}></div><small style="color:var(--text-muted)">A mudança vale quando a pessoa sair e entrar de novo.</small>
       <div class="fm-row"><button class="btn btn-primary" id="fm-pm-ok">Salvar</button><button class="btn btn-secondary" id="fm-pm-cancel">Cancelar</button></div><div id="fm-pm-msg" class="fm-msg"></div>`,
     (m, close) => {
+      const modo = m.querySelector('#fm-pm-modo');
+      const acesso = acessoForm(m, antigo ? MOD.porCargo(rec.cargo) : jaTem.funcao, jaTem, rec), inicio = JSON.stringify(acesso());
+      if (modo) modo.onchange = () => { m.querySelector('#fm-acesso').style.display = modo.value ? '' : 'none'; };
       m.querySelector('#fm-pm-cancel').onclick = close;
       m.querySelector('#fm-pm-ok').onclick = async () => {
         const digitado = m.querySelector('#fm-pm-fone').value.trim(), mudouFone = digitado !== String(rec.phone || '').trim();
         if (mudouFone && !foneOk(digitado)) { const msg = m.querySelector('#fm-pm-msg'); msg.className = 'fm-msg bad'; msg.textContent = 'WhatsApp inválido. Use DDD e número, por exemplo 67999999999.'; return; }
+        const pedido = acesso(), novo = (modo && !modo.value) || (!antigo && JSON.stringify(pedido) === inicio) ? {} : pedido;      // não mexeu no acesso: não regrava
+        if (novo.erro) { const msg = m.querySelector('#fm-pm-msg'); msg.className = 'fm-msg bad'; msg.textContent = novo.erro; return; }
         const hub = await registerHub(m.querySelector('#fm-pm-hub').value || rec.hubName);
-        const role = m.querySelector('#fm-pm-role').value;
-        await fbUpdate(`giaProfiles/${idKey(rec.id)}`, { role, hubKey: hub.key, hubName: hub.name, allowedViews: role === 'EXTERNO' ? ['view-romaneio', 'view-historico', 'view-idioma', 'view-estudos'] : role === 'OPERADOR_CURSO' ? courseViews(m) : readViews(m), opsAccess: m.querySelector('#fm-pm-ops').value, hubScope: m.querySelector('#fm-pm-scope').value, ...(mudouFone ? { phone: foneOk(digitado) } : {}) });
+        try {
+          await fbUpdate(`giaProfiles/${idKey(rec.id)}`, { ...novo, hubKey: hub.key, hubName: hub.name, opsAccess: m.querySelector('#fm-ops').value, hubScope: m.querySelector('#fm-scope').value, ...(mudouFone ? { phone: foneOk(digitado) } : {}) });
+        } catch (e) { const msg = m.querySelector('#fm-pm-msg'); msg.className = 'fm-msg bad'; msg.textContent = 'O banco recusou e nada foi mudado (' + ((e && e.code) || 'erro') + ').'; const dg = await diagnostico(e); if (dg) msg.textContent = 'O banco recusou e nada foi mudado. ' + dg; return; }
         safeLog('USER_PERMISSION', rec.id, mudouFone ? 'Permissões atualizadas (WhatsApp do cadastro alterado)' : 'Permissões atualizadas'); close(); renderCloudUsers();
       };
     });
   }
   /* ---- esqueci a senha: o usuário pede; o admin aprova e gera senha provisória ---- */
   function openForgot() {
+    const id = `rst_${Date.now()}_${randHex(3)}`;
     modal(`<h3>Esqueci minha senha</h3><p style="color:var(--text-muted);font-size:13px">Informe seus dados. O administrador confere e envia uma senha provisória para o WhatsApp do seu cadastro.</p>
       <label>Matrícula / OPS</label><input id="fm-fg-ops" class="form-control" placeholder="ops12345">
       <label>Nome completo</label><input id="fm-fg-nome" class="form-control">
@@ -1698,10 +1825,8 @@
       m.querySelector('#fm-fg-send').onclick = async () => {
         const g = (i) => m.querySelector(i).value.trim(), msg = m.querySelector('#fm-fg-msg'), wpp = g('#fm-fg-wpp').replace(/\D/g, '');
         if (!g('#fm-fg-ops') || !g('#fm-fg-nome') || wpp.length < 10) { msg.className = 'fm-msg bad'; msg.textContent = 'Preencha OPS, nome e WhatsApp com DDD.'; return; }
-        msg.className = 'fm-msg warn'; msg.textContent = 'Enviando…';
-        const id = `rst_${Date.now()}_${randHex(3)}`;
-        try { await fbSet(`giaAccess/resets/${id}`, { id, ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome'), whatsapp: wpp, status: 'PENDENTE', createdAt: nowIso() }); }
-        catch (_) { msg.className = 'fm-msg bad'; msg.textContent = 'Não foi possível enviar agora. Tente de novo.'; return; }
+        const erro = await gravarPedido(`giaAccess/resets/${id}`, { id, ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome'), whatsapp: wpp, status: 'PENDENTE', createdAt: nowIso() }, msg, m.querySelector('#fm-fg-send'));
+        if (erro) { msg.textContent = erro.texto; return; }
         webhookPost({ type: 'PASSWORD_RESET_REQUEST', ops: g('#fm-fg-ops'), nome: g('#fm-fg-nome') });
         m.querySelector('.box').innerHTML = `<h3>Pedido enviado</h3><p>O administrador vai conferir e enviar a senha provisória para o WhatsApp do seu cadastro. Se você trocou de número, avise o administrador.</p><button class="btn btn-secondary" id="fm-fg-ok">Fechar</button>`;
         m.querySelector('#fm-fg-ok').onclick = close;
@@ -1710,6 +1835,7 @@
   }
   async function approveReset(id) {
     const r = (st.resets || {})[id]; if (!r) return;
+    if (r.curso) return resetCurso(id, r);
     const key = idKey(r.ops); let prof = null; try { prof = await fbGet(`giaProfiles/${key}`); } catch (e) { const dg = await diagnostico(e); alert('Não consegui ler o cadastro agora. Isso não quer dizer que a pessoa está sem acesso. ' + (dg || 'Confira a internet e tente de novo.')); return; }
     if (!prof) { alert('Esse OPS não tem acesso liberado. Recuse o pedido ou aprove um acesso novo.'); return; }
     const fone = foneOk(prof.phone);              // só o número do cadastro: o do pedido pode ser de qualquer pessoa
@@ -1724,7 +1850,21 @@
       await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
       safeLog('PASSWORD_RESET', r.ops, 'Senha redefinida pelo admin');
     } catch (e) { const dg = await diagnostico(e); alert('Falha ao redefinir (' + ((e && e.code) || (e && e.message) || 'erro') + '). ' + dg); return; }
-    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, r.ops, pass, false));
+    modal('<div></div>', (m, close) => showPass(m, close, prof.name, fone, r.ops, pass, false, soCurso(prof)));
+  }
+  /* senha nova de quem se cadastrou sozinho no curso: conta nova no Firebase, com o progresso guardado */
+  async function resetCurso(id, r) {
+    const key = idKey(r.ops), cam = `giaCurso/alunos/${key}`; let a = null;
+    try { a = await fbGet(cam); } catch (_) { alert('Não consegui ler o cadastro do curso agora. Tente de novo.'); return; }
+    if (!a) { alert('Esse OPS ainda não tem cadastro no curso. Recuse o pedido e peça para a pessoa se cadastrar na página do curso.'); return; }
+    if (!confirm(`Gerar senha provisória do curso para ${a.name} (${a.id})? Confirme antes que foi essa pessoa que pediu.`)) return;
+    const pass = tempPassword();
+    try {
+      const { uid, v } = await createAuthUser(key, (a.v || 1) + 1, pass, DOMINIO_CURSO);
+      await fbUpdate(cam, { uid, v, trocar: true });
+      await fbUpdate(`giaAccess/resets/${id}`, { status: 'ATENDIDO', doneAt: nowIso(), doneBy: (user() || {}).id || '' });
+    } catch (e) { alert('Falha ao gerar a senha (' + ((e && e.code) || (e && e.message) || 'erro') + ').'); return; }
+    modal('<div></div>', (m, close) => showPass(m, close, a.name, '', a.id, pass, false, true));
   }
   /* conta técnica: usada pela extensão G.ia Monitor e por PCs de mesa. Só grava dados do hub dela. */
   function createExtDialog() {
@@ -1821,7 +1961,7 @@
       <li>Para atualizar, copie os arquivos novos por cima da mesma pasta e clique em <b>Recarregar</b>. Não remova (remover cria um aparelho novo).</li>
       <li>Entre no SPX e deixe aberta a guia de <b>Recebimento</b>. A extensão só lê, não altera nada.</li><li>Acompanhe o FM ao vivo, bipe os BRs e trate as divergências do seu hub.</li></ol>`;
     const mgr = `<ol><li>Acompanhe o recebimento e as cargas em tempo real, por hub ou no <b>Consolidado</b>.</li><li>Use o resumo por onda e os gargalos/divergências para cobrar o hub.</li>
-      <li>Ao final do dia, abra <b>Reporte Diário</b>, revise o texto e clique em <b>Enviar Reporte</b>.</li><li>Em Usuários &amp; Acessos, aprove pedidos e defina as telas de cada analista.</li></ol>`;
+      <li>Ao final do dia, abra <b>Reporte Diário</b>, revise o texto e clique em <b>Enviar Reporte</b>.</li><li>Em Usuários &amp; Acessos, aprove pedidos e confira a função e os módulos de cada pessoa.</li></ol>`;
     root.innerHTML = `<div class="panel-box"><div class="panel-title"><span>Extensão G.ia Monitor</span><span class="fm-chip on">v${esc(e.extVersion || '—')}</span></div>
       <div class="fm-row">${e.extLink ? `<a class="btn btn-primary" target="_blank" rel="noopener" href="${esc(e.extLink)}">Baixar extensão</a>` : '<span style="color:var(--text-muted)">O administrador ainda não informou o link de download.</span>'}</div>
       ${e.extNotes ? `<div class="fm-pre">${esc(e.extNotes)}</div>` : ''}
@@ -1837,7 +1977,7 @@
     if (!manager) return;
     const val = () => ({ extVersion: $('fm-ex-ver').value.trim(), extLink: $('fm-ex-link').value.trim(), extNotes: $('fm-ex-notes').value, extUrls: $('fm-ex-urls').value });
     $('fm-ex-save').onclick = async () => { const v = val(); saveCfg(v); try { await fbSet('giaAccess/ext', { ...v, updatedAt: nowIso() }); } catch (_) {} safeLog('EXT_CONFIG', '-', `Extensão v${v.extVersion} configurada`); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = 'Salvo'; };
-    $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, '*'); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
+    $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, global.location.origin); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
     $('fm-ex-notify').onclick = async () => {
       const v = val(); let users = {}; try { users = (await fbGet('giaAccess/users')) || {}; } catch (_) {}
       const targets = Object.values(users).filter((u) => u.phone && u.role === 'ANALISTA');
@@ -1853,9 +1993,9 @@
     injectCss(); addLoginLink(); brandLogin(); hookLogin(); hookOpenView(); hookIniciarApp(); restartAutoSync();
     if (st.timer) clearInterval(st.timer); st.timer = setInterval(tickTimers, 1000);
     // sessão já aberta (F5 com sessão salva): garante menu/escopo
-    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); if (isExterno()) { global.openView('view-romaneio', 'Romaneio & dados', doc.querySelector('.nav-item[onclick*="view-romaneio"]')); return; } try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
+    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); if (isExterno()) { abreExterno(); return; } if ((MOD.porModulo(user()) || MOD.semFM(user())) && !strictViews()) { MOD.abrirInicio(user()); return; } try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
   }
-  global.GIA_FM = { ehDono, fbGet, fbSet, fb, fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
+  global.GIA_FM = { podeVer: viewAllowed, ehDono, fbGet, fbSet, fb, fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
   global.fmIngestLiveData = fmIngestLiveData; global.fmSyncApi = fmSyncApi;
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
 })(window);

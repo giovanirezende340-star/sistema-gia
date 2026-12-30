@@ -10,6 +10,10 @@ Repositório público: nada sigiloso aqui.
 4. **Nada some sem perguntar.** Mudança = mover ou acrescentar. Campos protegidos: pacotes, TOs, tempos, nome e OPS. Se for preciso tirar algo, perguntar antes e dizer o motivo.
 5. **Mostrar OPS e nome** de quem fez, sempre que o SPX informar.
 
+6a. **Um pacote conta uma vez, em qualquer total** (Giovani, 28/12/2026): "Todos os cards que a gente criou são números do romaneio, são números do site da SPX. O que não dá para fazer é somar um card com o outro, sabendo que o produto está em outro card. O G.ia tem que ser inteligente o suficiente para filtrar tudo, colocar tudo e não somar novamente tudo junto." Total que junta cartões, abas ou ondas conta BRs únicos. Duas leituras do mesmo piso (duas contagens, duas varreduras) não se somam: vale a mais nova. O que está fora do romaneio fica ao lado, nunca somado a ele. O que o hub tem a processar no dia é o roteirizado ("não é 42 mil, é 37.030").
+6c. **Meta fixa do recebimento** (Giovani, 28/12/2026): a meta do dia é o romaneio carregado, do começo ao fim. O feito conta a mesma coisa (carretas + backlog do romaneio) e pode terminar abaixo ou acima. O XPT está dentro do total da carreta e fora do roteirizado: nunca somar por cima. A carreta é da produção do romaneio em que está, não do dia nem da hora da descarga.
+6b. **Varredura:** uma por dia, às 20:00, e quando o Giovani pedir pelo botão "Fazer varredura agora" (28/12/2026). Ela corrige os números do que está no hub; os cartões que vêm dela mostram a hora da varredura.
+
 ## B. Ondas (AM1, AM2, PM) são individuais
 6. Romaneio, produção, recebimento, auditoria e descarga são separados por onda. O total do dia aparece ao lado, nunca no lugar.
 7. Dado de uma onda não some ao terminar nem quando a próxima é carregada. Fica no histórico da onda.
@@ -28,6 +32,7 @@ Repositório público: nada sigiloso aqui.
 16. Os roteirizados do PM que ficam no piso são identificáveis no SPX como **home** e **off**. Cálculo: **XPT = carreta − romaneio − (home + off no pool)**. Sem adivinhar.
 17. XPT tem três números separados: **previsto** (cálculo), **no piso** (pacotes e TOs) e **expedido**. Resultado final ≠ o que está no piso. Se a soma das TOs não fecha com o número, mostrar a diferença e a causa.
 18. Monitorar em tempo real, com **nome e OPS**: quem recebe e quem expede, saída do XPT, carregamento do caminhão do XPT e do Mobile, com média e previsto de tempo.
+    - **O que fica no piso permanece** (25/12/2026): XPT, rota (noshow) ou pendência que sobra de um dia aparece no outro até sair ou ser resolvido. No XPT, o de outros dias soma com o do dia num total só; pode separar as partes. TO fechada (Packed) ainda é piso: só conta como expedida quando o SPX registra a saída.
 
 ## E. Conferência com o SPX
 19. **A cada hora**, leitura direta do SPX (só leitura, só no login do próprio Giovani) comparada com o G.ia, para LM e FM. Diferença acima da tolerância = alerta; a conferência fica registrada. *(A extensão faz a leitura; depende do código dela, que não está neste repositório.)*
@@ -55,4 +60,6 @@ Repositório público: nada sigiloso aqui.
 
 ## O que já está no código
 `gia-conferencia.js` (painel "Conferência do G.ia" na Visão Geral): G1 arquivo repetido em duas ondas · G2 LH em duas ondas · G3 disponível ≠ LH + backlog · G4 roteirizado × romaneio (>15%) · M1 dashboard de outro dia · M2 carreta sem total de pacotes · M3 LH sem leitura · M4 onda finalizada com carreta pendente · L1 pátio parado >2h.
-**Ainda não feito:** conferência horária com o SPX (E), XPT previsto/piso/expedido por fórmula (D), tempos por processo (F), selo de saúde da extensão (G), regras de fora (H).
+`gia-fm-conta.js` (FM, aba "Conta das 3 etapas" e faixa no Modo TV): recebido × separado × em TO, hora a hora e por auxiliar. No fim do turno os três têm que bater; dois iguais mostram a etapa da diferença. "Em TO" não prova que subiu na carreta.
+Conferência horária do FM (E): a extensão 1.9.49 relê o turno no SPX uma vez por hora e grava `giaFmDay/<estação>/<dia>/horas/<HH>`; a aba mostra hora conferida, não conferida e onde não bate.
+**Ainda não feito:** conferência horária do LM (E), XPT previsto/piso/expedido por fórmula (D), tempos por processo (F), selo de saúde da extensão (G), regras de fora (H).
