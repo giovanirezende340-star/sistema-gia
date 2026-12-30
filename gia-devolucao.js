@@ -44,6 +44,7 @@
    * nao = não entregues naquele dia (saiu - entregue no dia), fixo; vem do documento do próprio dia, que existe de 29/12/2026 em diante. Dia mais velho sai só com o que falta.
    * falta = ainda no nome do motorista, pela lista de BRs da leitura mais nova (L).
    * h voltaram ao hub e d entregues depois são os que o histórico do SPX provou; o que saiu da lista sem prova aparece à parte, nunca como devolvido. */
+  var brB = function (b) { var P = global.GIA_INV_PISO; return P && P.br ? P.br(b) : '<b>' + esc(b) + '</b>'; };
   var DIAS = 7, DIA1 = '2026-12-29';
   var volta = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10); };
   function carregaDias() {
@@ -83,9 +84,9 @@
     var g = GR[x.d], hj = dia(Date.now()), hora = 'lido às ' + hm(X.at), ir = function () { global.GIA_INV.sub('devolucao'); }, de = function (y) { return (y.q === 1 ? 'Saiu em ' : 'Mais antigo de ') + dm(y.de) + ', ' + ha(dias(y.de, hj)); };
     if (!p[1]) return { t: g ? g[0] : 'Dia ' + dm(x.d) + ': ainda faltam', hora: hora, v: nf(x.falta), sub: 'pacotes, com ' + nf(x.mot.length) + (x.mot.length === 1 ? ' motorista' : ' motoristas'), ir: ir, corpo: '<p style="font-size:14px;line-height:1.6">' + (g ? g[1] : resol(x)) + '</p><div class="ip-rl">' + x.mot.slice(0, 200).map(function (y) { return '<button type="button" data-gx="dev:#' + x.d + '|' + esc(y.id) + '"><span><b>' + esc(y.n) + '</b><small>' + esc(y.id) + (g ? ' · ' + de(y) : '') + '</small></span><b class="ip-rn">' + nf(y.q) + '</b></button>'; }).join('') + '</div>' + (x.mot.length > 200 ? nota('Os 200 com mais pacotes.') : '') };
     var y = x.mot.filter(function (z) { return z.id === p[1]; })[0]; if (!y) return null;
-    return { t: y.n, hora: hora, v: nf(y.q), sub: (y.q === 1 ? 'pacote' : 'pacotes') + (g ? ' em ' + g[0] : ' do dia ' + dm(x.d) + ', ' + ha(dias(x.d, hj))), ir: ir, corpo: '<p style="font-size:14px">Matrícula ' + esc(y.id) + '. ' + de(y) + '.</p>' + tabela(y.br.slice().sort(function (a, b) { return a[4] < b[4] ? -1 : 1; })) };
+    return { t: y.n, hora: hora, v: nf(y.q), sub: (y.q === 1 ? 'pacote' : 'pacotes') + (g ? ' em ' + g[0] : ' do dia ' + dm(x.d) + ', ' + ha(dias(x.d, hj))), ir: ir, corpo: '<p style="font-size:14px">Matrícula ' + esc(y.id) + '. ' + de(y) + '. Toque no BR para ver onde ele está no SPX.</p>' + tabela(y.br.slice().sort(function (a, b) { return a[4] < b[4] ? -1 : 1; })) };
   }
-  function tabela(g) { var mot = global.GIA_INV_PISO && GIA_INV_PISO.motivo; return '<div class="gx-rola" style="overflow:auto"><table class="data-table"><thead><tr><th>BR</th><th>Saiu em</th><th>Situação</th><th>Marcado às</th><th>Motivo no SPX</th></tr></thead><tbody>' + g.map(function (b) { return '<tr><td><b>' + esc(b[0]) + '</b></td><td>' + dm(b[4]) + '</td><td>' + (b[1] === 'v' ? 'Falta devolver' : 'Na rua') + '</td><td>' + (b[1] === 'v' && num(b[3]) ? hm(b[3] * 1000) : '—') + '</td><td>' + (num(b[2]) && mot ? esc(mot(b[2])[0]) : '—') + '</td></tr>'; }).join('') + '</tbody></table></div>'; }
+  function tabela(g) { var mot = global.GIA_INV_PISO && GIA_INV_PISO.motivo; return '<div class="gx-rola" style="overflow:auto"><table class="data-table"><thead><tr><th>BR</th><th>Saiu em</th><th>Situação</th><th>Marcado às</th><th>Motivo no SPX</th></tr></thead><tbody>' + g.map(function (b) { return '<tr><td>' + brB(b[0]) + '</td><td>' + dm(b[4]) + '</td><td>' + (b[1] === 'v' ? 'Falta devolver' : 'Na rua') + '</td><td>' + (b[1] === 'v' && num(b[3]) ? hm(b[3] * 1000) : '—') + '</td><td>' + (num(b[2]) && mot ? esc(mot(b[2])[0]) : '—') + '</td></tr>'; }).join('') + '</tbody></table></div>'; }
 
   /* fr = pacotes com saída do dia no SPX que não estavam na rota lida do motorista (visto em 29/12/2026: 8 em 3.955; causa não provada). Entram no que saiu, com aviso, para as partes somarem o total. */
   /* dias sem devolver, contados como o Giovani pediu (29/12/2026): saiu ontem e não voltou = 2 dias */
@@ -160,7 +161,7 @@
     var mot = global.GIA_INV_PISO && GIA_INV_PISO.motivo;
     SIT.forEach(function (s) {
       var g = brs.filter(function (b) { return b[1] === s[0]; }).sort(function (a, b) { return (a[4] || '') < (b[4] || '') ? -1 : 1; }); if (!g.length) return;
-      h += '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">' + s[1] + ': ' + nf(g.length) + '</div><div class="gx-rola" style="overflow:auto"><table class="data-table"><thead><tr><th>BR</th><th>Saiu em</th><th>Marcado às</th><th>Motivo no SPX</th></tr></thead><tbody>' + g.map(function (b) { return '<tr><td><b>' + esc(b[0]) + '</b></td><td>' + dm(b[4]) + '</td><td>' + (num(b[3]) ? hm(b[3] * 1000) : '—') + '</td><td>' + (num(b[2]) && mot ? esc(mot(b[2])[0]) : '—') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      h += '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">' + s[1] + ': ' + nf(g.length) + '</div><div class="gx-rola" style="overflow:auto"><table class="data-table"><thead><tr><th>BR</th><th>Saiu em</th><th>Marcado às</th><th>Motivo no SPX</th></tr></thead><tbody>' + g.map(function (b) { return '<tr><td>' + brB(b[0]) + '</td><td>' + dm(b[4]) + '</td><td>' + (num(b[3]) ? hm(b[3] * 1000) : '—') + '</td><td>' + (num(b[2]) && mot ? esc(mot(b[2])[0]) : '—') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
     });
     return { t: y.n, hora: hora, v: nf(y.c), sub: y.c === 1 ? 'pacote com este motorista agora' : 'pacotes com este motorista agora', ir: ir, corpo: h };
   }
