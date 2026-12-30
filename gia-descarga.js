@@ -74,8 +74,9 @@
     return { saidas: Object.keys(saidas).map(function (k) { return saidas[k]; }), saiDiag: saiDiag, trips: Object.keys(trips).map(function (k) { return trips[k]; }), xpt: acertaXpt(xpt), outros: outros, vazios: vazios, at: at, xptAt: xptAt };
   }
   function health() {
-    var best = null;
-    Object.keys(S.estados).forEach(function (n) { Object.keys(S.estados[n] || {}).forEach(function (pc) { var v = S.estados[n][pc]; if (v && v.at && (!best || Date.parse(v.at) > Date.parse(best.at))) best = v; }); });
+    /* vale o PC que LEU por último, não o que gravou por último: um PC sem login no SPX continua gravando o erro dele e fazia a tela dizer "há 2h" com outro PC lendo (30/12/2026) */
+    var best = null, lida = function (v) { var e = v.estado || {}; return v.desc && v.desc.leuEm ? Date.parse(v.desc.leuEm) || 0 : e.ok === false || (e.erros || []).length ? 0 : Date.parse(v.at) || 0; };
+    Object.keys(S.estados).forEach(function (n) { Object.keys(S.estados[n] || {}).forEach(function (pc) { var v = S.estados[n][pc]; if (v && v.at && (!best || lida(v) > lida(best) || lida(v) === lida(best) && Date.parse(v.at) > Date.parse(best.at))) best = v; }); });
     if (!best) return { ok: false, parado: true, desde: 0, msg: 'Sem leitura do SPX ainda (extensão do LM sem sinal).' };
     var leu = best.desc && best.desc.leuEm ? Date.parse(best.desc.leuEm) : Date.parse(best.at), age = Date.now() - leu;
     if (best.estado && best.estado.ok === false) return { ok: false, parado: true, desde: leu, msg: 'Dados parados desde ' + hm(leu / 1000) + ' — ' + (best.estado.tipo === 'SESSAO' ? 'a sessão do SPX caiu' : best.estado.tipo === 'ESTACAO' ? 'o SPX está em outra estação' : 'erro de leitura') + '.' };
