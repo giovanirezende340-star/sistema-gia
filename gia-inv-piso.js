@@ -83,7 +83,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   function carregaBR(g) {
     var d = db(), x = S.br[g]; if (!d || x && (x.busy || Date.now() - x.at < 300000)) return;
     S.br[g] = { at: Date.now(), busy: true, v: x && x.v };
-    d.ref(g.charAt(0) === '!' ? 'giaFm/lmPendBR/ultima/' + g.slice(1) : g.charAt(0) === '@' ? 'giaFm/lmPoolBR/' + g.slice(1) : 'giaFm/lmPisoBR/ultima/' + g).once('value').then(function (s) { S.br[g] = { at: Date.now(), v: s.val() || {} }; tela(); if (g === 'parados' || g === '!velhos' || g === '!backlog') redesenha(); }).catch(function () { S.br[g] = { at: Date.now() - 270000, erro: true }; tela(); });
+    d.ref(g.charAt(0) === '!' ? 'giaFm/lmPendBR/ultima/' + g.slice(1) : g.charAt(0) === '@' ? 'giaFm/lmPoolBR/' + g.slice(1) : 'giaFm/lmPisoBR/ultima/' + g).once('value').then(function (s) { S.br[g] = { at: Date.now(), v: s.val() || {} }; tela(); if (g === 'parados' || g === '!velhos' || g === '!backlog' || g === '!autoadd') redesenha(); }).catch(function () { S.br[g] = { at: Date.now() - 270000, erro: true }; tela(); });
   }
 
   /* ---------- romaneio de hoje x backlog, BR por BR (pedido do Giovani, 26/12/2026) ----------
@@ -256,7 +256,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     if (g === '!volta') return ['Voltou em ' + dm(a[1]) + ', ' + faz(a[1]) + ', e não foi recebido de volta', 'Motivo: ' + motivo(a[2])[0]].concat(Number(a[3]) > 1 ? 'Já voltou ' + a[3] + ' vezes' : []);
     if (g === '!endereco') return ['Marcado em ' + dm(a[1]) + ', ' + faz(a[1]), 'Motivo: ' + motivo(a[2])[0], a[3] === 'v' ? 'Ainda não foi recebido de volta' : PSIT[a[3]] || 'Já foi recebido no hub'];
     if (g === '!trat') return [(TRAT[a[1]] || TRAT.out)[0] + (a[2] ? ': ' + a[2] : ''), 'Aberta em ' + tkQd(a[3]) + (tkDe(a) ? ', ' + faz(tkDe(a)) : '')];
-    if (g === '!autoadd') return ['Rota ' + (a[1] || '—'), 'Atribuído em ' + tkQd(a[2]), a[3] === 's' ? 'Saiu com o motorista' : a[3] === 'f' ? 'Não saiu: ficou no hub' : 'Ainda não saiu'];
+    if (g === '!autoadd') return [(S.gai && S.gai.v[a[1]] ? 'Gaiola ' + S.gai.v[a[1]] + ', rota ' : 'Rota ') + (a[1] || '—'), 'Atribuído em ' + tkQd(a[2]), a[3] === 's' ? 'Saiu com o motorista' : a[3] === 'f' ? 'Não saiu: ficou no hub' : 'Ainda não saiu'];
     if (g === '!onhold') return [ohN(a[1]), 'Pedido criado em ' + (Number(a[2]) ? dm(dia(Number(a[2]))) : '—') + '. Não é a data do on hold.'];      // essa lista do SPX só traz a data do pedido (conferido em 29/12/2026)
     if (g === '!tratdia') return [(QT[a[1]] || ['', 'Registro'])[1] + (a[2] ? ': ' + a[2] : ''), 'Por ' + (quemNome(a[4]) || '—') + ' · ' + a[4], 'Em ' + tkQd(a[3])];
     if (g === '!tickets') return ['Ticket ' + (a[1] || '—') + (a[2] ? ' · ' + a[2] : ''), 'Criado em ' + tkQd(a[3]), a[4] ? 'Resolvido em ' + tkQd(a[4]) : 'Ainda não resolvido'];
@@ -674,17 +674,38 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
       graficos([grafico('Tratativas por tipo', l, function () { return pr.length ? barras(pr.map(function (x) { return [x[0], x[1], '#f59e0b', '']; })) : '<p style="font-size:12px;color:var(--text-muted)">Nenhuma tratativa nesta contagem.</p>'; })]) +
       nota('O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');
   }
+  /* auto add AO VIVO (pedido do Giovani, 30/12/2026). Com a aba aberta, o total do dia chega sozinho; a lista e a gaiola só são relidas quando ele muda.
+   * A gaiola vem da conferência (lmAud/<dia>/r). Rota sem gaiola lida aparece como "Gaiola —", nunca some da conta. */
+  function aaVivo() {
+    var d = db(), k = dia(Date.now()); if (!d || S.aaOn === k) return; if (S.aaRef) S.aaRef.off('value', S.aaFn);
+    S.aaOn = k; S.aaRef = d.ref('giaFm/lmPend/autoAdd/' + k);
+    S.aaFn = function (s) { var v = s.val(); if (!v || !v.at || v.atr == null || S.aa && msAt(S.aa.at) >= msAt(v.at)) return; S.aa = v; if (S.br['!autoadd']) S.br['!autoadd'].at = 0; tela(); redesenha(); };
+    S.aaRef.on('value', S.aaFn, function () {});
+  }
+  function aaLista() { var x = S.br['!autoadd'], v = x && x.v; return v && v.br != null ? String(v.br).split(',').filter(Boolean).map(function (l) { return l.split('|'); }) : null; }
+  function aaGaiolas(l) {
+    var G = S.gai = S.gai || { v: {}, at: 0 }, d = db(); if (!d || G.busy || Date.now() - G.at < 60000 || !l.some(function (a) { return a[1] && !G.v[a[1]]; })) return;
+    G.busy = true; G.at = Date.now();
+    d.ref('giaFm/lmAud/' + S.aa.dia + '/r').once('value').then(function (s) { var r = s.val() || {}; Object.keys(r).forEach(function (at) { if (r[at] && r[at].g) G.v[at] = String(r[at].g); }); G.busy = false; tela(); redesenha(); }).catch(function () { G.busy = false; });
+  }
+  function aaPorGaiola() {
+    var T = S.aa; if (!T || !T.atr || T.dia !== dia(msAt(T.at))) return ''; carregaBR('!autoadd'); var l = aaLista(); if (!l) return ''; aaGaiolas(l);
+    var f = l.filter(function (a) { return a[3] !== 's'; }), m = {}, v = S.gai && S.gai.v || {}; f.forEach(function (a) { var g = v[a[1]] ? 'Gaiola ' + v[a[1]] : 'Gaiola —, rota ' + (a[1] || '—'); m[g] = (m[g] || 0) + 1; });
+    var g = maior(m), u = f.reduce(function (x, a) { return Math.max(x, Number(a[2]) || 0); }, 0); if (!g.length) return '';
+    return graficos([grafico('Ainda não saíram, por gaiola', T, function () { return barras(g.slice(0, 15).map(function (k) { return [k, m[k], '#f59e0b', '']; })) + '<p style="color:var(--text-muted);font-size:12px">' + (g.length > 15 ? 'E mais ' + (g.length - 15) + ' gaiolas. ' : '') + 'Último pacote posto em rota ' + tkQd(u) + '. Toque em Ainda não saíram para ver os BRs.</p>'; })]) + '<div style="height:14px"></div>';
+  }
   /* auto add: atribuídos = saíram + ficaram. O número só abre a lista quando ela é do mesmo dia */
   function autoAdd() {
     var T = S.aa; if (!T) return ''; var fim = T.fic != null, q = 'Dia ' + dm(T.dia) + '. Lido ' + quando(T.at) + '.', cl = function (g, n) { return n && T.dia === dia(msAt(T.at)) ? ab(g) : ''; };
     return bloco('Auto add', [cartao(T.atr, 'Atribuídos a uma rota', 'Voltaram, foram recebidos e o SPX já pôs em rota. ' + q, '', cl('aaTudo', T.atr)), cartao(T.sai, 'Saíram com o motorista', T.atr ? Math.round(T.sai / T.atr * 100) + '% dos atribuídos.' : '', '', cl('aaSai', T.sai), 'ok'),
       cartao(fim ? T.fic : T.ab, fim ? 'Ficaram como backlog' : 'Ainda não saíram', fim ? 'Atribuídos, mas não chegaram ao motorista a tempo.' : 'O total do dia fecha na varredura das 20:00.', fim ? '' : 'Levar para a mesa da rota.', cl('aaFic', fim ? T.fic : T.ab), 'warn')], '', 'Saíram e ' + (fim ? 'ficaram' : 'ainda não saíram') + ' somam os atribuídos') +
-      (T.furo > 10 ? nota('O PC do LM ficou ' + (T.furo >= 60 ? Math.floor(T.furo / 60) + ' h ' + (T.furo % 60 ? T.furo % 60 + ' min' : '') : T.furo + ' min') + ' sem ler o auto add neste dia. Pode faltar pacote no total.') : '') + '<div style="height:14px"></div>';
+      (T.furo > 10 ? nota('O PC do LM ficou ' + (T.furo >= 60 ? Math.floor(T.furo / 60) + ' h ' + (T.furo % 60 ? T.furo % 60 + ' min' : '') : T.furo + ' min') + ' sem ler o auto add neste dia. Pode faltar pacote no total.') : '') + '<div style="height:14px"></div>' + aaPorGaiola();
   }
   function telaVoltas() {
     var r = S.rua, m = r && r.motivos || {}, gr = {}; Object.keys(m).forEach(function (k) { var g = motivo(k)[1]; gr[g] = (gr[g] || 0) + m[k]; });
     var vz = '<p style="color:var(--text-muted);font-size:12px">Nenhum insucesso lido hoje.</p>';
     var P = S.pend, pm = P && P.mot || {};
+    aaVivo();
     return autoAdd() + '<div class="ip-g">' + C.naoRecebido() + C.endereco() + C.insucesso() + '</div>' + graficos([grafico('De onde vem o insucesso', r, function () { return maior(gr).length ? V().donut(maior(gr).map(function (k) { return { l: k === 'Conferir' ? 'Conferir (regra a definir)' : k, v: gr[k], c: GCOR[k] }; }), 'voltaram') : vz; }),
       grafico('Motivo dos que não foram recebidos', P, function () { return maior(pm).length ? barras(maior(pm).slice(0, 10).map(function (k) { var x = motivo(k); return [x[0], pm[k], GCOR[x[1]], x[1]]; })) : '<p style="color:var(--text-muted);font-size:12px">Nenhum.</p>'; }),
       grafico('Motivo do insucesso hoje', r, function () { return maior(m).length ? barras(maior(m).map(function (k) { var x = motivo(k); return [x[0], m[k], GCOR[x[1]], x[1]]; })) : vz; })]) + nota((r ? 'Lido ' + quando(r.at) + '. ' : '') + 'O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');

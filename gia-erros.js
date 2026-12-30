@@ -226,9 +226,9 @@
   function casca() {
     var root = $('erros-root'); if (!root || $('err-br')) return;
     if (!$('err-css')) { var st = doc.createElement('style'); st.id = 'err-css'; st.textContent = CSS; doc.head.appendChild(st); }
-    root.innerHTML = '<div class="fm-glass"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><span style="font-size:20px;font-weight:700">Erros de Sorting e Etiqueta</span><span style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" id="err-dia" class="form-control" style="width:auto" aria-label="Dia"><button class="btn btn-primary btn-sm" data-err="resumo" data-v="ETIQ" id="err-s1"></button><button class="btn btn-primary btn-sm" data-err="resumo" data-v="SORT" id="err-s2"></button></span></div>' +
+    root.innerHTML = '<div class="fm-glass"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><span style="font-size:20px;font-weight:700">Erros de Sorting e Etiqueta</span><span style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" id="err-dia" class="form-control" style="width:auto" aria-label="Dia"><button class="btn btn-secondary btn-sm" data-err="escala" id="err-besc" aria-expanded="false">Escala das ruas</button><button class="btn btn-primary btn-sm" data-err="resumo" data-v="ETIQ" id="err-s1"></button><button class="btn btn-primary btn-sm" data-err="resumo" data-v="SORT" id="err-s2"></button></span></div>' +
       '<form id="err-form" style="margin-top:12px"><label for="err-br" class="err-m" style="display:block;margin-bottom:6px">Bipe todos os pacotes do mesmo erro. O tipo pode ser escolhido antes ou depois de bipar</label><input id="err-br" class="form-control" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="BR..."></form><div id="err-perg" aria-live="polite"></div></div>' +
-      '<div id="err-aviso"></div><div id="err-num" class="err-n"></div><label class="err-m" for="err-corte">BR sem romaneio conta pela hora do bipe. O PM começa às <input type="time" id="err-corte" class="form-control" style="width:auto;display:inline-block"></label><div class="err-2"><div class="fm-glass" id="err-ruas"></div><div class="fm-glass" id="err-aux"></div></div><div class="fm-glass" id="err-lista"></div>';
+      '<div id="err-escala" hidden></div><div id="err-aviso"></div><div id="err-num" class="err-n"></div><label class="err-m" for="err-corte">BR sem romaneio conta pela hora do bipe. O PM começa às <input type="time" id="err-corte" class="form-control" style="width:auto;display:inline-block"></label><div class="err-2"><div class="fm-glass" id="err-ruas"></div><div class="fm-glass" id="err-aux"></div></div><div class="fm-glass" id="err-lista"></div>';
     $('err-form').onsubmit = function (e) { e.preventDefault(); var v = $('err-br').value; $('err-br').value = ''; bipa(v); };
     $('err-br').onpaste = function (e) { var v = e.clipboardData && e.clipboardData.getData('text') || ''; if ((v.match(/BR/gi) || []).length > 1) { e.preventDefault(); bipa(v); } };   // colou uma lista
     $('err-corte').onchange = function () { var v = this.value, d = fbdb(); if (!/^\d\d:\d\d$/.test(v) || !d) return; d.ref('giaFm/errosCfg/corte').set(v).catch(function () { S.aviso = 'O banco não deixou mudar a hora do PM.'; pinta(); }); };
@@ -343,6 +343,7 @@
     else if (a === 'reenvia') { S.negado = false; envia(); pinta(); }
     else if (a === 'busca') { lista().filter(precisaRec).forEach(function (r) { procura(r.br); }); pinta(); }
     else if (a === 'resumo') abreResumo(v);
+    else if (a === 'escala') { var q = $('err-escala'); q.hidden = !q.hidden; $('err-besc').setAttribute('aria-expanded', String(!q.hidden)); if (!q.hidden && global.GIA_ESCALAS) global.GIA_ESCALAS.render(); }   // o quadro é o de gia-escalas.js
   });
 
   /* ---------- banco: só escuta com a tela aberta ---------- */
