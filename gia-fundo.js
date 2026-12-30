@@ -1,13 +1,19 @@
-/* G.ia — fundo animado do login (ruas e pontos em movimento). Usado em index.html e mesa.html; para sozinho quando a tela de login some. */
+/* G.ia — fundo animado do login (ruas e pontos em movimento). Usado em index.html e mesa.html.
+ * No G.ia para sozinho quando a tela de login some. Na página da mesa continua atrás do painel, mais leve: GIA_FUNDO.mesa().
+ * Com a mesa aberta: até 20 quadros por segundo (15 em PC de 2 GB ou 2 núcleos) e resolução simples. PC que não acompanha cai para 10 e, se ainda pesar,
+ * as bolinhas param (fica a foto) e tentam de novo depois de 10 min. Com a aba escondida o navegador não desenha nada. */
 (function initLoginAmbientCanvas() {
   const canvas = document.getElementById('neural-canvas');
   if (!canvas) return;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false });   // sempre cheio: o navegador não precisa misturar com o que está atrás
   if (!ctx) return;
 
   // PC fraco (2 GB): metade dos quadros e resolução simples; o desenho é o mesmo
   const leve = (navigator.deviceMemory || 8) <= 2;
   let rodando = false, par = false;
+  let naMesa = false, quadro = 50, ultimo = 0, passo = leve ? 0.032 : 0.016;
+  let medeDe = 0, medeN = 0, lentas = 0, volta = null;
+  const base = document.createElement('canvas'), bctx = base.getContext('2d', { alpha: false });   // fundo e ruas: desenhados uma vez só
   let width = 0;
   let height = 0;
   let roads = [];
@@ -17,15 +23,19 @@
 
   function resizeCanvas() {
     const loginScreen = document.getElementById('login-screen');
-    if (!loginScreen || getComputedStyle(loginScreen).display === 'none') return;
+    if (!naMesa && (!loginScreen || getComputedStyle(loginScreen).display === 'none')) return;
 
-    const dpr = leve ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = leve || naMesa ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const mudou = width !== window.innerWidth || height !== window.innerHeight;
     width = window.innerWidth;
     height = window.innerHeight;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
+    canvas.width = base.width = Math.floor(width * dpr);
+    canvas.height = base.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    buildCityStyleRoads();
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (mudou || !roads.length) buildCityStyleRoads();   // mesmo tamanho: as bolinhas seguem de onde estavam ao entrar na mesa
+    drawBase(bctx);
+    drawBackground(performance.now(), true);
   }
 
   function sampleSmoothCurve(controlPts, stepsPerSeg = 14) {
@@ -134,7 +144,7 @@
     });
   }
 
-  function drawBackground(now) {
+  function drawBase(ctx) {
     const w = width || 1280;
     const h = height || 720;
     const bg = ctx.createRadialGradient(w * 0.5, h * 0.48, 20, w * 0.5, h * 0.48, Math.max(w, h) * 0.72);
@@ -161,13 +171,25 @@
       ctx.lineWidth = 0.8;
       ctx.stroke();
     }
+    ctx.restore();
+    if (naMesa) { ctx.fillStyle = 'rgba(7, 13, 29, 0.35)'; ctx.fillRect(0, 0, w, h); }   // mais escuro atrás do painel, para a leitura
+  }
+
+  function drawBackground(now, parado) {
+    if (parado) passo = 0;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(base, 0, 0);
+    ctx.restore();
+    ctx.save();
+    if (naMesa) ctx.globalAlpha = 0.65;
 
     const pulseWave = 0.75 + 0.25 * Math.sin(now * 0.0022);
     for (let i = walkers.length - 1; i >= 0; i--) {
       const wk = walkers[i];
       const road = roads[wk.roadIdx];
       if (!road) continue;
-      wk.u += wk.dir * wk.speed * (leve ? 0.032 : 0.016);
+      wk.u += wk.dir * wk.speed * passo;
       if (wk.u > 1.02 || wk.u < -0.02) {
         walkers.splice(i, 1);
         continue;
@@ -207,7 +229,7 @@
         pulses.splice(i, 1);
         continue;
       }
-      p.u += p.dir * p.speed * (leve ? 0.032 : 0.016);
+      p.u += p.dir * p.speed * passo;
       if (p.u > 1.05 || p.u < -0.05) {
         pulses.splice(i, 1);
         continue;
@@ -237,18 +259,41 @@
     ctx.restore();
   }
 
+  /* a cada 3 s confere se o PC acompanha; dois períodos lentos seguidos baixam o ritmo */
+  function mede(now) {
+    if (!medeDe || now - ultimo > 3000) { medeDe = now; medeN = 0; lentas = 0; return true; }   // começou agora ou a aba estava escondida
+    medeN++;
+    if (now - medeDe < 3000) return true;
+    lentas = medeN < 0.6 * (now - medeDe) / quadro ? lentas + 1 : 0;
+    medeDe = now; medeN = 0;
+    if (lentas < 2) return true;
+    lentas = 0;
+    if (quadro < 100) { quadro = 100; return true; }
+    volta = setTimeout(function () { volta = null; if (naMesa) ligar(); }, 600000);
+    return false;
+  }
   function loop(now) {
-    const loginScreen = document.getElementById('login-screen');
-    if (loginScreen && getComputedStyle(loginScreen).display === 'none') { rodando = false; return; }
+    if (naMesa) {
+      if (now - ultimo < quadro - 5) { requestAnimationFrame(loop); return; }
+      if (!mede(now)) { rodando = false; return; }
+      passo = Math.min(0.1, (now - ultimo) / 1000);   // pelo tempo: a mesma velocidade em qualquer PC
+    } else {
+      const loginScreen = document.getElementById('login-screen');
+      if (loginScreen && getComputedStyle(loginScreen).display === 'none') { rodando = false; return; }
+      if (leve && (par = !par)) { requestAnimationFrame(loop); return; }
+      passo = leve ? 0.032 : 0.016;
+    }
+    ultimo = now;
     requestAnimationFrame(loop);
-    if (leve && (par = !par)) return;
     if (!width || !height) resizeCanvas();
     if (now - lastPulseSpawn > 650) { spawnPulse(now); lastPulseSpawn = now; }
     drawBackground(now);
   }
-  function iniciar() { if (rodando) return; rodando = true; resizeCanvas(); requestAnimationFrame(loop); }
+  function ligar() { medeDe = 0; if (rodando) return; rodando = true; requestAnimationFrame(loop); }
+  function iniciar() { if (rodando && !naMesa) return; naMesa = false; clearTimeout(volta); resizeCanvas(); ligar(); }
+  function mesa() { if (naMesa) return; naMesa = true; quadro = leve || (navigator.hardwareConcurrency || 4) <= 2 ? 66 : 50; resizeCanvas(); ligar(); }
 
   window.addEventListener('resize', resizeCanvas);
-  window.GIA_FUNDO = { iniciar };
+  window.GIA_FUNDO = { iniciar, mesa };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
