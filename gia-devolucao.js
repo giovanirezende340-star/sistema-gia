@@ -11,7 +11,7 @@
 (function (global) {
   'use strict';
   if (global.GIA_DEVOL) return;
-  var TZ = 'America/Campo_Grande', S = { dia: '', at: 0, d: null, lido: false, erro: '', busy: false, q: '', todos: false, max: 60, br: {}, n: 0 };
+  var TZ = 'America/Campo_Grande', S = { dia: '', at: 0, d: null, lido: false, erro: '', busy: false, q: '', todos: false, atras: false, max: 60, br: {}, n: 0 };
   var redesenha = function () {}, V = function () { return global.GIA_VIZ; };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var nf = function (n) { return n == null || isNaN(n) ? '—' : Number(n).toLocaleString('pt-BR'); };
@@ -41,6 +41,9 @@
   }
 
   /* fr = pacotes com saída do dia no SPX que não estavam na rota lida do motorista (visto em 29/12/2026: 8 em 3.955; causa não provada). Entram no que saiu, com aviso, para as partes somarem o total. */
+  /* dias sem devolver, contados como o Giovani pediu (29/12/2026): saiu ontem e não voltou = 2 dias */
+  function dias(de, ate) { var n = Math.round((Date.parse(ate) - Date.parse(de)) / 864e5); return n > 0 ? n + 1 : 0; }
+  var ha = function (n) { return 'há ' + nf(n) + ' dias'; };
   /* contas: a mesma para cartão, lista e detalhe. c = está no nome dele: na rua + marcado e não recebido + de dias anteriores */
   function modelo() {
     if (!S.d) return null;
@@ -84,12 +87,12 @@
   }
   /* ---------- aba 2: um por um ---------- */
   function linha(y, h) {
-    var p = [y.r ? nf(y.r) + ' na rua' : '', y.v ? 'falta devolver ' + nf(y.v) : '', y.x ? nf(y.x) + ' de dias anteriores' : ''].filter(Boolean).join(' · ');
-    return '<button type="button" data-gx="dev:' + esc(y.id) + '"><span><b>' + esc(y.n) + '</b> <small style="display:inline">' + esc(y.id) + '</small><small>Saiu com ' + nf(y.t) + ', entregou ' + nf(y.e) + ' no dia' + (h ? ' e devolveu ' + nf(y.h) : '') + '.' + (p ? ' ' + p.charAt(0).toUpperCase() + p.slice(1) + '.' : ' Nada pendente.') + '</small></span><b class="ip-rn">' + nf(y.c) + '</b></button>';
+    var p = [y.r ? nf(y.r) + ' na rua' : '', y.v ? 'falta devolver ' + nf(y.v) : '', y.x ? nf(y.x) + ' de dias anteriores' + (dias(y.xd, S.dia || dia(Date.now())) ? ', o mais antigo ' + ha(dias(y.xd, S.dia || dia(Date.now()))) : '') : ''].filter(Boolean).join(' · ');
+    return '<button type="button" data-gx="dev:' + esc(y.id) + '"><span><b>' + esc(y.n) + '</b> <small style="display:inline">' + esc(y.id) + '</small><small>Saiu com ' + nf(y.t) + ', entregou ' + nf(y.e) + ' no dia' + (h ? ' e devolveu ' + nf(y.h) : '') + '.' + (p ? ' ' + p.charAt(0).toUpperCase() + p.slice(1) + '.' : ' Nada pendente.') + '</small></span><b class="ip-rn">' + nf(S.atras ? y.x : y.c) + '</b></button>';
   }
   function lista(M) {
-    var q = S.q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(), l = M.l.filter(function (y) { return q ? (y.n.normalize('NFD').replace(/[\u0300-\u036f]/g, '') + ' ' + y.id).toLowerCase().indexOf(q) >= 0 : S.todos || y.c; });
-    return '<div class="fm-glass"><div class="fm-gt" style="font-size:15px">' + nf(M.T.com) + ' motoristas com ' + pac(M.T.c) + '</div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0"><input id="inv-dev-q" class="form-control" style="max-width:280px" placeholder="Nome ou matrícula" value="' + esc(S.q) + '" oninput="GIA_DEVOL.busca(this.value)"><label style="font-size:13px"><input type="checkbox" ' + (S.todos ? 'checked ' : '') + 'onchange="GIA_DEVOL.todos(this.checked)"> Mostrar também quem não tem pacote</label></div>' +
+    var q = S.q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(), base = S.atras ? M.l.filter(function (y) { return y.x; }).sort(function (a, b) { return b.x - a.x || (a.n < b.n ? -1 : 1); }) : M.l, l = base.filter(function (y) { return q ? (y.n.normalize('NFD').replace(/[\u0300-\u036f]/g, '') + ' ' + y.id).toLowerCase().indexOf(q) >= 0 : S.atras || S.todos || y.c; });
+    return '<div class="fm-glass"><div class="fm-gt" style="font-size:15px">' + (S.atras ? nf(base.length) + ' motoristas com ' + pac(M.T.x) + ' de dias anteriores' : nf(M.T.com) + ' motoristas com ' + pac(M.T.c)) + '</div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0"><input id="inv-dev-q" class="form-control" style="max-width:280px" placeholder="Nome ou matrícula" value="' + esc(S.q) + '" oninput="GIA_DEVOL.busca(this.value)"><label style="font-size:13px"><input type="checkbox" ' + (S.todos ? 'checked ' : '') + 'onchange="GIA_DEVOL.todos(this.checked)"> Mostrar também quem não tem pacote</label>' + (M.T.x ? '<label style="font-size:13px"><input type="checkbox" ' + (S.atras ? 'checked ' : '') + 'onchange="GIA_DEVOL.atrasados(this.checked)"> Só quem passou do dia</label>' : '') + '</div>' +
       '<div class="ip-rl">' + (l.slice(0, S.max).map(function (y) { return linha(y, M.tem.h); }).join('') || '<p style="font-size:13px;color:var(--text-muted)">Nenhum motorista encontrado.</p>') + '</div>' + (l.length > S.max ? '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_DEVOL.mais()">Mostrar mais ' + nf(Math.min(60, l.length - S.max)) + '</button>' : '') + '</div>' +
       nota('Toque no motorista para ver os BRs. O número é o que o SPX mostra no nome do motorista agora; o pacote pode já estar no hub, esperando o bipe.');
   }
@@ -114,7 +117,42 @@
     return { t: y.n, hora: hora, v: nf(y.c), sub: y.c === 1 ? 'pacote com este motorista agora' : 'pacotes com este motorista agora', ir: ir, corpo: h };
   }
 
+  /* ---------- aviso diário (pedido do Giovani, 29/12/2026): quem passou do dia e ainda tem pacote no nome ----------
+   * Um cartão só, uma vez por dia em cada aparelho, em qualquer tela. Sai a partir do meio-dia e só com leitura feita depois disso: a devolução da véspera entra de manhã,
+   * e avisar antes citaria quem ainda está devolvendo. Lê primeiro só a hora da leitura (poucos bytes) e o dia inteiro uma vez. */
+  var AV_HORA = 12, avDia = '', avBusy = false, doc = global.document;
+  var horaDe = function (ms) { return Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms))); };
+  function avVisto() { try { return global.localStorage.getItem('giaDevolAviso') || ''; } catch (_) { return avDia; } }
+  function avPode() { var F = global.GIA_FM, c = global.GIA_CENTRAL; return !!(F && F.podeVer && F.podeVer('view-inventario/devolmot')) && !(c && c.outroHub && c.outroHub()); }
+  function avTira() { var b = doc.getElementById('dv-aviso'); if (b) b.remove(); }
+  function avisa() {
+    var q = dia(Date.now()), d = db(), cx = doc.getElementById('dv-aviso');
+    if (cx && (cx.__dia !== q || !avPode())) avTira();
+    if (!d || avBusy || avDia === q || avVisto() === q || horaDe(Date.now()) < AV_HORA || !avPode()) return;
+    avBusy = true;
+    d.ref('giaDevol/dia/' + q + '/at').once('value').then(function (s) {
+      var at = Date.parse(s.val()) || 0; if (!at || dia(at) !== q || horaDe(at) < AV_HORA) return null;
+      return d.ref('giaDevol/dia/' + q + '/m').once('value').then(function (r) { avDia = q; avMostra(q, at, r.val() || {}); });
+    }).catch(function (e) { if (/permiss/i.test(String(e && (e.code || e.message)))) avDia = q; }).then(function () { avBusy = false; });
+  }
+  function avMostra(q, at, m) {
+    var l = Object.keys(m).map(function (id) { var y = m[id] || {}; return { id: id, n: String(y.n || '').slice(0, 50) || 'Matrícula ' + id, x: num(y.x), d: dias(y.xd, q) }; }).filter(function (y) { return y.x; }).sort(function (a, b) { return b.x - a.x || b.d - a.d; });
+    if (!l.length || !avPode()) return;
+    var pai = doc.getElementById('aud-avisos'), cabe = global.innerWidth < 820 ? 3 : 5, box; avTira();
+    if (!pai) { pai = doc.createElement('div'); pai.id = 'aud-avisos'; pai.setAttribute('data-gia-no-translate', ''); doc.body.appendChild(pai); }       /* a mesma pilha dos avisos da Auditoria */
+    box = doc.createElement('div'); box.id = 'dv-aviso'; box.__dia = q; box.className = 'aud-toast'; box.style.order = '2'; box.setAttribute('role', 'status');
+    box.innerHTML = '<b>Pacotes que passaram do dia sem voltar</b><small>' + pac(l.reduce(function (t, y) { return t + y.x; }, 0)) + ' no nome de ' + nf(l.length) + (l.length === 1 ? ' motorista' : ' motoristas') + ', lido às ' + hm(at) + '. No SPX, o hub ainda não recebeu de volta.</small>' +
+      l.slice(0, cabe).map(function (y) { return '<div style="padding:6px 0;border-top:1px solid rgba(255,255,255,.12)"><strong>' + esc(y.n) + '</strong> · <strong>' + pac(y.x) + '</strong>' + (y.d ? '<small>' + (y.x === 1 ? 'Sem devolver ' : 'O mais antigo, sem devolver ') + ha(y.d) + '</small>' : '') + '</div>'; }).join('') +
+      (l.length > cabe ? '<div>e mais ' + nf(l.length - cabe) + (l.length - cabe === 1 ? ' motorista' : ' motoristas') + '</div>' : '') + '<p><button type="button" class="btn btn-primary btn-sm" onclick="GIA_DEVOL.verAviso()">Ver todos</button><button type="button" class="btn btn-secondary btn-sm" onclick="GIA_DEVOL.okAviso()">Entendi</button></p>';
+    pai.appendChild(box);
+  }
+  function okAviso() { avDia = dia(Date.now()); try { global.localStorage.setItem('giaDevolAviso', avDia); } catch (_) {} avTira(); }
+  if (doc) { setTimeout(avisa, 15000); setInterval(avisa, 10 * 60000); }
+
   global.GIA_DEVOL = {
+    avisa: avisa, okAviso: okAviso,
+    verAviso: function () { okAviso(); S.atras = true; S.q = ''; S.max = 60; if (S.dia) this.dia(dia(Date.now())); global.openView('view-inventario', 'Inventário', doc.querySelector('[data-inv-nav]')); global.GIA_INV.sub('devolmot'); },
+    atrasados: function (v) { S.atras = !!v; S.max = 60; redesenha(); },
     tem: function (id) { return id === 'devolucao' || id === 'devolmot'; },
     /* a aba só aparece depois da primeira leitura válida */
     mostra: function () { if (!S.lido) carrega(); return veio && !S.nega; }, /* sem permissão no banco, as abas somem em vez de mostrar erro */
