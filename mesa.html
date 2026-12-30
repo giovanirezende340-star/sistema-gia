@@ -109,7 +109,7 @@
     .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(245, 158, 11, .3); }
     .sep b { font-size: 17px; } .sep p { font-size: 14px; margin-top: 4px; } .sep .dest { color: #fcd34d; }
     .sep > div, .buscar > div { flex: 1; min-width: 210px; }
-    .sep p .quem, .buscar p .quem { font-size: inherit; color: #fff; }
+    .sep p .quem, .buscar p .quem { font-size: 17px; color: #fff; }
     .sep-gr { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 14px; } .sep-gr h3 { font-size: 15px; color: #fcd34d; margin: 0; }
     .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     .pc { font-size: 14px; line-height: 1.5; text-align: left; border-left: 4px solid #f59e0b; } .login-card .pc { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); } .pc strong { display: block; font-size: 30px; letter-spacing: 3px; margin: 4px 0; font-variant-numeric: tabular-nums; } .pc[hidden] { display: none; }
@@ -190,8 +190,10 @@
     return linhas().filter(function (x) { return dig(x[3]) === d; }).map(function (x) { var q = qtd(x[1], x[2] === 4) || {}; return { g: x[0], at: x[1], st: x[2], i: hora(q.b), f: hora(q.e) || hora(x[5]), tot: x[2] === 4 && q.f != null ? q.f : q.i, n: q.n, m: q.m, x: q.x, ok: !!q.e }; });
   }
   var certaDe = function (r) { return r.rotaCertaSpx ? { g: r.rotaCertaSpx, at: '' } : { g: r.rotaCerta || '', at: nat(r.rotaCertaAt) }; };   // gaiola se repete entre ondas: quando há AT, vale a AT
-  /* quem é a pessoa do aviso: mesa, nome e OPS. A mesa sai da entrada dela nesta página; quem não entrou só tem nome e OPS (do SPX) */
-  function pessoa(ops, nome) { var d = dig(ops), m = S.mesas[d]; return '<b class="quem">' + (m && m.mesa ? esc(m.mesa) : 'Mesa não informada') + ' · OPS ' + esc(d || '—') + '</b>' + (nome ? ' · ' + esc(nome) : ''); }
+  /* quem é a pessoa do aviso, sempre com a mesa na frente: nem todo mundo conhece os nomes (pedido do Giovani, 30/12/2026). A mesa sai da entrada dela nesta página; quem não entrou só tem nome e OPS (do SPX) */
+  function mesaDe(ops) { var m = S.mesas[dig(ops)]; return m && m.mesa ? String(m.mesa) : ''; }
+  function pessoa(ops, nome) { var d = dig(ops); return '<b class="quem">' + esc(mesaDe(d) || 'Mesa não informada') + '</b>, operador ' + (nome ? esc(nome) + ' ' : '') + '(OPS ' + esc(d || '—') + ')'; }
+  function na(ops) { return mesaDe(ops) ? ' na ' : '. '; }
   function parada(ops) { var m = S.mesas[dig(ops)]; return !m || Date.now() - Number(m.at) > 45 * 60000; }   // a página dela não dá sinal: o aviso pode não ter chegado
   /* a outra ponta: pacotes de outra rota que ESTA mesa bipou, com o destino de cada um */
   function separar(d) {
@@ -204,8 +206,8 @@
       var r = o.r, c = certaDe(r), v = c.g && linhas().filter(function (x) { return c.at ? nat(x[1]) === c.at : x[0] === c.g; })[0], g = '<b class="dest">' + esc(c.g) + '</b>';
       o.t = !c.g ? (r.outraOnda ? 'É de outra onda: ' + esc(r.outraOnda) + '. Guarde separado.' : r.mesmaRota ? 'O romaneio diz que é desta rota. Confira com o líder.' : r.foraRomaneio ? 'Não está no romaneio até agora. Entregue ao líder.' : 'Procurando a rota certa. Deixe separado.')
         : !v || v[2] < 2 ? 'É da rota ' + g + ', que ainda não abriu. Guarde separado.'
-        : v[2] === 4 ? 'É da rota ' + g + ', que já finalizou com ' + pessoa(v[3], v[4]) + '.'
-        : 'É da rota ' + g + ', aberta agora com ' + pessoa(v[3], v[4]) + '. ' + (parada(v[3]) ? 'A página dessa mesa não está aberta: chame ou leve até lá.' : 'Essa mesa também recebe o aviso.');
+        : v[2] === 4 ? 'É da rota ' + g + ', que já finalizou' + na(v[3]) + pessoa(v[3], v[4]) + '.'
+        : 'É da rota ' + g + ', aberta agora' + na(v[3]) + pessoa(v[3], v[4]) + '. ' + (parada(v[3]) ? 'A página dessa mesa não está aberta: chame ou leve até lá.' : 'Essa mesa também recebe o aviso.');
       o.gr = c.g && v && v[2] === 4 ? 2 : c.g && v && v[2] === 2 ? 0 : 1;       // 0 = dá tempo agora; 1 = guardar; 2 = a rota já fechou
       return o;
     }).sort(function (a, b) { return a.gr - b.gr || (Date.parse(b.r.detectado) || 0) - (Date.parse(a.r.detectado) || 0); });
@@ -328,7 +330,7 @@
       return '<div class="rota">' + esc(x.g) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(x.n) + '</b> de <b>' + nf(x.tot) + '</b> pacotes</span><span>faltam <b>' + (x.tot ? nf(Math.max(0, x.tot - (x.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(x.x) + '</b></span><span>tempo <b data-ini="' + x.i + '">—</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>'); relogio();
     por('prox', e && e.prox && !velha ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">' + (e && e.prox ? 'Leitura parada: a próxima rota pode ter mudado.' : e ? 'O SPX não mostra próxima rota para você agora.' : 'A próxima rota ainda não está sendo lida do SPX para esta mesa.') + '</p>');
     var busca = buscas(d, agora);
-    por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b>Buscar ' + esc(o.r.br) + '</b><p>Foi bipado na rota ' + esc(o.r.achadoEm) + ' por ' + (dig(o.r.ops) === d ? 'você mesmo' : pessoa(o.r.ops, o.r.nome)) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
+    por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b>Buscar ' + (dig(o.r.ops) !== d && mesaDe(o.r.ops) ? 'na ' + esc(mesaDe(o.r.ops)) + ': ' : '') + esc(o.r.br) + '</b><p>' + (dig(o.r.ops) === d ? 'Você bipou' : pessoa(o.r.ops, o.r.nome) + ', bipou') + ' na rota ' + esc(o.r.achadoEm) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
     var sep = separar(d);
     var GR = ['Dá tempo: a rota certa está aberta', 'Guarde separado', 'A rota já fechou: entregue ao líder'];
     var naTela = sep.filter(function (o) { return !busca.some(function (x) { return x.k === o.k; }); });      // o que já está em "Buscar" não repete aqui
@@ -338,7 +340,7 @@
     }).join('') + '</div>' : '');
     var sepNovo = sep.filter(function (o) { return !S.avisados['s' + o.k]; }); if (sepNovo.length) { sepNovo.forEach(function (o) { S.avisados['s' + o.k] = 1; }); if (!busca.length) som(1); }
     busca.forEach(function (o) { marcar(o.k, 'avisado'); }); sep.forEach(function (o) { marcar(o.k, 'avisoOrigem'); });
-    var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: novos[0].r.br + ' está na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
+    var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: (mesaDe(novos[0].r.ops) || 'OPS ' + dig(novos[0].r.ops)) + ' bipou ' + novos[0].r.br + ' na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
     var ts = [], lin = feitas.map(function (x) { var t = x.i && x.f > x.i ? x.f - x.i : 0; if (t) ts.push(t); return '<tr><td><b>' + esc(x.g) + '</b></td><td>' + nf(x.tot) + '</td><td>' + dur(t) + '</td><td>' + nf(x.m) + '</td><td>' + nf(x.x) + '</td><td>' + (x.f ? new Date(x.f).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</td></tr>'; }).join('');
     $('t-feitas').textContent = 'Rotas feitas hoje: ' + (fonte ? feitas.length : '—') + (ts.length ? ' · média ' + dur(ts.reduce(function (a, b) { return a + b; }, 0) / ts.length) + ' por rota' : '');
     por('feitas', lin ? '<table><thead><tr><th>Rota</th><th>Pacotes</th><th>Tempo</th><th>Faltantes</th><th>Incorretos</th><th>Fim</th></tr></thead><tbody>' + lin + '</tbody></table>' : '<p class="vazio">Nenhuma rota finalizada ainda.</p>');
