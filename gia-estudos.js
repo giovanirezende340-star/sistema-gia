@@ -89,7 +89,7 @@
   const separa = (t) => norm(t).split(/[^a-z0-9]+/).filter((w) => w.length > 1);
   const ent = { kb: null, op: '', extra: null, linhas: [], df: {}, palavras: new Map() };
   /* respostas que a gestão adicionou (giaKb/respostas): entram na busca junto com o SOP, e a tela diz de quem são */
-  const daGestao = (op) => Object.entries(S.extra || {}).filter(([, x]) => x && x.texto && !x.tirada && !x.contra && x.ops === op).map(([id, x]) => ({ id, doc: '', path: x.q, text: x.texto, img: [], de: { nome: (x.por || {}).nome || '', ops: (x.por || {}).ops || '', at: x.at, modulo: x.modulo || '', editada: x.editada || null, aprovada: x.aprovada || null, id } }));
+  const daGestao = (op) => Object.entries(S.extra || {}).filter(([, x]) => x && x.texto && !x.tirada && !x.contra && x.tipo !== 'dado' && x.ops === op).map(([id, x]) => ({ id, doc: '', path: x.q, text: x.texto, img: [], de: { nome: (x.por || {}).nome || '', ops: (x.por || {}).ops || '', at: x.at, modulo: x.modulo || '', editada: x.editada || null, aprovada: x.aprovada || null, id } }));
   function preparar(op) {
     if (ent.kb === S.kb && ent.op === op && ent.extra === S.extra) return; ent.kb = S.kb; ent.op = op; ent.extra = S.extra; ent.df = {}; ent.palavras = new Map();
     ent.linhas = ((S.kb && S.kb.chunks) || []).filter((c) => docOps(c.doc) === op).concat(daGestao(op)).map((c) => {

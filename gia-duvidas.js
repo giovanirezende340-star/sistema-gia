@@ -14,6 +14,9 @@
  *                         gestor e analista veem em "Processos da equipe" e escrevem a resposta
  *   giaKb/regras/<id>    {ops, errado (uma frase por linha), certo, motivo, fonte, por, at, tirada}: texto contra uma regra não vira resposta.
  *                         O SOP vem sempre na frente. Só o administrador cadastra; a primeira já vem em gia-estudos.js (REGRAS)
+ * "Como puxamos os dados" (pedido do Giovani, 29/12/2026): segunda parte da mesma lista, tipo: 'dado'. O analista explica de onde tira cada número, com o
+ *                         texto em linhas "Nome do campo: valor" (tabela DADO). Mesma aprovação dos processos, mas a barra não responde com ele: serve para
+ *                         a gestão copiar tudo e conferir a conta do G.ia. Mudar a conta é trabalho de programação, nunca automático.
  * Usado por mesa.html (mesa) e pelo index.html (líder). Só OPS, nome, mesa e hora; texto com BR, telefone, CEP ou documento não é enviado. */
 (function (global) {
   'use strict';
@@ -48,7 +51,7 @@
     .dv-topo{display:flex;gap:8px}.dv-topo #dv-abrir{flex:1;min-width:0}.dv-topo .btn{white-space:nowrap}#gia-barra #dv-abrir[hidden]+.btn{display:none}
     #gia-barra label{display:block;margin-top:10px;font-size:14px}#gia-barra .dv-c input{width:100%;font-size:15px;margin-top:6px}
     #dv-banco label{display:block;margin-top:10px;font-size:14px}#dv-banco details{margin-top:12px}#dv-banco summary{cursor:pointer;font-weight:700}
-    #dv-proc details{border-top:1px solid rgba(186,230,253,.15);padding:10px 0}#dv-proc summary{cursor:pointer;font-weight:700}#dv-proc summary small{font-weight:400}
+    .dv-ab{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}#dv-proc details{border-top:1px solid rgba(186,230,253,.15);padding:10px 0}#dv-proc summary{cursor:pointer;font-weight:700}#dv-proc summary small{font-weight:400}
     #gia-barra textarea,#dv-banco textarea,#dv-lista textarea{width:100%;min-height:64px;margin-top:8px;font-size:15px}`;
     doc.head.appendChild(s);
   }
@@ -143,7 +146,7 @@
       if (!global.GIA_FM) global.GIA_FM = { fbGet: async (p) => (await prazo(cx.banco().ref(p).once('value'))).val(), fbSet: (p, v) => prazo(cx.banco().ref(p).set(v)) };
       if (!kb) {
         global.currentUser = { id: 'mesa', role: 'MESA', opsAccess: 'LM' };      // a mesa é do LM: nunca responde com o SOP do FM
-        if (!global.GIA_KB) await new Promise((ok, erro) => { const s = doc.createElement('script'); s.src = 'gia-estudos.js?v=12'; s.onload = ok; s.onerror = () => { s.remove(); erro(new Error('sem internet')); }; doc.head.appendChild(s); });
+        if (!global.GIA_KB) await new Promise((ok, erro) => { const s = doc.createElement('script'); s.src = 'gia-estudos.js?v=13'; s.onload = ok; s.onerror = () => { s.remove(); erro(new Error('sem internet')); }; doc.head.appendChild(s); });
         const CH = 'GIA_SOP_LM', v = await global.GIA_FM.fbGet('giaKb/text/version'); let g = null;
         try { g = JSON.parse(localStorage.getItem(CH) || 'null'); } catch (_) {}
         if (!v || !g || g.version !== v) {
@@ -299,12 +302,26 @@
     const ocupada = () => Boolean(ficha && (ficha.texto || ficha.k));
     const espera = () => Object.entries(global.GIA_KB._S.extra || {}).filter(([, x]) => x.proposta && !x.tirada && x.ops === opAtual() && (chefia() ? !x.proposta.volta : String((x.proposta.por || {}).ops || '') === String((pessoa() || {}).id || '')));
     function contaEspera() { const b = doc.querySelector('.dv-topo [data-pr="lista"]'), n = global.GIA_KB && ensina() ? espera().length : 0; if (b) b.textContent = 'Processos da equipe' + (n ? ` (${n} ${chefia() ? 'para aprovar' : 'em aprovação'})` : ''); }
+    /* ---- como puxamos os dados: campos fixos, guardados no texto, uma linha por campo ---- */
+    const DADO = [['tela', 'Tela do SPX', 'Em que tela do SPX você entra', 'Ex.: Pedido, Lista de pedidos', 1], ['filtro', 'Filtros', 'Que filtros você coloca', 'Ex.: estação LM Campo Grande, situação Recebido, sem data', 1],
+      ['conta', 'Conta', 'Como você chega no número: o que entra, o que soma e o que tira', 'Ex.: total da lista menos os que têm tratativa aberta', 1], ['hora', 'Horário', 'A que horas você puxa', 'Ex.: 08:50, depois da última rota', 0], ['deu', 'Quanto deu', 'Quanto deu da última vez, e em que dia', 'Ex.: 1.096 em 29/12', 0]];
+    let parte = 'processo';      // qual das duas partes está aberta
+    const ehDado = (x) => x.tipo === 'dado', daParte = (x) => ehDado(x) === (parte === 'dado');
+    const junta = (c) => DADO.map(([k, n]) => [n, String(c[k] || '').trim().replace(/\s*\n+\s*/g, '; ')]).filter((x) => x[1]).map((x) => x.join(': ')).join('\n');
+    const separa = (t) => { const o = {}; String(t || '').split('\n').forEach((l) => { const d = DADO.find((x) => l.startsWith(x[1] + ': ')); if (d) o[d[0]] = l.slice(d[1].length + 2); }); return o; };
+    /* data, hora e milhar com ponto são normais aqui; telefone, CPF, CEP e BR continuam barrados */
+    const limpaNum = (t) => t.replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b\d{1,2}[:h]\d{2}\b|(?<![\d.])\d{1,3}\.\d{3}(?![.\-\d])/g, '#');
+    const corpo = (x, t) => (ehDado(x) ? Object.entries(separa(t)).map(([k, v]) => `<p class="dv-p"><b>${esc(DADO.find((d) => d[0] === k)[2])}</b><br>${esc(v)}</p>`).join('') : linhas(t));
+    function textoDados() {
+      const l = Object.values(global.GIA_KB._S.extra || {}).filter((x) => ehDado(x) && !x.tirada && x.ops === opAtual() && (x.texto || x.proposta)).sort((a, b) => String(a.modulo).localeCompare(String(b.modulo)) || String(a.q).localeCompare(String(b.q), 'pt-BR'));
+      return `Como a equipe puxa os dados, ${opAtual()}, em ${data(Date.now())}\n\n` + l.map((x) => { const p = x.proposta || x, a = p.por || {}; return `${p.q}${x.modulo ? ` (${nomeMod(x.modulo)})` : ''}\n${p.texto}\nEscrito por ${a.nome || a.ops || '—'} (${a.ops || '—'}), ${data(p.at)}${x.proposta ? ', ainda sem aprovação' : ''}`; }).join('\n\n');
+    }
     const linhas = (t) => passos(String(t).split(/\n+/).filter(Boolean));
     /* o que espera aprovação: o gestor vê o texto novo ao lado do SOP e do texto que vale hoje */
     function cartaoEspera([k, x]) {
-      const p = x.proposta, r = global.GIA_KB._S.kb ? global.GIA_KB.responder(p.q, x.ops) : null, sop = r && r.sop;
-      return `<div class="dv-c am"><small>${p.volta ? `Devolvido por ${assina(p.volta)}` : 'Esperando aprovação do gestor'}${x.modulo ? ` · ${esc(nomeMod(x.modulo))}` : ''}</small><p><b>${esc(p.q)}</b></p>${linhas(p.texto)}<small>${x.texto ? 'Correção' : 'Texto'} de ${assina({ ...p.por, at: p.at })}</small>${p.volta ? `<p><b>O que mudar:</b> ${esc(p.volta.motivo)}</p>` : ''}
-        ${x.texto ? `<details><summary>Texto que vale hoje</summary>${linhas(x.texto)}</details>` : ''}${sop ? `<details open><summary>O SOP oficial fala disso. Compare antes${chefia() ? ' de aprovar' : ''}</summary><small>${esc(sop.path)}</small>${passos(sop.todas)}</details>` : ''}
+      const p = x.proposta, r = global.GIA_KB._S.kb && !ehDado(x) ? global.GIA_KB.responder(p.q, x.ops) : null, sop = r && r.sop;
+      return `<div class="dv-c am"><small>${p.volta ? `Devolvido por ${assina(p.volta)}` : 'Esperando aprovação do gestor'}${x.modulo ? ` · ${esc(nomeMod(x.modulo))}` : ''}</small><p><b>${esc(p.q)}</b></p>${corpo(x, p.texto)}<small>${x.texto ? 'Correção' : 'Texto'} de ${assina({ ...p.por, at: p.at })}</small>${p.volta ? `<p><b>O que mudar:</b> ${esc(p.volta.motivo)}</p>` : ''}
+        ${x.texto ? `<details><summary>Texto que vale hoje</summary>${corpo(x, x.texto)}</details>` : ''}${sop ? `<details open><summary>O SOP oficial fala disso. Compare antes${chefia() ? ' de aprovar' : ''}</summary><small>${esc(sop.path)}</small>${passos(sop.todas)}</details>` : ''}
         ${chefia() ? btP('success', 'aprova|' + k, 'Aprovar') + btP('secondary', 'devolve|' + k, 'Devolver') : btP('secondary', 'edita|' + k, 'Corrigir') + btP('secondary', 'desiste|' + k, 'Desistir')}</div>`;
     }
     /* perguntas que ficaram sem resposta: as iguais viram uma só, as do módulo aberto primeiro */
@@ -317,12 +334,22 @@
     async function listaProcessos(aviso) {
       peca.fechar(); peca.saida('<div class="dv-c">Lendo os processos…</div>'); const op = opAtual();
       try { await carregarBase().catch(() => {}); await lerRespostas(meuHub(), true); } catch (_) { peca.saida('<div class="dv-c am">Não consegui ler os processos agora. Confira a internet e tente de novo.</div>'); return; }
-      if (op !== opAtual()) return; contaEspera(); faltam = ensina() ? await lerFaltam() : []; if (op !== opAtual()) return; const ee = ensina() ? espera() : [], aqui = moduloAberto(), l = doOp().sort((a, b) => (b[1].modulo === aqui) - (a[1].modulo === aqui) || String(a[1].q).localeCompare(String(b[1].q), 'pt-BR'));
-      peca.saida(`<div class="dv-c" id="dv-proc">${aviso ? `<p><b>${esc(aviso)}</b></p>` : ''}<p><b>Processos da equipe, ${op}: ${l.length}</b></p><small>Escritos pela equipe do hub, separados do SOP oficial. Você também acha perguntando na barra.</small>
-        ${ee.map(cartaoEspera).join('')}${faltam.length ? `<details class="dv-falta"><summary>Perguntas sem resposta: ${faltam.length}<small>O que perguntaram na barra e o G.ia ainda não sabe</small></summary>${faltam.map((x, i) => `<p><b>${esc(x.q)}</b><small>${x.modulo ? `${esc(nomeMod(x.modulo))} · ` : ''}${x.n > 1 ? `perguntada ${x.n} vezes, a última por` : 'de'} ${assina({ ...x.por, at: x.at })}</small></p>${btP('secondary', 'responde|' + i, 'Escrever a resposta')}`).join('')}</details>` : ''}${l.map(([k, x]) => `<details><summary>${esc(x.q)}<small>${x.modulo ? `${esc(nomeMod(x.modulo))} · ` : ''}${assina({ ...x.por, at: x.at })}</small></summary>${x.contra ? `<div class="dv-c am"><b>Parado: a barra não usa este texto.</b> ${esc(contra(x.q, x.texto, x.ops))}</div>` : ''}${linhas(x.texto)}${x.editada ? `<small>Corrigida por ${assina(x.editada)}.</small>` : ''}${x.aprovada ? `<small>Aprovada por ${assina(x.aprovada)}.</small>` : ''}${x.proposta ? '<small>Tem uma correção esperando aprovação.</small>' : meu(x) ? btP('secondary', 'edita|' + k, 'Corrigir') + btP('secondary', 'tira|' + k, 'Tirar') : ''}</details>`).join('') || '<p>Nenhum ainda.</p>'}
-        ${ensina() ? btP('primary', 'novo', ficha ? 'Continuar o que eu estava escrevendo' : 'Escrever processo') : ''}<button class="btn btn-secondary btn-sm" data-dv="ok">Fechar</button><small id="dv-ms"></small></div>`);
+      if (op !== opAtual()) return; contaEspera(); const dado = parte === 'dado'; faltam = ensina() && !dado ? await lerFaltam() : []; if (op !== opAtual()) return; const todas = ensina() ? espera() : [], ee = todas.filter(([, x]) => daParte(x)), aqui = moduloAberto(), vale = doOp(), l = vale.filter(([, x]) => daParte(x)).sort((a, b) => (b[1].modulo === aqui) - (a[1].modulo === aqui) || String(a[1].q).localeCompare(String(b[1].q), 'pt-BR'));
+      peca.saida(`<div class="dv-c" id="dv-proc">${aviso ? `<p><b>${esc(aviso)}</b></p>` : ''}<p><b>Processos da equipe, ${op}</b></p><div class="dv-ab">${[['processo', 'Como fazemos'], ['dado', 'Como puxamos os dados']].map(([k, n]) => { const c = (z) => z.filter(([, x]) => ehDado(x) === (k === 'dado')).length, e = c(todas); return `<button type="button" class="btn btn-sm btn-${parte === k ? 'primary' : 'secondary'}" data-pr="parte|${k}" aria-pressed="${parte === k}">${n} (${c(vale)})${e ? ` · ${e} ${chefia() ? 'para aprovar' : 'em aprovação'}` : ''}</button>`; }).join('')}</div><small>${dado ? 'De onde a equipe tira cada número do SPX. Serve para conferir se o G.ia faz a mesma conta.' : 'Escritos pela equipe do hub, separados do SOP oficial. Você também acha perguntando na barra.'}</small>
+        ${ee.map(cartaoEspera).join('')}${faltam.length ? `<details class="dv-falta"><summary>Perguntas sem resposta: ${faltam.length}<small>O que perguntaram na barra e o G.ia ainda não sabe</small></summary>${faltam.map((x, i) => `<p><b>${esc(x.q)}</b><small>${x.modulo ? `${esc(nomeMod(x.modulo))} · ` : ''}${x.n > 1 ? `perguntada ${x.n} vezes, a última por` : 'de'} ${assina({ ...x.por, at: x.at })}</small></p>${btP('secondary', 'responde|' + i, 'Escrever a resposta')}`).join('')}</details>` : ''}${l.map(([k, x]) => `<details><summary>${esc(x.q)}<small>${x.modulo ? `${esc(nomeMod(x.modulo))} · ` : ''}${assina({ ...x.por, at: x.at })}</small></summary>${x.contra ? `<div class="dv-c am"><b>${dado ? 'Parado: vai contra uma regra.' : 'Parado: a barra não usa este texto.'}</b> ${esc(contra(x.q, x.texto, x.ops))}</div>` : ''}${corpo(x, x.texto)}${x.editada ? `<small>Corrigida por ${assina(x.editada)}.</small>` : ''}${x.aprovada ? `<small>Aprovada por ${assina(x.aprovada)}.</small>` : ''}${x.proposta ? '<small>Tem uma correção esperando aprovação.</small>' : meu(x) ? btP('secondary', 'edita|' + k, 'Corrigir') + btP('secondary', 'tira|' + k, 'Tirar') : ''}</details>`).join('') || '<p>Nenhum ainda.</p>'}
+        ${ensina() ? btP('primary', 'novo', ficha ? 'Continuar o que eu estava escrevendo' : dado ? 'Explicar um dado' : 'Escrever processo') : ''}${dado && chefia() && (l.length || ee.length) ? btP('secondary', 'copia', 'Copiar tudo') : ''}<button class="btn btn-secondary btn-sm" data-dv="ok">Fechar</button><small id="dv-ms"></small></div>`);
+    }
+    function abrirDado() {
+      const f = ficha; peca.saida(`<div class="dv-c"><p><b>${f.k ? 'Corrigir a explicação' : 'Explicar como puxo um dado'}</b></p>
+        <label for="dv-pt">Nome do dado</label><input class="form-control" id="dv-pt" maxlength="120" autocomplete="off" placeholder="Ex.: Backlog do reporte" value="${esc(f.q)}">
+        ${DADO.map(([k, , rot, ex, ob]) => `<label for="dv-d-${k}">${rot}${ob ? '' : ' (se souber)'}</label><textarea class="form-control" id="dv-d-${k}" data-dado="${k}" maxlength="600" rows="2" placeholder="${ex}">${esc(f.c[k] || '')}</textarea>`).join('')}
+        <small><b>Não escreva senha nem dado de cliente:</b> nome, endereço, CEP, telefone, documento ou BR.</small><small>Módulo: ${esc(nomeMod(f.modulo))}. Fica com o seu nome e a data${chefia() ? '' : ', depois que um gestor aprovar'}. A conta do G.ia não muda sozinha.</small><div id="dv-av"></div>
+        ${btP('primary', 'salva', chefia() ? 'Salvar' : 'Enviar para aprovação')}${btP('secondary', 'lista', 'Voltar')}${btP('secondary', 'descarta', 'Descartar')}<small id="dv-ms"></small></div>`);
+      const guarda = () => { f.q = $('dv-pt').value; doc.querySelectorAll('#dv-r [data-dado]').forEach((c) => { f.c[c.dataset.dado] = c.value; }); f.texto = junta(f.c); $('dv-ms').textContent = ''; };
+      $('dv-pt').oninput = guarda; doc.querySelectorAll('#dv-r [data-dado]').forEach((c) => { c.oninput = guarda; }); $(f.q ? 'dv-d-tela' : 'dv-pt').focus();
     }
     function abrirFicha() {
+      if (ficha.tipo === 'dado') { abrirDado(); return; }
       const f = ficha; peca.saida(`<div class="dv-c"><p><b>${f.k ? 'Corrigir processo' : 'Escrever processo'}</b></p>
         <label for="dv-pt">Nome do processo</label><input class="form-control" id="dv-pt" maxlength="120" autocomplete="off" placeholder="Ex.: como tratar pacote avariado" value="${esc(f.q)}">
         <label for="dv-px">Como fazer, um passo por linha</label><textarea class="form-control" id="dv-px" maxlength="3000" rows="7" placeholder="Separe o pacote.&#10;Tire foto da embalagem.&#10;Leve para a área de tratativas.">${esc(f.texto)}</textarea>
@@ -351,18 +378,23 @@
     const motivo = (e) => (e.message === 'mudou' ? 'Outra pessoa mudou este processo agora. Copie o seu texto, toque em Voltar e abra de novo.' : falhou(e));
     async function cliqueProcesso(ev) {
       const b = ev.target.closest('[data-pr]'); if (!b) return; const [a, k] = b.dataset.pr.split('|'), x = k && (global.GIA_KB._S.extra || {})[k], ms = (t) => { if ($('dv-ms')) $('dv-ms').textContent = t; };
+      if (a === 'parte') { parte = k; await listaProcessos(); return; }
       if (a === 'lista') { await listaProcessos(); return; } if (!ensina()) return;
+      if (a === 'copia') {
+        const t = textoDados(); let ok = false; try { await global.navigator.clipboard.writeText(t); ok = true; } catch (_) {}
+        if (ok) ms('Copiado. Agora é só colar na conversa.'); else { b.insertAdjacentHTML('beforebegin', '<textarea class="form-control" rows="6" readonly aria-label="Texto para copiar"></textarea>'); const c = b.previousElementSibling; c.value = t; c.select(); b.remove(); ms('Segure no texto e toque em Copiar.'); } return;
+      }
       if (a === 'descarta') { if (!b.dataset.certeza && (ficha.q || ficha.texto)) { b.dataset.certeza = 1; b.textContent = 'Confirmar: apagar o que escrevi'; return; } ficha = null; await listaProcessos(); return; }
-      if (a === 'novo') { ficha = ficha || nova('', opAtual(), moduloAberto()); abrirFicha(); return; }
+      if (a === 'novo') { ficha = ficha || { ...nova('', opAtual(), moduloAberto()), ...(parte === 'dado' ? { tipo: 'dado', c: {} } : {}) }; abrirFicha(); return; }
       if (a === 'responde') { const f = faltam[+k]; if (!f) return; if (ocupada()) { ms('Você tem um processo começado. Termine ou descarte antes.'); return; } ficha = { ...nova(f.q, opAtual(), f.modulo || moduloAberto()), peds: f.ks }; abrirFicha(); return; }
-      if (a === 'edita') { if (!x) return; const p = x.proposta || x; ficha = { k, x, q: p.q, texto: p.texto, op: x.ops, modulo: x.modulo || '', id: k }; abrirFicha(); return; }
+      if (a === 'edita') { if (!x) return; const p = x.proposta || x; ficha = { k, x, q: p.q, texto: p.texto, op: x.ops, modulo: x.modulo || '', id: k, ...(ehDado(x) ? { tipo: 'dado', c: separa(p.texto) } : {}) }; abrirFicha(); return; }
       if (a === 'tira') {
-        if (!x) return; if (!b.dataset.certeza) { b.dataset.certeza = 1; b.textContent = 'Confirmar: tirar o processo'; return; } b.disabled = true;
-        try { await grava(`respostas/${k}/tirada`, { ...autor(), at: Date.now() }); await listaProcessos('Processo tirado. A barra não usa mais.'); } catch (e) { b.disabled = false; ms(falhou(e)); } return;
+        if (!x) return; if (!b.dataset.certeza) { b.dataset.certeza = 1; b.textContent = ehDado(x) ? 'Confirmar: tirar a explicação' : 'Confirmar: tirar o processo'; return; } b.disabled = true;
+        try { await grava(`respostas/${k}/tirada`, { ...autor(), at: Date.now() }); await listaProcessos(ehDado(x) ? 'Explicação tirada.' : 'Processo tirado. A barra não usa mais.'); } catch (e) { b.disabled = false; ms(falhou(e)); } return;
       }
       if (['aprova', 'devolve', 'desiste'].includes(a)) {
         if (!x || !x.proposta || (a !== 'desiste' && !chefia())) return; const p = x.proposta, cx = b.parentNode; let muda, ok; if (a === 'aprova' && contra(p.q, p.texto, x.ops)) { ms(contra(p.q, p.texto, x.ops) + ' Devolva para corrigir.'); return; }
-        if (a === 'aprova') { muda = { q: p.q, texto: p.texto, proposta: null, aprovada: { ...autor(), at: Date.now() }, ...(x.texto ? { editada: { ...p.por, at: p.at } } : { por: p.por, at: p.at, editada: null }) }; ok = 'Aprovado. A barra já responde com este processo.'; }
+        if (a === 'aprova') { muda = { q: p.q, texto: p.texto, proposta: null, aprovada: { ...autor(), at: Date.now() }, ...(x.texto ? { editada: { ...p.por, at: p.at } } : { por: p.por, at: p.at, editada: null }) }; ok = ehDado(x) ? 'Aprovado.' : 'Aprovado. A barra já responde com este processo.'; }
         else if (a === 'devolve') {
           const c = cx.querySelector('[data-motivo]'); if (!c) { b.insertAdjacentHTML('beforebegin', '<input class="form-control" data-motivo maxlength="200" placeholder="O que precisa mudar" aria-label="O que precisa mudar">'); b.textContent = 'Enviar devolução'; cx.querySelector('[data-motivo]').focus(); return; }
           const m = c.value.trim(); if (m.length < 5 || ruim(m)) { ms(m.length < 5 ? 'Escreva o que precisa mudar.' : NAO_ENVIAR); return; }
@@ -370,17 +402,18 @@
         } else { if (!b.dataset.certeza) { b.dataset.certeza = 1; b.textContent = 'Confirmar: desistir do envio'; return; } muda = { proposta: null, ...(x.texto ? {} : { tirada: { ...autor(), at: Date.now() } }) }; ok = 'Envio cancelado.'; }
         b.disabled = true; ms('Gravando…'); try { await corrige(k, x, muda); await listaProcessos(ok); } catch (e) { b.disabled = false; ms(motivo(e)); } return;
       }
-      const f = ficha, q = f.q.trim().replace(/\s+/g, ' '), texto = f.texto.trim(), erro = q.length < 6 ? 'Escreva o nome do processo.' : dadoPessoal(q) || temBR(q) ? NAO_ENVIAR : texto.length < 5 ? 'Escreva como fazer.' : ruim(texto); if (erro) { ms(erro); return; }
+      const f = ficha, dado = f.tipo === 'dado', q = f.q.trim().replace(/\s+/g, ' '), texto = f.texto.trim(), falta = dado && DADO.find((d) => d[4] && String(f.c[d[0]] || '').trim().length < 3), num = limpaNum(q + '\n' + texto);
+      const erro = dado ? (q.length < 3 ? 'Escreva o nome do dado.' : falta ? `Falta preencher: ${falta[2]}.` : dadoPessoal(num) || temBR(num) ? NAO_ENVIAR : '') : q.length < 6 ? 'Escreva o nome do processo.' : dadoPessoal(q) || temBR(q) ? NAO_ENVIAR : texto.length < 5 ? 'Escreva como fazer.' : ruim(texto); if (erro) { ms(erro); return; }
       await lerRespostas(meuHub()).catch(() => {}); if (f !== ficha || !$('dv-av')) return; if (corrigeNaHora(f)) { ms('Corrija o texto para continuar.'); return; }
       b.disabled = true;
-      if (!f.visto) { ms('Conferindo com o SOP…'); const p = await parecidos({ ...f, q }); if (f !== ficha || !$('dv-av')) return; f.visto = true; if (p) { $('dv-av').innerHTML = p; ms(''); b.textContent = 'Salvar assim mesmo'; b.disabled = false; return; } }
+      if (!f.visto && !dado) { ms('Conferindo com o SOP…'); const p = await parecidos({ ...f, q }); if (f !== ficha || !$('dv-av')) return; f.visto = true; if (p) { $('dv-av').innerHTML = p; ms(''); b.textContent = 'Salvar assim mesmo'; b.disabled = false; return; } }
       ms('Gravando…');
       try {
-        const at = Date.now(), base = { q, ops: f.op, hub: (pessoa() || {}).hubName || '', modulo: f.modulo, tipo: 'processo', por: autor(), at }, p = { q, texto, por: autor(), at };
+        const at = Date.now(), base = { q, ops: f.op, hub: (pessoa() || {}).hubName || '', modulo: f.modulo, tipo: dado ? 'dado' : 'processo', por: autor(), at }, p = { q, texto, por: autor(), at };
         if (chefia()) { if (f.k) await corrige(f.k, f.x, { q, texto }); else await grava('respostas/' + f.id, { ...base, texto }); }
         else if (f.k) await corrige(f.k, f.x, { proposta: p }); else await grava('respostas/' + f.id, { ...base, texto: '', proposta: p });
         for (const p of f.peds || []) await grava('pedidos/' + p, null).catch(() => {});      // a pergunta sai da fila
-        ficha = null; await listaProcessos(chefia() ? 'Processo salvo. A barra já responde com ele.' : 'Enviado. A barra passa a responder com ele quando um gestor aprovar.');
+        ficha = null; parte = dado ? 'dado' : 'processo'; await listaProcessos(dado ? (chefia() ? 'Explicação salva.' : 'Enviado. Um gestor vai conferir e aprovar.') : chefia() ? 'Processo salvo. A barra já responde com ele.' : 'Enviado. A barra passa a responder com ele quando um gestor aprovar.');
       } catch (e) { b.disabled = /sem internet/.test(e.message); ms(motivo(e)); if (b.disabled) ficha = null; }      // sem internet já está na fila: não envia em dobro
     }
 
@@ -404,7 +437,7 @@
       const rasc = {}, foco = (doc.activeElement && doc.activeElement.dataset || {}).k; l.querySelectorAll('textarea[data-k]').forEach((t) => { rasc[t.dataset.k] = t.value; });
       const quem = (x) => `${esc((x.por || {}).nome || '—')} (${esc((x.por || {}).ops || '—')}), ${data(x.at)}`, bt = (cor, a, k, t) => `<button class="btn btn-${cor} btn-sm" data-bk="${a}|${esc(k)}">${t}</button>`;
       const caixa = (k, v) => `<textarea class="form-control" maxlength="1500" data-k="${esc(k)}" placeholder="Escreva a resposta. Um passo por linha." aria-label="Resposta">${esc(rasc[k] != null ? rasc[k] : v)}</textarea>`;
-      const rs = Object.entries(global.GIA_KB._S.extra || {}).filter(([, x]) => x.texto && !x.tirada).sort((a, b) => b[1].at - a[1].at);
+      const rs = Object.entries(global.GIA_KB._S.extra || {}).filter(([, x]) => x.texto && !x.tirada && x.tipo !== 'dado').sort((a, b) => b[1].at - a[1].at);
       l.innerHTML = `<h4>Falta responder: ${pedidos.length}</h4>${pedidos.map(([k, x]) => `<div class="dv-c am"><small>${esc(x.ops)} · ${quem(x)}</small><p><b>${esc(x.q)}</b></p>${caixa(k, '')}${bt('primary', 'por', k, 'Adicionar ao banco')}${bt('secondary', 'nao', k, 'Descartar')}<small data-ms></small></div>`).join('') || '<p>Nada pendente.</p>'}
         <h4 style="margin-top:20px">Respostas adicionadas: ${rs.length}</h4><p class="dv-n">Separadas do SOP oficial. O G.ia usa nas mesas e nos módulos.</p>${rs.map(([k, x]) => `<div class="dv-c"><small>${esc(x.ops)}${x.modulo ? ` · ${esc(nomeMod(x.modulo))}` : ''} · ${quem(x)}${x.editada ? ` · corrigida por ${esc(x.editada.nome || x.editada.ops)}, ${data(x.editada.at)}` : ''}</small><p><b>${esc(x.q)}</b></p>${x.contra ? `<p><b>Parado:</b> ${esc(contra(x.q, x.texto, x.ops))}</p>` : ''}${editando === k ? caixa(k, x.texto) + bt('primary', 'salva', k, 'Salvar') + bt('secondary', 'volta', k, 'Cancelar') : passos(String(x.texto).split(/\n+/).filter(Boolean)) + bt('secondary', 'edita', k, 'Corrigir') + bt('secondary', 'tira', k, 'Tirar')}<small data-ms></small></div>`).join('') || '<p>Nenhuma ainda.</p>'}`;
       const gs = Object.entries({ ...global.GIA_KB.REGRAS, ...(global.GIA_KB._S.regras || {}) }).filter(([, g]) => g && !g.tirada), cp = (n, r, ex) => `<label>${r}<${n === 'errado' ? 'textarea' : 'input'} class="form-control" data-rg="${n}" maxlength="300" placeholder="${ex}">${n === 'errado' ? '</textarea>' : ''}</label>`;
