@@ -75,7 +75,7 @@
   function bkl(cs) {
     var b = global.GIA_ONDAS.bipStats(), ks = Object.keys(cs), meta = soma(ks, function (k) { return cs[k].backlog; }) || null, ops = b ? rank(b.ops || {}) : [], k = b && b.spx, hs = b ? Object.keys(b.horas || {}).sort() : [];
     /* o que está no piso fica de um dia para o outro, com a hora da leitura; só o bipado do dia zera */
-    var B = global.GIA_ONDAS.bkPiso ? global.GIA_ONDAS.bkPiso() : null, piso = B ? [['No piso, em rotas pendentes', nf(B.n)], ['Lido em', esc(B.quando)]] : null;
+    var B = global.GIA_ONDAS.bkPiso ? global.GIA_ONDAS.bkPiso() : null, piso = B ? [['No hub com rota, contando as carretas', nf(B.n)], ['Lido em', esc(B.quando)]] : null;
     /* a conferência das mesas mostra quase todo o backlog; o bipe do recebimento é lido BR por BR e fica incompleto. Vale a leitura maior de cada onda, nunca a soma */
     var bm = ks.map(function (x) { return cs[x].bkM; }).filter(Boolean), mesa = bm.some(function (x) { return x.f === 'mesa'; }), doRom = !mesa && ks.some(function (x) { return cs[x].bkRom; }), bkF = mesa || doRom ? soma(bm, function (x) { return x.n; }) : b ? b.n : null, falta = soma(ks, function (x) { return cs[x].mesa ? cs[x].mesa.bk.falta : 0; });
     /* bipe de backlog que não está no romaneio não entra no feito: a meta é o backlog do romaneio (29/12/2026: 3.056, não 3.647) */
