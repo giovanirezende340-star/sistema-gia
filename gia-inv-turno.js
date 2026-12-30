@@ -165,8 +165,8 @@
       l.push(['Ficou no piso', M.n, (n.prod ? 'de ' + nf(n.prod) + ' do romaneio' : 'do romaneio de hoje') + (por ? ': ' + por : ''), P.at, 1],
         ['Sem rota', K ? K.sem || 0 : P.sem, 'no hub e fora do romaneio de hoje', P.at], ['XPT no backlog', G.XPT || 0, cid('XPT-'), P.at], ['Mobile no backlog', G.MB || 0, cid('MB-'), P.at]);
     } else if (K) {
-      var novo = K.novo ? ', com ' + nf(K.novo) + ' que chegaram depois' : '';
-      l.push(fim ? ['Bipados no Parcel', K.n, 'na contagem' + cd + ' e ainda aqui' + novo, P.at, Z ? 0 : 1] : ['Ficou no piso', K.n, 'até a hora da leitura' + novo, P.at, 1]);
+      var novo = K.novo ? ', com ' + nf(K.novo) + ' que chegaram depois' : '';      // chegou depois da contagem = ninguém bipou: não entra no número de bipados, só nas letrinhas
+      l.push(fim ? ['Bipados no Parcel', K.n - (K.novo || 0), 'na contagem' + cd + ' e ainda aqui' + (K.novo ? '; mais ' + nf(K.novo) + ' chegaram depois' : ''), P.at, Z ? 0 : 1] : ['Ficou no piso', K.n, 'até a hora da leitura' + novo, P.at, 1]);
       if (!P.varr) {
         l.push(['XPT no backlog', K.XPT || 0, cid('XPT-'), P.at], ['Mobile no backlog', K.MB || 0, cid('MB-'), P.at]);
         if (K.rot && !Z) l.push(['Roteirizados que ficaram', K.rot.n, junta([[K.rot.c, 'não couberam'], [K.rot.f, 'faltantes'], [K.rot.x, 'retirados'], [K.rot.r, 'em rota que não saiu'], [K.rot.s, 'sem motivo']]), P.at], ['Sem rota', K.sem || 0, 'fora do romaneio de hoje', P.at]);
