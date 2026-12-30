@@ -108,6 +108,9 @@
     .separar { border: 1px solid #f59e0b; background: rgba(69, 40, 5, 0.72); }
     .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(245, 158, 11, .3); }
     .sep b { font-size: 17px; } .sep p { font-size: 14px; margin-top: 4px; } .sep .dest { color: #fcd34d; }
+    .sep > div, .buscar > div { flex: 1; min-width: 210px; }
+    .sep p .quem, .buscar p .quem { font-size: inherit; color: #fff; }
+    .sep-gr { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 14px; } .sep-gr h3 { font-size: 15px; color: #fcd34d; margin: 0; }
     .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     .pc { font-size: 14px; line-height: 1.5; text-align: left; border-left: 4px solid #f59e0b; } .login-card .pc { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); } .pc strong { display: block; font-size: 30px; letter-spacing: 3px; margin: 4px 0; font-variant-numeric: tabular-nums; } .pc[hidden] { display: none; }
     #aviso { display: none; background: rgba(120, 53, 15, 0.85); border-color: #f59e0b; color: #fde68a; font-size: 14px; padding: 12px 16px; }
@@ -187,6 +190,9 @@
     return linhas().filter(function (x) { return dig(x[3]) === d; }).map(function (x) { var q = qtd(x[1], x[2] === 4) || {}; return { g: x[0], at: x[1], st: x[2], i: hora(q.b), f: hora(q.e) || hora(x[5]), tot: x[2] === 4 && q.f != null ? q.f : q.i, n: q.n, m: q.m, x: q.x, ok: !!q.e }; });
   }
   var certaDe = function (r) { return r.rotaCertaSpx ? { g: r.rotaCertaSpx, at: '' } : { g: r.rotaCerta || '', at: nat(r.rotaCertaAt) }; };   // gaiola se repete entre ondas: quando há AT, vale a AT
+  /* quem é a pessoa do aviso: mesa, nome e OPS. A mesa sai da entrada dela nesta página; quem não entrou só tem nome e OPS (do SPX) */
+  function pessoa(ops, nome) { var d = dig(ops), m = S.mesas[d]; return '<b class="quem">' + (m && m.mesa ? esc(m.mesa) : 'Mesa não informada') + ' · OPS ' + esc(d || '—') + '</b>' + (nome ? ' · ' + esc(nome) : ''); }
+  function parada(ops) { var m = S.mesas[dig(ops)]; return !m || Date.now() - Number(m.at) > 45 * 60000; }   // a página dela não dá sinal: o aviso pode não ter chegado
   /* a outra ponta: pacotes de outra rota que ESTA mesa bipou, com o destino de cada um */
   function separar(d) {
     if (estacao(d)) return [];
@@ -195,18 +201,18 @@
       if (!r.br || dig(r.ops) !== d || r.peguei || r.salvamento || S.separados[o.k] || (r.resultado && r.resultado.tipo !== 'NAO_BUSCADO_PROVISORIO')) return false;
       return (l && l[2] === 2) || Date.now() - (Date.parse(r.detectado) || 0) < 3600000;       // rota ainda aberta aqui, ou achado há menos de 1 h
     }).map(function (o) {
-      var r = o.r, c = certaDe(r), v = c.g && linhas().filter(function (x) { return c.at ? nat(x[1]) === c.at : x[0] === c.g; })[0], m = v && S.mesas[dig(v[3])], g = '<b class="dest">' + esc(c.g) + '</b>';
-      if (m && Date.now() - Number(m.at) > 45 * 60000) m = null;
+      var r = o.r, c = certaDe(r), v = c.g && linhas().filter(function (x) { return c.at ? nat(x[1]) === c.at : x[0] === c.g; })[0], g = '<b class="dest">' + esc(c.g) + '</b>';
       o.t = !c.g ? (r.outraOnda ? 'É de outra onda: ' + esc(r.outraOnda) + '. Guarde separado.' : r.mesmaRota ? 'O romaneio diz que é desta rota. Confira com o líder.' : r.foraRomaneio ? 'Não está no romaneio até agora. Entregue ao líder.' : 'Procurando a rota certa. Deixe separado.')
         : !v || v[2] < 2 ? 'É da rota ' + g + ', que ainda não abriu. Guarde separado.'
-        : v[2] === 4 ? 'É da rota ' + g + ', que já finalizou. Entregue ao líder.'
-        : 'É da rota ' + g + (m ? ', ' + esc(m.mesa) + ', com ' + esc(v[4] || 'ops' + v[3]) + '. Essa mesa também recebe o aviso.' : ', com ' + esc(v[4] || 'ops' + v[3]) + '. Essa pessoa não entrou na página da mesa: chame ou leve até lá.');
+        : v[2] === 4 ? 'É da rota ' + g + ', que já finalizou com ' + pessoa(v[3], v[4]) + '.'
+        : 'É da rota ' + g + ', aberta agora com ' + pessoa(v[3], v[4]) + '. ' + (parada(v[3]) ? 'A página dessa mesa não está aberta: chame ou leve até lá.' : 'Essa mesa também recebe o aviso.');
+      o.gr = c.g && v && v[2] === 4 ? 2 : c.g && v && v[2] === 2 ? 0 : 1;       // 0 = dá tempo agora; 1 = guardar; 2 = a rota já fechou
       return o;
-    });
+    }).sort(function (a, b) { return a.gr - b.gr || (Date.parse(b.r.detectado) || 0) - (Date.parse(a.r.detectado) || 0); });
   }
   function buscas(d, agora) {
     var e = estacao(d), o = e ? e.buscar || {} : {};
-    if (!e) Object.keys(S.inc).forEach(function (k) { var r = S.inc[k] || {}, c = certaDe(r), m = S.mesas[dig(r.ops)]; if (r.br && c.g && !r.peguei && !r.salvamento && !r.resultado && agora.some(function (x) { return nat(x.at) !== nat(r.at) && (c.at ? nat(x.at) === c.at : x.g === c.g); })) o[k] = { br: r.br, achadoEm: r.achadoEm, nome: r.nome || 'ops' + r.ops, mesa: m && m.mesa, rota: c.g }; });
+    if (!e) Object.keys(S.inc).forEach(function (k) { var r = S.inc[k] || {}, c = certaDe(r); if (r.br && c.g && !r.peguei && !r.salvamento && !r.resultado && agora.some(function (x) { return nat(x.at) !== nat(r.at) && (c.at ? nat(x.at) === c.at : x.g === c.g); })) o[k] = { br: r.br, achadoEm: r.achadoEm, ops: r.ops, nome: r.nome || '', rota: c.g }; });
     return Object.keys(o).filter(function (k) { return o[k] && o[k].br && !S.pegos[k]; }).map(function (k) { return { k: k, r: o[k] }; });
   }
 
@@ -322,9 +328,14 @@
       return '<div class="rota">' + esc(x.g) + '</div><div class="barra"><i style="width:' + p + '%"></i></div><div class="linha"><span><b>' + nf(x.n) + '</b> de <b>' + nf(x.tot) + '</b> pacotes</span><span>faltam <b>' + (x.tot ? nf(Math.max(0, x.tot - (x.n || 0))) : '—') + '</b></span><span>incorretos <b>' + nf(x.x) + '</b></span><span>tempo <b data-ini="' + x.i + '">—</b></span></div>'; }).join('<br>') : '<p class="vazio">Nenhuma rota em conferência no seu OPS. Aparece aqui assim que você abrir a rota no SPX.</p>'); relogio();
     por('prox', e && e.prox && !velha ? '<div class="rota">' + esc(e.prox) + '</div>' : '<div class="rota">—</div><p class="vazio">' + (e && e.prox ? 'Leitura parada: a próxima rota pode ter mudado.' : e ? 'O SPX não mostra próxima rota para você agora.' : 'A próxima rota ainda não está sendo lida do SPX para esta mesa.') + '</p>');
     var busca = buscas(d, agora);
-    por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b>Buscar ' + esc(o.r.br) + '</b><p>Foi bipado na rota ' + esc(o.r.achadoEm) + (o.r.mesa ? ', ' + esc(o.r.mesa) : '') + ', com ' + esc(o.r.nome) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
+    por('buscar', busca.map(function (o) { return '<div class="cx buscar"><div><b>Buscar ' + esc(o.r.br) + '</b><p>Foi bipado na rota ' + esc(o.r.achadoEm) + ' por ' + (dig(o.r.ops) === d ? 'você mesmo' : pessoa(o.r.ops, o.r.nome)) + '. É da sua rota ' + esc(o.r.rota) + '.</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button></div>'; }).join(''));
     var sep = separar(d);
-    por('separar', sep.length ? '<div class="cx separar"><h2>Pacote de outra rota com você' + (sep.length > 1 ? ' (' + sep.length + ')' : '') + '</h2>' + sep.map(function (o) { return '<div class="sep"><div><b>' + esc(o.r.br) + '</b><p>' + o.t + ' Bipado na ' + esc(o.r.achadoEm) + '.</p></div><button class="btn btn-secondary" data-separei="' + esc(o.k) + '">Separei</button></div>'; }).join('') + '</div>' : '');
+    var GR = ['Dá tempo: a rota certa está aberta', 'Guarde separado', 'A rota já fechou: entregue ao líder'];
+    var naTela = sep.filter(function (o) { return !busca.some(function (x) { return x.k === o.k; }); });      // o que já está em "Buscar" não repete aqui
+    por('separar', naTela.length ? '<div class="cx separar"><h2>Pacotes que você bipou e são de outra rota (' + naTela.length + ')</h2>' + GR.map(function (t, i) {
+      var l = naTela.filter(function (o) { return o.gr === i; }); if (!l.length) return '';
+      return '<div class="sep-gr"><h3>' + t + ' (' + l.length + ')</h3>' + (i === 2 && l.length > 1 ? '<button class="btn btn-secondary" data-separei="' + esc(l.map(function (o) { return o.k; }).join(',')) + '">Entreguei os ' + l.length + '</button>' : '') + '</div>' + l.map(function (o) { return '<div class="sep"><div><b>' + esc(o.r.br) + '</b><p>' + o.t + ' Bipado na ' + esc(o.r.achadoEm) + '.</p></div><button class="btn btn-secondary" data-separei="' + esc(o.k) + '">' + (i === 2 ? 'Entreguei' : 'Separei') + '</button></div>'; }).join('');
+    }).join('') + '</div>' : '');
     var sepNovo = sep.filter(function (o) { return !S.avisados['s' + o.k]; }); if (sepNovo.length) { sepNovo.forEach(function (o) { S.avisados['s' + o.k] = 1; }); if (!busca.length) som(1); }
     busca.forEach(function (o) { marcar(o.k, 'avisado'); }); sep.forEach(function (o) { marcar(o.k, 'avisoOrigem'); });
     var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: novos[0].r.br + ' está na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
@@ -338,7 +349,7 @@
   var fixa = dig(new URLSearchParams(location.search).get('mesa')); if (fixa >= 1 && fixa <= 30) $('mesa').value = 'Mesa ' + String(Number(fixa)).padStart(2, '0');
   $('mesa-form').onsubmit = entrar; $('ops').oninput = function () { $('erro').style.display = 'none'; quem(); }; $('mesa').onchange = quem; $('b-som').onclick = som; $('b-sair').onclick = function () { sair(); };
   $('buscar').onclick = function (ev) { var b = ev.target.closest('[data-pegou]'); if (!b || !banco) return; b.disabled = true; var ch = b.dataset.pegou; banco.ref('giaFm/incorretos/' + S.dia + '/' + ch + '/peguei').set({ by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }).then(function () { S.pegos[ch] = 1; tela(); }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); }); };
-  $('separar').onclick = function (ev) { var b = ev.target.closest('[data-separei]'); if (!b) return; S.separados[b.dataset.separei] = 1; try { sessionStorage.setItem('GIA_MESA_SEPARADOS', JSON.stringify({ dia: S.dia, k: S.separados })); } catch (_) {} tela(); };   // só tira da tela desta mesa: a outra continua avisada até o "Peguei"
+  $('separar').onclick = function (ev) { var b = ev.target.closest('[data-separei]'); if (!b) return; b.dataset.separei.split(',').forEach(function (k) { S.separados[k] = 1; }); try { sessionStorage.setItem('GIA_MESA_SEPARADOS', JSON.stringify({ dia: S.dia, k: S.separados })); } catch (_) {} tela(); };   // só tira da tela desta mesa: a outra continua avisada até o "Peguei"
   try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops), id: g.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; } catch (_) {}
   function conectar() {
     if (!window.firebase) { S.online = false; tela(); $('erro').textContent = 'Sem conexão com o G.ia. Verifique a internet e recarregue.'; $('erro').style.display = 'block'; return; }
