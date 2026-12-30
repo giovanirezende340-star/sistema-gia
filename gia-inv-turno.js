@@ -6,6 +6,7 @@
  *   giaFm/lmPend/tratDias/<dia> ou tratDia   quem tratou no dia, por OPS e nome (extensão 1.9.78; por dia na 1.9.80)
  *   giaFm/lmPend/agora         o que está no piso na hora do botão, cruzado com o romaneio do dia (extensão 1.9.83, pisoagora.js) · lmPend/tickets   avarias do dia
  *   giaFm/lmAud/<dia>/r              rotas do dia: removidos, faltantes, incorretos e faltantes do Mobile · giaFm/lmPend/onhold   endereço errado
+ * Total backlog (pedido do Giovani, 29/12/2026, os mesmos números do analista) = bipado na contagem e ainda no hub + o que chegou depois dela (agora.bk). O que o SPX diz estar no hub e ninguém bipou (agora.fora) fica num bloco à parte e não soma.
  * Botão "Puxar dados agora" (pedido do Giovani, 29/12/2026): GIA_VARR.pede('rep'); a extensão 1.9.83 relê no SPX só o que este reporte usa e responde em giaFm/lmPend/confMod/rep.
  * Única gravação: giaFm/lmTurnoReporte/<dia>/<turno>, quando a pessoa toca em Gravar, com quem gravou e a hora do servidor.
  * Cartão que nunca teve leitura fica escondido, na tela e na imagem, e aparece sozinho na primeira leitura válida (guardado neste aparelho).
@@ -67,9 +68,10 @@
     }
     /* o que está no piso: leitura do botão (lmPend/agora). Sem ela, só o total da varredura do dia, sem divisão */
     var A = x[9], U = x[4];
-    if (A && A.dia === d && A.n != null) f.ficou = { n: A.n, at: ms(A.at), rot: A.rot || null, sem: A.sem ? A.sem.n : null, to: A.sit && A.sit.t || 0, dest: A.dest || {}, cid: A.cid || {}, nb: A.nb == null ? null : A.nb, nbDia: A.nbDia || '' };
-    else if (d === hoje && U && U.sit && dia(ms(U.at)) === d) f.ficou = { n: (U.sit.h || 0) + (U.sit.r || 0) + (U.sit.t || 0), at: ms(U.at), varr: 1 };
-    if (f.ficou) f.ficouN = f.ficou.n;
+    if (A && A.dia === d && A.n != null) f.ficou = { n: A.n, at: ms(A.at), rot: A.rot || null, sem: A.sem ? A.sem.n : null, to: A.sit && A.sit.t || 0, dest: A.dest || {}, cid: A.cid || {}, nb: A.nb == null ? null : A.nb, nbDia: A.nbDia || '', bk: A.bk || null, fora: A.fora || null, dev: A.dev || null };
+    else if (d === hoje && U && U.sit && dia(ms(U.at)) === d) f.ficou = { n: (U.sit.h || 0) + (U.sit.r || 0) + (U.sit.t || 0), at: ms(U.at), varr: 1, fora: U.nb && U.cont ? { n: (U.nb.h || 0) + (U.nb.r || 0) + (U.nb.t || 0) - (U.depois || 0) } : null, nbDia: U.cont && U.cont.dia || '' };
+    if (f.ficou && f.ficou.varr && f.ficou.fora) f.ficou.bk = { n: f.ficou.n - f.ficou.fora.n };
+    if (f.ficou) { f.ficouN = f.ficou.bk ? f.ficou.bk.n : f.ficou.n; if (f.ficou.dev) { f.dev = f.ficou.dev.n; f.devAt = f.ficou.at; } }
     rotas(f, x[7], x[8]);
     return Object.assign(n, JSON.parse(JSON.stringify(f)));
   }
@@ -113,7 +115,7 @@
   function muda(f) { var k = chave(), g = gravado(), r = S.rasc[k]; if (!r) { r = S.rasc[k] = ficha(); r.base = g ? g.at : 0; } f(r); S.st = ''; S.conflito = null; guarda(); }
   /* reporte já gravado mostra os números da hora em que foi gravado; a leitura nova só entra se a pessoa pedir */
   function numeros() { var g = gravado(), r = S.rasc[chave()]; return g && g.num && !(r && r.novo) ? g.num : S.num || {}; }
-  var CONTA = ['tos', 'pac', 'desc', 'quemN', 'ficouN', 'ava', 'end', 'rem', 'fal', 'inc'];
+  var CONTA = ['tos', 'pac', 'desc', 'quemN', 'ficouN', 'dev', 'ava', 'end', 'rem', 'fal', 'inc'];
   function mudouLeitura() { var g = gravado(), r = S.rasc[chave()]; return !!(g && g.num && S.num && !(r && r.novo) && CONTA.some(function (k) { return S.num[k] != null && S.num[k] !== g.num[k]; })); }
 
   /* cartões: [título, valor, detalhe, hora da leitura, destaque, contagem de onde veio] — os mesmos na tela e na imagem */
@@ -144,19 +146,29 @@
   function grupos(n) {
     var cgmb = function (p) { return p ? 'Campo Grande ' + nf(p[1]) + ' · Mobile ' + nf(p[2]) : ''; }, P = n.ficou, l = [];
     var junta = function (a) { return a.filter(function (x) { return x[0]; }).map(function (x) { return nf(x[0]) + ' ' + x[1]; }).join(' · '); };
-    var cid = function (p) { return Object.keys(P.cid).filter(function (k) { return k.indexOf(p) === 0; }).sort(function (a, b) { return P.cid[b] - P.cid[a]; }).slice(0, 5).map(function (k) { var x = k.slice(p.length); return (XPT[x] || (CID.filter(function (c) { return c[0] === x; })[0] || [])[1] || x) + ' ' + nf(P.cid[k]); }).join(' · '); };
-    if (P) {
+    var cid = function (p) { var C = P.bk && P.bk.cid || P.cid || {}; return Object.keys(C).filter(function (k) { return k.indexOf(p) === 0; }).sort(function (a, b) { return C[b] - C[a]; }).slice(0, 5).map(function (k) { var x = k.slice(p.length); return (XPT[x] || (CID.filter(function (c) { return c[0] === x; })[0] || [])[1] || x) + ' ' + nf(C[k]); }).join(' · '); };
+    var fora = [], K = P && P.bk, cd = P && P.nbDia ? ' de ' + dbr(P.nbDia).slice(0, 5) : '';
+    if (K) {
+      l.push(['Total backlog', K.n, 'bipados na contagem' + cd + ' que ainda estão aqui' + (K.novo ? ', com ' + nf(K.novo) + ' que chegaram depois dela' : ''), P.at, 1]);
+      if (!P.varr) {
+        l.push(['XPT no backlog', K.XPT || 0, cid('XPT-'), P.at], ['Mobile no backlog', K.MB || 0, cid('MB-'), P.at]);
+        if (K.rot) l.push(['Roteirizados que ficaram', K.rot.n, junta([[K.rot.c, 'não couberam'], [K.rot.f, 'faltantes'], [K.rot.x, 'retirados'], [K.rot.r, 'em rota que não saiu'], [K.rot.s, 'sem motivo']]), P.at], ['Sem rota', K.sem || 0, 'fora do romaneio de hoje', P.at]);
+        if (K.OUTRO) l.push(['Outro hub', K.OUTRO, 'com destino fora daqui', P.at]);
+      }
+      var O = P.fora; if (O && O.n) { fora.push(['No hub sem bipe', O.n, 'o SPX diz que estão aqui, mas não foram bipados na contagem' + cd, P.at]);
+        if (!P.varr) { if (!O.semTrat) fora.push(['Com tratativa aberta', O.t || 0, 'dentro dos ' + nf(O.n), P.at]); fora.push(['Faltantes na mesa', O.f || 0, 'dentro dos ' + nf(O.n) + ', a mesa não achou', P.at], ['Sem motivo lido', O.s || 0, 'dentro dos ' + nf(O.n) + (O.semTrat ? ', tratativas não lidas hoje' : ''), P.at]); } }
+    } else if (P) {
       var R = P.rot, D = P.dest || {}; l.push(['Ficou no piso', P.n, R ? 'total = ' + nf(R.n) + ' do romaneio de hoje + ' + nf(P.sem) + ' sem rota' : P.varr ? 'pela varredura; toque em Puxar para dividir' : 'sem romaneio do dia para dividir', P.at, 1]);
       if (R) { l.push(['Sem rota', P.sem, 'fora do romaneio de hoje' + (P.to ? ', com ' + nf(P.to) + ' já em TO' : ''), P.at]);
         l.push(['Roteirizados que ficaram', R.n, junta([[R.c, 'não couberam'], [R.f, 'faltantes'], [R.x, 'retirados'], [R.r, 'em rota que não saiu'], [R.s, 'sem motivo']]), P.at]); }
       if (!P.varr) { l.push(['Mobile no backlog', D.MB || 0, cid('MB-'), P.at], ['XPT no backlog', D.XPT || 0, cid('XPT-'), P.at], ['Outro hub', D.OUTRO || 0, 'com destino fora daqui', P.at]);
         if (P.nb != null) l.push(['Missing', P.nb, 'no hub pelo sistema e não bipados na contagem' + (P.nbDia ? ' de ' + dbr(P.nbDia).slice(0, 5) : ''), P.at]); }
     }
-    var m = [['Faltantes nas rotas', n.fal, cgmb(n.falP), n.rotAt], ['Removidos das rotas', n.rem, nf(n.nc) + ' não couberam no veículo · ' + nf(n.ou) + ' só retirados', n.rotAt], ['Incorretos nas rotas', n.inc, cgmb(n.incP), n.rotAt],
+    var m = [['Devolução dos motoristas', n.dev, 'voltaram da rota e o hub recebeu hoje', n.devAt], ['Faltantes nas rotas', n.fal, cgmb(n.falP), n.rotAt], ['Removidos das rotas', n.rem, nf(n.nc) + ' não couberam no veículo · ' + nf(n.ou) + ' só retirados', n.rotAt], ['Incorretos nas rotas', n.inc, cgmb(n.incP), n.rotAt],
       ['Endereço errado', n.end, 'on hold com esse motivo, ainda sem receber', n.endAt], ['Avarias', n.ava, 'tickets criados no dia' + (n.avaAb != null ? ' · ' + nf(n.avaAb) + (n.avaAb === 1 ? ' avaria' : ' avarias') + ' em aberto' : ''), n.avaAt],
       ['TOs para o SoC', n.tos, n.pac ? nf(n.pac) + ' pacotes · ' + nf(n.desc) + ' de liquidação' : 'nenhuma fechada no dia', n.tosAt]];
     var hoje = n.dia === dia(Date.now()); m = m.filter(function (c) { if (c[1] != null) { if (!veio[c[0]]) { veio[c[0]] = 1; try { global.localStorage.setItem(VEIO, JSON.stringify(veio)); } catch (_) {} } return true; } if (!hoje || !veio[c[0]]) return false; c[2] = 'sem leitura'; c[3] = 0; return true; });
-    return [{ t: 'Ficou no piso', d: l.length > 1 ? 'As partes já estão dentro do total. O mesmo pacote pode aparecer em mais de uma.' : '', c: l }, { t: 'Movimento do dia, desde 00:00', d: 'Não se soma ao piso.', c: m }].filter(function (g) { return g.c.length; });
+    return [{ t: K ? 'Backlog no piso' : 'Ficou no piso', d: l.length > 1 ? 'As partes já estão dentro do total. O mesmo pacote pode aparecer em mais de uma.' : '', c: l }, { t: 'No sistema, fora da conta', d: 'Não se soma ao backlog.', c: fora }, { t: 'Movimento do dia, desde 00:00', d: 'Não se soma ao backlog.', c: m }].filter(function (g) { return g.c.length; });
   }
   /* até que hora o reporte conta: a leitura mais antiga entre os números que ele traz */
   function ate(n) { var h = [n.ficou && n.ficou.at, n.rotAt, n.tosAt].filter(Boolean); return h.length && dia(Math.min.apply(null, h)) === n.dia ? Math.min.apply(null, h) : 0; }
@@ -170,13 +182,13 @@
   }
 
   /* ---------- puxar do SPX na hora ---------- */
-  var REP = [1, 9, 83], VR = function () { return global.GIA_VARR || null; };
+  var REP = [1, 9, 87], VR = function () { return global.GIA_VARR || null; };
   function velhaExt() { var a = String(S.ver || '').split('.').map(Number); if (a.length < 3) return false; for (var i = 0; i < 3; i++) if (a[i] !== REP[i]) return a[i] < REP[i]; return false; }
   function puxar() {
     var v = VR(); if (!v || !v.rep || S.dia !== dia(Date.now())) return '';
     var x = v.rep(function () { redesenha(); }), t = 'Relê no SPX os números deste reporte.';
     if (x.st === 'ok' && x.at > (S.puxAt || 0)) { S.puxAt = x.at; S.at = 0; }      /* chegou leitura nova: relê o banco uma vez */
-    if (velhaExt()) return av('Para puxar os dados na hora, instale a extensão 1.9.83 no PC do LM. Ele está com a ' + esc(S.ver) + '.');
+    if (velhaExt()) return av('Para puxar os dados na hora, instale a extensão 1.9.87 no PC do LM. Ele está com a ' + esc(S.ver) + '.');
     if (x.st === 'indo') t = 'Lendo no SPX' + (x.passos ? ', parte ' + Math.min(x.passo + 1, x.passos) + ' de ' + x.passos : ', esperando o PC do LM') + '. Leva alguns minutos.';
     else if (x.err) t = esc(x.err);
     else if (x.ocupado) t = 'Outra varredura foi pedida e ainda não começou. Espere um instante.';
