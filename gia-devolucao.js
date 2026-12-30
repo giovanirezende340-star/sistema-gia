@@ -40,15 +40,16 @@
     return x;
   }
 
+  /* fr = pacotes com saída do dia no SPX que não estavam na rota lida do motorista (visto em 29/12/2026: 8 em 3.955; causa não provada). Entram no que saiu, com aviso, para as partes somarem o total. */
   /* contas: a mesma para cartão, lista e detalhe. c = está no nome dele: na rua + marcado e não recebido + de dias anteriores */
   function modelo() {
     if (!S.d) return null;
-    var T = { t: 0, e: 0, d: 0, r: 0, v: 0, h: 0, a: 0, as: 0, af: 0, o: 0, x: 0 }, tem = {}, l = Object.keys(S.d.m).map(function (id) {
+    var T = { t: 0, e: 0, d: 0, r: 0, v: 0, h: 0, a: 0, as: 0, af: 0, o: 0, x: 0 }, tem = {}, FR = 0, l = Object.keys(S.d.m).map(function (id) {
       var m = S.d.m[id] || {}, y = { id: id, n: String(m.n || '').slice(0, 50) || 'Sem nome no SPX', ats: num(m.ats), xd: m.xd || '' };
-      Object.keys(T).forEach(function (k) { if (m[k] != null) tem[k] = 1; y[k] = num(m[k]); T[k] += y[k]; }); y.b = Math.max(0, y.h - y.a - y.o); y.aw = Math.max(0, y.a - y.as - y.af); y.c = y.r + y.v + y.x; return y;
+      Object.keys(T).forEach(function (k) { if (m[k] != null) tem[k] = 1; y[k] = num(m[k]); T[k] += y[k]; }); y.fr = Math.max(0, y.e + y.d + y.r + y.v + y.h - y.t); y.t += y.fr; T.t += y.fr; FR += y.fr; y.b = Math.max(0, y.h - y.a - y.o); y.aw = Math.max(0, y.a - y.as - y.af); y.c = y.r + y.v + y.x; return y;
     });
     l.sort(function (a, b) { return b.c - a.c || (a.n < b.n ? -1 : 1); });
-    T.b = Math.max(0, T.h - T.a - T.o); T.aw = Math.max(0, T.a - T.as - T.af); T.nao = Math.max(0, T.t - T.e); T.fora = Math.max(0, T.nao - T.d - T.r - T.v - T.h); T.c = T.r + T.v + T.x; T.com = l.filter(function (y) { return y.c; }).length;
+    T.fr = FR; T.b = Math.max(0, T.h - T.a - T.o); T.aw = Math.max(0, T.a - T.as - T.af); T.nao = Math.max(0, T.t - T.e); T.fora = Math.max(0, T.nao - T.d - T.r - T.v - T.h); T.c = T.r + T.v + T.x; T.com = l.filter(function (y) { return y.c; }).length;
     return { l: l, T: T, tem: tem, at: Date.parse(S.d.at) || Number(S.d.at) || 0, ats: S.d.ats, lidas: S.d.lidas };
   }
 
@@ -70,7 +71,7 @@
     var hub = tem.h ? '<div><strong>Devolvidos no hub</strong><b>' + nf(T.h) + '</b><ul>' + (det ? li('!auto', 'Atribuídos a uma rota no auto add', T.a) + sub + (tem.o ? li('!hold', 'Ficaram em on hold', T.o) : '') + li('!bkl', tem.o ? 'Sem rota, ficaram como backlog' : 'Sem rota, em on hold ou backlog', T.b) : li('!rec', 'Recebidos de volta', T.h)) + '</ul></div>' : '<div><strong>Devolvidos no hub</strong><b>—</b><ul><li>Ainda sem leitura.</li></ul></div>';
     var com = '<div><strong>Ainda com os motoristas</strong><b>' + nf(T.r + T.v) + '</b><ul>' + li('!vol', 'Falta devolver no hub', T.v, 'O motorista marcou que não entregou.') + li('!rua', 'Ainda na rua', T.r, 'Sem marca de entrega nem de volta.') + '</ul></div>';
     var fora = [T.d ? nf(T.d) + ' foram entregues em outro dia' : '', T.fora ? nf(T.fora) + ' estão em outra situação no SPX' : ''].filter(Boolean).join(' e ');
-    return '<div class="fm-kpi ip-dd ip-ps dv-c"><small>Não entregues no dia</small><b>' + nf(T.nao) + '</b><span>' + pct(T.nao, T.t) + ' do que saiu.' + (fora ? ' Fora das duas partes abaixo: ' + fora + '.' : '') + '</span><div class="ip-pt">' + hub + com + '</div></div>';
+    return '<div class="fm-kpi ip-dd ip-ps dv-c"><small>Não entregues no dia</small><b>' + nf(T.nao) + '</b><span>' + pct(T.nao, T.t) + ' do que saiu.' + (T.fr ? ' ' + (T.fr === 1 ? 'Conta 1 que não estava' : 'Conta ' + nf(T.fr) + ' que não estavam') + ' na rota lida do motorista.' : '') + (fora ? ' Fora das duas partes abaixo: ' + fora + '.' : '') + '</span><div class="ip-pt">' + hub + com + '</div></div>';
   }
   function resumo(M) {
     var T = M.T, C = V().cartao, tem = M.tem, h = [];
