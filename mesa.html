@@ -105,6 +105,7 @@
     .vazio { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
     .buscar { border: 1px solid #ef4444; background: rgba(127, 29, 29, 0.55); display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
     .buscar b { font-size: 17px; } .buscar p { font-size: 14px; margin-top: 4px; }
+    .buscar { animation: chama 1s steps(1) infinite; } @keyframes chama { 50% { border-color: #facc15; background: rgba(185, 28, 28, .8); } }
     .separar { border: 1px solid #f59e0b; background: rgba(69, 40, 5, 0.72); }
     .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(245, 158, 11, .3); }
     .sep b { font-size: 17px; } .sep p { font-size: 14px; margin-top: 4px; } .sep .dest, .cx .dest { color: #fcd34d; } .separar h2 { font-size: 16px; color: #fff; } .velhos { border-color: rgba(245, 158, 11, .35); background: rgba(10, 17, 34, .86); }
@@ -302,7 +303,7 @@
     clearTimeout(S.tira); var x = S.ses && S.mesas[dig(S.ses.ops)];
     var ops = S.ses && dig(S.ses.ops), minha = S.ses && (!x || !x.id || x.id === S.ses.id); S.ses = null;   // antes de apagar, senão a própria saída registraria a mesa de novo
     if (tirado !== true && banco && minha) banco.ref('giaFm/mesaOps/' + hoje() + '/' + ops).remove().catch(function () {});
-    try { localStorage.removeItem(CHAVE); } catch (_) {} S.ses = null; piscar(0); soltarMeu(); soltarGeral();
+    try { localStorage.removeItem(CHAVE); } catch (_) {} S.ses = null; piscar([]); soltarMeu(); soltarGeral();
     $('ops').value = ''; $('painel').style.display = 'none'; $('login-screen').style.display = 'flex'; if (window.GIA_FUNDO) GIA_FUNDO.iniciar(); quem();
   }
 
@@ -315,7 +316,19 @@
     var c = S.dia + campo + k, ja = S.inc[k] && S.inc[k][campo]; if (ja || S.marcados[c] || !banco || !S.online) return; S.marcados[c] = 1; var d = dig(S.ses.ops), eu = { at: firebase.database.ServerValue.TIMESTAMP, mesa: S.ses.mesa, ops: d, nome: nomeDe(d) };
     banco.ref('giaFm/incorretos/' + S.dia + '/' + k + '/' + campo).transaction(function (v) { return v ? undefined : eu; }, null, false).catch(function () { setTimeout(function () { delete S.marcados[c]; }, 60000); });
   }
-  function piscar(n) { if (!n) { clearInterval(pisca); pisca = null; document.title = 'Mesa · G.ia'; return; } if (!pisca) { var f = 0; pisca = setInterval(function () { document.title = (f = !f) ? '🚨 BUSCAR PACOTE' : 'Mesa · G.ia'; }, 800); } }
+  /* aba do navegador piscando em vermelho e amarelo, só no "Buscar" (pedido do Giovani, 30/12/2026: o som não se ouve na operação).
+     O tique vem de um Worker: com a página atrás do SPX, o Chrome segura o setInterval comum em até 1 vez por minuto. Só existe enquanto há aviso. */
+  var abaIcone = document.querySelector('link[rel~="icon"]'), abaNormal = abaIcone && abaIcone.getAttribute('href'), abaTexto = '';
+  function abaCor(fundo, letra) { return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="' + fundo + '"/><path d="M13 5h6l-1 14h-4zM13 22h6v6h-6z" fill="' + letra + '"/></svg>'); }
+  var ABA = [abaCor('#dc2626', '#fff'), abaCor('#facc15', '#7f1d1d')];
+  function piscar(l) {
+    if (!l.length) { if (pisca) pisca(); pisca = null; document.title = 'Mesa · G.ia'; if (abaIcone) abaIcone.href = abaNormal; return; }
+    var m = mesaDe(l[0].r.ops); abaTexto = 'BUSCAR ' + l[0].r.rota + (m && dig(l[0].r.ops) !== dig(S.ses.ops) ? ' na ' + m : '') + (l.length > 1 ? ' (+' + (l.length - 1) + ')' : '');
+    if (pisca) return; var f = 0, tique = function () { f = 1 - f; document.title = f ? '🔴 ' + abaTexto : '🟡 ' + abaTexto; if (abaIcone) abaIcone.href = ABA[1 - f]; };
+    tique();
+    try { var u = URL.createObjectURL(new Blob(['setInterval(function(){postMessage(1)},1000)'])), w = new Worker(u); w.onmessage = tique; pisca = function () { w.terminate(); URL.revokeObjectURL(u); }; }
+    catch (_) { var t = setInterval(tique, 1000); pisca = function () { clearInterval(t); }; }
+  }
   function relogio() { document.querySelectorAll('[data-ini]').forEach(function (e) { var i = Number(e.dataset.ini); if (i) e.textContent = dur(Date.now() - i); }); }
   function por(id, h) { var e = $(id); if (e.__h !== h) { e.innerHTML = h; e.__h = h; } }
   function tela() {
@@ -346,7 +359,7 @@
     }).join('') + '</div>' : '');
     var sepNovo = sep.filter(function (o) { return !S.avisados['s' + o.k]; }); if (sepNovo.length) { sepNovo.forEach(function (o) { S.avisados['s' + o.k] = 1; }); if (!busca.length) som(1); }
     busca.forEach(function (o) { marcar(o.k, 'avisado'); }); sep.forEach(function (o) { marcar(o.k, 'avisoOrigem'); });
-    var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: (mesaDe(novos[0].r.ops) || 'OPS ' + dig(novos[0].r.ops)) + ' bipou ' + novos[0].r.br + ' na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca.length);
+    var novos = busca.filter(function (o) { return !S.avisados[o.k]; }); if (novos.length) { novos.forEach(function (o) { S.avisados[o.k] = 1; }); som(); try { if (Notification.permission === 'granted') new Notification('Buscar pacote', { body: (mesaDe(novos[0].r.ops) || 'OPS ' + dig(novos[0].r.ops)) + ' bipou ' + novos[0].r.br + ' na rota ' + novos[0].r.achadoEm }); } catch (_) {} } piscar(busca);
     var ts = [], lin = feitas.map(function (x) { var t = x.i && x.f > x.i ? x.f - x.i : 0; if (t) ts.push(t); return '<tr><td><b>' + esc(x.g) + '</b></td><td>' + nf(x.tot) + '</td><td>' + dur(t) + '</td><td>' + nf(x.m) + '</td><td>' + nf(x.x) + '</td><td>' + (x.f ? new Date(x.f).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—') + '</td></tr>'; }).join('');
     $('t-feitas').textContent = 'Rotas feitas hoje: ' + (fonte ? feitas.length : '—') + (ts.length ? ' · média ' + dur(ts.reduce(function (a, b) { return a + b; }, 0) / ts.length) + ' por rota' : '');
     por('feitas', lin ? '<table><thead><tr><th>Rota</th><th>Pacotes</th><th>Tempo</th><th>Faltantes</th><th>Incorretos</th><th>Fim</th></tr></thead><tbody>' + lin + '</tbody></table>' : '<p class="vazio">Nenhuma rota finalizada ainda.</p>');
