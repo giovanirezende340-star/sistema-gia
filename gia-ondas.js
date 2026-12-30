@@ -872,13 +872,15 @@
   /* números dos cards AM1/AM2/PM: backlog e roteirizados da dashboard do romaneio + recebido pela hora do bipe */
   /* Meta fixa da onda = o romaneio (regra do Giovani, 28/12/2026): começa com os 40 mil e o feito sobe até eles, contando a mesma coisa dos dois lados.
    * Feito = roteirizados das carretas já recebidos + backlog do romaneio já lido. O XPT fica de fora dos dois. Carreta ainda descarregando entra na proporção do que já desceu (≈).
-   * lendo = parte do backlog ainda sem leitura: não é falta, e a tela precisa dizer isso. */
-  function feitoDe(o, bm, mz, ro) {
-    if (o.rec == null) return null;
+   * lendo = parte do backlog ainda sem leitura: não é falta, e a tela precisa dizer isso.
+   * falta (mesas) ou sem (conferido no SPX e sem bipe): sempre da mesma leitura que deu o feito, senão a soma não fecha (29/12/2026: faltavam 238 e a tela dizia 623). */
+  function feitoDe(o, bm, mz, ro, bip) {
+    if (o.rec == null || bip == null) return null;
     var est = false, car = (o.sobra || 0), tudo = car;
     o.lhs.forEach(function (i) { tudo += i.prev || 0; if (i.apur) car += i.prev || 0; else if (i.rec > 0 && i.pt > 0) { car += (i.prev || 0) * i.rec / i.pt; est = true; } });
+    var desc = car; if (bip < o.rec) { car = car * bip / o.rec; est = true; }      // descarregado não é recebido: só vale o que já teve bipe (≈, porque o bipe traz o XPT junto)
     var rot = mz ? mz.bk.ok + mz.bk.falta + mz.bk.resto : o.backlogRom || 0, bk = bm ? Math.min(bm.n, rot) : 0;      // bipe de backlog que não entrou em rota não é feito desta meta (PM de 28/12: 6 bipes, 0 no romaneio)
-    return { n: Math.round(car + bk), car: Math.round(car), carMeta: tudo, bk: bk, bkMeta: rot, est: est, falta: mz ? mz.bk.falta : null, lendo: !rot ? 0 : mz && bm && bm.f === 'mesa' ? mz.bk.resto : ro ? Math.max(0, ro.n - (ro.conf || 0)) : Math.max(0, rot - bk) };
+    return { n: Math.round(car + bk), car: Math.round(car), desc: Math.round(desc), carMeta: tudo, bk: bk, bkMeta: rot, est: est, falta: mz && bm && bm.f === 'mesa' ? mz.bk.falta : null, sem: ro && bm && bm.f === 'bipe' ? Math.max(0, (ro.conf || 0) - bk) : null, lendo: !rot ? 0 : mz && bm && bm.f === 'mesa' ? mz.bk.resto : ro ? Math.max(0, ro.n - (ro.conf || 0)) : Math.max(0, rot - bk) };
   }
   /* extensão 1.9.75: rom = { n, bip, conf } das linhas BACKLOG do romaneio, BR por BR (a lista não encolhe quando o pacote sai). Vem num total só:
    * usa quando uma única onda carregada tem backlog; com mais de uma, segue a divisão pela hora do bipe */
@@ -887,10 +889,20 @@
     var com = M.ondas.filter(function (x) { return x.loaded && x.backlogRom > 0; });
     return r && r.n > 0 && r.bip != null && com.length === 1 && com[0] === o ? r : null;
   }
+  /* Recebido = bipe de chegada, nunca a carreta só descarregada (30/12/2026: duas carretas descarregadas, 14.104 na tela e 6.299 bipados).
+   * Cada onda fica com o bipe dela até o total das carretas dela; o que passar cobre outra onda que esteja com menos (carreta do PM bipada antes das 6h).
+   * Sem leitura do bipe no dia: null, e a tela mostra "—". */
+  function bipados(M, cm, jan) {
+    var l = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { id: o.id, rec: o.rec, rt: rtOnda(cm && cm.recv ? cm.recv[o.id] : null, jan[o.id]) }; }), out = {}, sobra = 0;
+    var leu = l.some(function (x) { return x.rt != null; });
+    l.forEach(function (x) { if (x.rec == null) return; out[x.id] = x.rec === 0 ? 0 : leu ? Math.min(x.rec, x.rt || 0) : null; sobra += Math.max(0, (x.rt || 0) - x.rec); });
+    if (leu) l.forEach(function (x) { if (x.rec == null) return; var q = Math.min(sobra, x.rec - out[x.id]); out[x.id] += q; sobra -= q; });
+    return out;
+  }
   function cards(cm) {
     var M = S.last || model(), out = {}; if (!M) return out;
     try { bindDash(M.day); } catch (_) {}
-    var bk = bipStats(), jan = janelas(M, cm, bk);
+    var bk = bipStats(), jan = janelas(M, cm, bk), bip = bipados(M, cm, jan);
     M.ondas.forEach(function (o) {
       if (!o.loaded) return;
       var d = dashDe(M, o.id) || {}, rv = cm && cm.recv ? cm.recv[o.id] : null, jw = jan[o.id];
@@ -899,8 +911,8 @@
         disponivel: d.disponivel != null ? d.disponivel : null, lh: d.lh != null ? d.lh : (o.romaneio ? Math.max(0, o.romaneio - (o.backlogRom || 0)) : null), lhArq: d.lh != null, rt: rt, bk: b,
         bipDesde: o.id === 'PM' && isFinite(bipIni(M, cm, o)) ? bipIni(M, cm, o) : null, amanha: jw ? jw.amanha : 0, fim: o.finalizado, comecou: rt != null || b != null, conf: bk && bk.spx && bk.spx.naVolta ? bk.spx.conferidos / bk.spx.naVolta * 100 : null,
         backlog: d.backlog != null ? d.backlog : (o.backlogRom || null), bkArq: d.backlog != null,
-        recebido: o.rec != null ? o.rec : null, carretas: o.pedSPX != null ? o.pedSPX : null, bkParado: bkParado(bk),
-        carrOk: o.pedSPX != null && !o.parcial && o.lhs.every(function (i) { return i.pt != null; }), sobra: o.sobra || 0, nLh: o.lhs.length + o.faltaLeitura.length, okLh: o.lhs.filter(function (i) { return i.apur; }).length, mesa: mz, bkM: bkMelhor(b, mz), feito: feitoDe(o, bkMelhor(b, mz), mz, ro) };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
+        recebido: o.rec != null ? bip[o.id] : null, descarregado: o.rec != null ? Math.round(o.rec) : null, carretas: o.pedSPX != null ? o.pedSPX : null, bkParado: bkParado(bk),
+        carrOk: o.pedSPX != null && !o.parcial && o.lhs.every(function (i) { return i.pt != null; }), sobra: o.sobra || 0, nLh: o.lhs.length + o.faltaLeitura.length, okLh: o.lhs.filter(function (i) { return i.apur; }).length, mesa: mz, bkM: bkMelhor(b, mz), bkRom: ro, feito: feitoDe(o, bkMelhor(b, mz), mz, ro, bip[o.id]) };                       // só o que veio nas carretas (backlog bipado NÃO entra: o romaneio já o inclui)
     });
     return out;
   }

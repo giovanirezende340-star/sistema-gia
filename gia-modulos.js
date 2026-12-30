@@ -27,7 +27,7 @@
     ['view-config', 'Configurações (raio, capacidade)', 'AVULSA']
   ];
   /* abas que a própria tela só abre para certos perfis: não oferecer para os outros, senão o botão aparece e não funciona */
-  const SO_PERFIL = { 'view-escalas': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR'], 'view-reportes-ia': ['ADMIN', 'GESTOR'], 'view-historico': ['ADMIN'], 'view-pcs': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR'] };
+  const SO_PERFIL = { 'view-escalas': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR', 'ANALISTA'], 'view-reportes-ia': ['ADMIN', 'GESTOR'], 'view-historico': ['ADMIN'], 'view-pcs': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR'] };
   const FORA_DO_CURSO = ['view-inventario', 'view-erros', 'view-descarga', 'view-xpt', 'view-incorretos', 'view-fm'];
   /* role = perfil que o banco e as telas já conhecem (não criar perfil novo: as regras do Firebase não o conhecem).
    * fixos = módulos que já vêm marcados. solto = o Giovani escolhe tudo. especial = não usa módulo, segue como sempre foi. */

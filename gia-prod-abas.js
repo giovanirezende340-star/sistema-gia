@@ -67,6 +67,7 @@
         ['gx-rec-pessoas', 'pessoas', function () { return painelDe('recOperatorsBody'); }, function () { return pessoas('gia-op-hour'); }]]
     },
     'view-escalas': {
+      sem: function () { return !doc.querySelector('#escalas-root .fm-main'); },   // quem só preenche as ruas vê um quadro só
       abas: [['producao', 'Produção do turno'], ['montar', 'Montar a escala']],
       blocos: function () { return filhos(doc.querySelector('#escalas-root .fm-main')).map(function (e, i) { return [e, !i ? '' : i === 2 ? 'montar' : 'producao']; }); }
     },
@@ -99,6 +100,7 @@
   function aplica(id) {
     var v = $(id), T = TELAS[id]; if (!v || !v.classList.contains('active') || !global.GIA_VIZ) return;
     var aba = atual[id] = atual[id] || T.abas[0][0], barra = v.querySelector('.gia-abas');
+    if (T.sem && T.sem()) { if (barra) barra.remove(); return; }
     if (!barra) {
       barra = doc.createElement('div'); barra.className = 'gia-abas'; barra.setAttribute('role', 'tablist');
       barra.innerHTML = T.abas.map(function (a) { return '<button type="button" role="tab" data-aba="' + a[0] + '">' + a[1] + '</button>'; }).join('');
