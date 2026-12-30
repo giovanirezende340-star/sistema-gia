@@ -68,6 +68,10 @@
   const perfilAbre = (tela, role) => { const v = base(tela), r = maius(role); if (r === 'OPERADOR_CURSO' && FORA_DO_CURSO.includes(v)) return false; return !SO_PERFIL[v] || SO_PERFIL[v].includes(r); };
   /* cadastro antigo que recebe todos os módulos. Outro hub, curso, conta técnica e operador ficam de fora */
   const hubCG = (n) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(semAcento(n).replace(/[^a-z0-9]/g, ''));
+  /* Cada hub com seus dados (regra do Giovani, 23/12/2026): quem é de outro hub não vê Campo Grande, tenha o módulo que tiver; só administrador e gestor veem.
+   * Cadastro sem hub (contas antigas do PC e mesas) continua valendo como Campo Grande. Só a tela: a trava de gravação é GIA_CENTRAL.outroHub() e quem protege o banco são as regras do Firebase. */
+  const deOutroHub = (u) => { const r = maius(u && u.role); if (!u || r === 'ADMIN' || r === 'GESTOR') return false; return r === 'EXTERNO' || Boolean(semAcento(u.hubName)) && !hubCG(u.hubName); };
+  global.giaOutroHub = () => deOutroHub(pessoa());
   const liberado = (u) => Boolean(u && !porModulo(u) && u.active !== false && ['ANALISTA', 'LIDER', 'SUPERVISOR', 'GESTOR'].includes(maius(u.role)) && hubCG(u.hubName));
   /* o módulo FM é só de quem é do setor FM pelo cadastro, do administrador e de quem o Giovani marcar em Permissões (decisão dele, 25/12/2026) */
   const doFM = (u) => (u.opsAccess ? /FM/.test(maius(u.opsAccess)) : /^\s*FM/i.test(u.hubName || ''));
@@ -99,7 +103,7 @@
   function abre(u) {
     const r = maius(u.role), todas = TELAS.map((t) => t[0]), av = lista(u.allowedViews);
     if (r === 'ADMIN') return todas;
-    if (r === 'EXTERNO') return TELAS_EXTERNO.filter((v) => perfilAbre(v, r));
+    if (deOutroHub(u) && r !== 'OPERADOR_CURSO') return TELAS_EXTERNO.filter((v) => perfilAbre(v, r));
     if (r === 'OPERADOR_CURSO') return todas.filter((v) => v === 'view-estudos' || (av.includes(v) && perfilAbre(v, r)));
     if (porModulo(u)) return telas(u);
     const tudo = !u.allowedViews || u.allowedViews === 'ALL' || av.includes('ALL');
@@ -198,5 +202,5 @@
     tenta();
   }
 
-  global.GIA_MODULOS = { MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, liberado, semFM, doModuloFM, atual, diferenca, montar, resumo, nomeFuncao, nomeTela, nomes, ABAS, abas, partes, podeAba, semAtalho, modulosDe, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
+  global.GIA_MODULOS = { deOutroHub, MODULOS, TELAS, FUNCOES, CARGOS, TELAS_EXTERNO, telas, abre, liberado, semFM, doModuloFM, atual, diferenca, montar, resumo, nomeFuncao, nomeTela, nomes, ABAS, abas, partes, podeAba, semAtalho, modulosDe, porCargo, porModulo, perfilAbre, telasDoModulo, botao, esconder, abrirInicio };
 })(window);

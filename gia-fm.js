@@ -135,7 +135,9 @@
   const activeHub = () => st.hub || myHubKey();
   const isCourse = () => String((user() || {}).role || '').toUpperCase() === 'OPERADOR_CURSO';
   /* Outro hub: não vê dados de Campo Grande nem Reportes IA; só sobe romaneio, baixa relatórios, curso e Idioma (pedidos técnicos ficam com o admin) */
-  const isExterno = () => String((user() || {}).role || '').toUpperCase() === 'EXTERNO';
+  /* vale pelo perfil EXTERNO e pelo hub do cadastro (analista ou líder de outro hub); a regra fica em gia-modulos.js */
+  const isExterno = () => !isCourse() && MOD.deOutroHub(user());
+  const abreExterno = () => global.openView('view-romaneio', 'Romaneio & dados', doc.querySelector('.nav-item[onclick*="view-romaneio"]'));
   const EXT_VIEWS = MOD.TELAS_EXTERNO;
   const strictViews = () => isCourse() || isExterno();
   const CG_HUBS = ['LM Hub_MS_Campo Grande', 'FM Hub_MS_CampoGrande_02'];
@@ -387,7 +389,7 @@
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (_) {}   // vale em todas as abas até Sair (28/12)
     safeLog('LOGIN', '-', `Acesso ao painel G.ia (${u.role} · ${u.hubName || ''})`);
     iniciarApp();
-    if (String(u.role || '').toUpperCase() === 'EXTERNO') setTimeout(() => { try { global.openView('view-romaneio'); } catch (_) {} }, 600);
+    if (isExterno()) setTimeout(() => { try { global.openView('view-romaneio'); } catch (_) {} }, 600);
   }
   function askNewPassword(record, done, provisoria) {
     modal(`<h3>Crie sua senha definitiva</h3><p style="color:var(--text-muted);font-size:13px">Você entrou com uma senha provisória. Defina uma senha nova para continuar.</p>
@@ -557,6 +559,7 @@
         bindHubState();
         if (/[?&]curso=/.test(global.location.search) && !isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); if (global.GIA_KB && global.GIA_KB._S) global.GIA_KB._S.tab = 'quiz'; return r; }
         if (isCourse()) { global.openView('view-estudos', 'Estudos', doc.querySelector('[data-fm-view="view-estudos"]')); return r; }
+        if (isExterno()) { abreExterno(); return r; }          // antes ficava aberta a Visão Geral de Campo Grande
         if (MOD.porModulo(user()) || MOD.semFM(user())) { MOD.abrirInicio(user()); return r; }
         const btn = doc.querySelector('[data-fm-view="view-fm"]');
         global.openView('view-fm', 'FM / First Mile', btn);
@@ -1990,7 +1993,7 @@
     injectCss(); addLoginLink(); brandLogin(); hookLogin(); hookOpenView(); hookIniciarApp(); restartAutoSync();
     if (st.timer) clearInterval(st.timer); st.timer = setInterval(tickTimers, 1000);
     // sessão já aberta (F5 com sessão salva): garante menu/escopo
-    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); if ((MOD.porModulo(user()) || MOD.semFM(user())) && !strictViews()) { MOD.abrirInicio(user()); return; } try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
+    if (user() && doc.getElementById('app-shell') && doc.getElementById('app-shell').style.display !== 'none') { injectViews(); injectMenu(); applyScope(); bindHubState(); if (isExterno()) { abreExterno(); return; } if ((MOD.porModulo(user()) || MOD.semFM(user())) && !strictViews()) { MOD.abrirInicio(user()); return; } try { global.openView('view-fm', 'FM / First Mile', doc.querySelector('[data-fm-view="view-fm"]')); } catch (_) {} }
   }
   global.GIA_FM = { podeVer: viewAllowed, ehDono, fbGet, fbSet, fb, fmIngestLiveData, fmSyncApi, fmScan, buildLoads, kpis, normHub, hubKey, sha256, reportText, reportData, state: st, version: '1.0' };
   global.fmIngestLiveData = fmIngestLiveData; global.fmSyncApi = fmSyncApi;

@@ -6,7 +6,7 @@
   <title>G.ia — Gestão Inteligente de Alocação & Operação</title>
   <link rel="icon" type="image/svg+xml" href="gia-logo.svg" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="gia-modulos.js?v=9"></script>
+  <script src="gia-modulos.js?v=10"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -15,7 +15,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script>if (new URLSearchParams(location.search).get('modo') === 'mesa') location.replace('mesa.html');</script>
   <!-- carregado aqui, antes do gia-central.js; a cópia ?v=2 que ele pede depois não faz nada (GIA_INC já existe) -->
-  <script src="gia-incorretos.js?v=4"></script>
+  <script src="gia-incorretos.js?v=5"></script>
   <style>
     :root {
       --primary: #38bdf8;
@@ -1823,7 +1823,7 @@ function aplicarIdentidadeVisual() {
   // logo e nome são fixos no HTML (gia-logo.svg): antes vinham do navegador e cada PC mostrava uma marca
   const { hubName, primaryColor } = db.config;
   document.documentElement.style.setProperty('--primary', primaryColor);
-  document.getElementById('display-hub-name').textContent = hubName;
+  document.getElementById('display-hub-name').textContent = (giaOutroHub() && currentUser.hubName) || hubName;
   document.getElementById('ext-status-text').textContent = 'Auditoria Ativa';
 
 }
@@ -3192,7 +3192,10 @@ function giaHasFirebaseSession() {
   try { return Boolean(window.firebase && firebase.apps?.length && typeof firebase.auth === 'function' && typeof firebase.database === 'function' && firebase.auth().currentUser); } catch (_) { return false; }
 }
 function giaBindDayFirebase() {
-  if (!giaHasFirebaseSession()) return;
+  if (!giaHasFirebaseSession() || giaOutroHub()) {          // é de outro hub: desliga a leitura
+    if (giaDayFirebaseDay) { giaDayListeners.forEach(([ref, listener]) => ref.off('value', listener)); giaDayListeners = []; giaDayFirebaseDay = ''; }
+    return;
+  }
   const day = giaDayKey(); const bindingKey = `${day}|${currentUser?.role === 'ADMIN' && !isMesaMode}`; if (giaDayFirebaseDay === bindingKey) return;
   giaDayListeners.forEach(([ref, listener]) => ref.off('value', listener)); giaDayListeners = []; giaDayFirebaseDay = bindingKey;
   const bind = (path, apply) => { const ref = firebase.database().ref(path); const listener = (snapshot) => { const value = snapshot.val() || {}; apply(value); if (path.includes('/receiving/')) giaDayCentralMessage = Object.keys(value).length ? 'Central: recebimento disponível' : 'Central: à espera de envio'; giaOverviewLastKey = ''; renderShiftOverview(); }; ref.on('value', listener, (error) => { giaDayCentralMessage = `Central: erro de leitura (${error.code || 'Firebase'})`; giaDayUpdateFreshness(); }); giaDayListeners.push([ref, listener]); };
@@ -5851,6 +5854,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=141"></script>
+  <script src="gia-central.js?v=142"></script>
 </body>
 </html>

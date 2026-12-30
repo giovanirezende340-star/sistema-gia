@@ -126,7 +126,7 @@
   function db() { return global.firebase && firebase.apps && firebase.apps.length ? firebase.database() : null; }
   function dayKey() { return new Date(Date.now() - 14 * 3600000).toISOString().slice(0, 10); }   // dia de produção do FM: vira às 10h (Campo Grande)
   function bind() {
-    var d = db(); if (!d) return;
+    var d = db(); if (!d || giaOutroHub()) return;
     if (!S.started) { S.started = true; d.ref('giaFmStations').on('value', function (sn) { S.stations = sn.val() || {}; if (!S.sel) { var k = Object.keys(S.stations)[0]; if (k) { S.sel = k; bind(); } } render(); }); }
     if (S.unsub) { try { S.unsub(); } catch (_) {} S.unsub = null; }
     if (!S.sel) return;
