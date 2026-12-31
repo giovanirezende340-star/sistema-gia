@@ -145,7 +145,8 @@
   <div id="antigos" style="display:contents"></div>
 </div></main>
 <script src="gia-fundo.js?v=2"></script>
-<script src="gia-duvidas.js?v=4"></script>
+<script src="gia-virada.js?v=1"></script>
+<script src="gia-duvidas.js?v=5"></script>
 <script>
 /* Página só da mesa: entra com mesa + OPS e não carrega o resto do G.ia. Leve para PC de 2 GB.
  * Cada mesa lê SÓ o espaço do próprio OPS, gravado pela extensão:
@@ -171,12 +172,12 @@
   var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, trV: {}, marcados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {}, separados: {}, vi: {}, todos: {}, abriu: 0 }, banco = null, pisca = null;
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var dig = function (v) { return String(v || '').replace(/\D/g, ''); }, nat = function (v) { return String(v || '').toUpperCase().trim(); };
-  var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
+  var hoje = function () { return GIA_VIRADA.dia(); };          // dia da operação: vira às 21:00 quando a extensão avisa (gia-virada.js)
   var nf = function (n) { return n == null || n === '' || isNaN(n) ? '—' : Number(n).toLocaleString('pt-BR'); };
   var dur = function (ms) { if (!(ms > 0)) return '—'; var s = Math.floor(ms / 1000), m = Math.floor(s / 60); return m >= 60 ? Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') : m + 'min ' + String(s % 60).padStart(2, '0') + 's'; };
   function hora(v) {   // aceita segundos, milissegundos ou "AAAA-MM-DD HH:MM:SS" (hora do hub)
     if (!v) return 0; if (!isNaN(v)) { v = Number(v); return v < 1e12 ? v * 1000 : v; }
-    var t = String(v).trim().replace(' ', 'T'); if (/^\d{1,2}:\d{2}/.test(t)) t = hoje() + 'T' + t.padStart(t.length + (t.indexOf(':') === 1 ? 1 : 0), '0');
+    var t = String(v).trim().replace(' ', 'T'); if (/^\d{1,2}:\d{2}/.test(t)) t = GIA_VIRADA.cal() + 'T' + t.padStart(t.length + (t.indexOf(':') === 1 ? 1 : 0), '0');
     return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(t) ? t : t + '-04:00') || 0;
   }
   var novo = function (o, k) { var b = null; Object.keys(o || {}).forEach(function (p) { var v = o[p]; if (v && (!b || String(v[k] || '') > String(b[k] || ''))) b = v; }); return b; };
@@ -297,7 +298,7 @@
   }
   function ouvir(p, f, falhou) { var r = banco.ref(p), h = function (s) { f(s.val()); tela(); }, fim = function () { r.off('value', h); }; r.on('value', h, falhou || function () { S.erro = 'O banco recusou a leitura. Avise o líder.'; tela(); }); return fim; }
   function ligar() {
-    var dia = hoje(); if (!banco || S.dia === dia) return;
+    if (banco) GIA_VIRADA.ligar(banco); var dia = hoje(); if (!banco || S.dia === dia) return;
     S.off.forEach(function (f) { f(); }); soltarMeu(); soltarGeral(); S.off = []; S.dia = dia; S.mesas = {}; S.pegos = {}; try { var z = JSON.parse(sessionStorage.getItem('GIA_MESA_SEPARADOS') || '{}'); S.separados = z.dia === dia ? z.k : {}; } catch (_) { S.separados = {}; } S.abriu = Date.now(); try { var y = JSON.parse(sessionStorage.getItem('GIA_MESA_VISTOS') || '{}'); S.vi = y.dia === dia ? y.v : {}; } catch (_) { S.vi = {}; }
     S.off.push(ouvir('giaFm/mesaOps/' + dia, function (v) { S.mesas = v || {}; conferirEntrada(); }));
     if (S.ses) ouvirMeu(dig(S.ses.ops));

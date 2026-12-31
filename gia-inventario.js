@@ -20,7 +20,7 @@
   var prevYm = function (ym) { var y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); };
   var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   var ymLabel = function (ym) { return MESES[+ym.slice(5, 7) - 1] + ' de ' + ym.slice(0, 4); };
-  var nowYm = function () { return cgDate(Date.now()).slice(0, 7); };
+  var nowYm = function () { return GIA_VIRADA.dia().slice(0, 7); };
 
   /* ---------- sub-abas ---------- */
   /* 1º grupo: Analista de Inventário (gia-inv-piso.js). Os outros são as leituras que já existiam, no mesmo lugar do código. */
@@ -94,13 +94,13 @@
   }
   function loadMiss(ym) {
     var d = fbdb(); if (!d || S.missBusy || Date.now() - S.missAt < 300000) return; S.missBusy = true;
-    var hoje = cgDate(Date.now()), dias = daysOf(ym).filter(function (x) { return x <= hoje; }), out = {}, n = 0;
+    var hoje = GIA_VIRADA.dia(), dias = daysOf(ym).filter(function (x) { return x <= hoje; }), out = {}, n = 0;
     dias.forEach(function (dia) { d.ref('giaFm/incorretos/' + dia).once('value').then(function (sn) { out[dia] = sn.val() || null; }).catch(function () { out[dia] = null; }).then(function () { if (++n === dias.length) { S.miss = out; S.missAt = Date.now(); S.missBusy = false; render(); } }); });
   }
   /* ---------- Pool do SPX (Roteirizar › Pedidos para roteirizar): contagens por filtro gravadas pela extensão em giaFm/lmPool/<dia>/<pc> ---------- */
   function loadPool(ym) {
     var d = fbdb(); if (!d || S.poolBusy || Date.now() - S.poolAt < 120000) return; S.poolBusy = true;
-    var hoje = cgDate(Date.now()), dias = daysOf(ym).filter(function (x) { return x <= hoje; }), out = {}, n = 0;
+    var hoje = GIA_VIRADA.dia(), dias = daysOf(ym).filter(function (x) { return x <= hoje; }), out = {}, n = 0;
     var newest = function (o) { var b = null; Object.keys(o || {}).forEach(function (pc) { var v = o[pc]; if (v && (!b || Date.parse(v.at || 0) > Date.parse(b.at || 0))) b = v; }); return b; };
     d.ref('giaFm/lmPoolEstado/' + hoje).once('value').then(function (sn) { S.poolEst = newest(sn.val()); }).catch(function () {});
     d.ref('giaFm/lmApiEstado/' + hoje).once('value').then(function (sn) { S.apiEst = newest(sn.val()); render(); }).catch(function () {});
@@ -151,7 +151,7 @@
       gra + '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Backlog por AT</div><input class="form-control" id="inv-bt-q" placeholder="Procurar BR, AT, gaiola ou rota" value="' + esc(S.brq || '') + '" oninput="GIA_INV.brq(this.value)" style="max-width:300px;margin:6px 0"><div style="overflow:auto;max-height:560px"><table class="data-table"><thead><tr><th>Gaiola</th><th>Onda</th><th>Rota</th><th>AT</th><th>Backlog</th><th>Pacotes</th><th>%</th></tr></thead><tbody>' + (linhas || '<tr><td colspan="7">Nada encontrado.</td></tr>') + '</tbody></table></div><div style="font-size:12px;color:var(--text-muted);margin-top:6px">Clique na linha para ver os BRs. Vem do romaneio carregado: diz em qual AT o backlog está, não se ele já foi bipado hoje.</div></div>';
   }
   function poolSub(id) {
-    var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), comLeitura = dias.filter(function (d) { return d <= hoje && S.pool[d]; }).pop(), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : comLeitura || (ym === nowYm() ? hoje : ym + '-01');      /* sem leitura hoje: fica a última, com o dia dela */
+    var c = CAT[id], ym = S.ym || nowYm(), dias = daysOf(ym), hoje = GIA_VIRADA.dia(), comLeitura = dias.filter(function (d) { return d <= hoje && S.pool[d]; }).pop(), dia = S.dia && S.dia.slice(0, 7) === ym ? S.dia : comLeitura || (ym === nowYm() ? hoje : ym + '-01');      /* sem leitura hoje: fica a última, com o dia dela */
     var temAlgum = Object.keys(S.pool).some(function (k) { return S.pool[k]; }), p = S.pool[dia];
     if (!S.poolAt) return '<div style="padding:12px;color:var(--text-muted)">Carregando a pool do SPX…</div>';
     if (!temAlgum) return '<div class="fm-glass"><div style="padding:8px"><div style="font-size:18px;font-weight:700;margin-bottom:6px">' + esc(c.t) + '</div><div style="color:#fcd34d;margin-bottom:6px">Sem leitura da lista de roteirizar do SPX neste mês.</div>' + poolDiag() + '</div></div>';
@@ -194,7 +194,7 @@
 
   /* ---------- telas ---------- */
   function visao() {
-    var ym = S.ym || nowYm(), dias = daysOf(ym), hoje = cgDate(Date.now()), rm = recMes(ym), rp = recMes(prevYm(ym)), ms = missMes();
+    var ym = S.ym || nowYm(), dias = daysOf(ym), hoje = GIA_VIRADA.dia(), rm = recMes(ym), rp = recMes(prevYm(ym)), ms = missMes();
     var vals = dias.map(function (d) { return d > hoje ? null : (rm.dias[d] ? rm.dias[d].rec : null); });
     var tem = vals.filter(function (v) { return v != null; }), total = tem.length ? tem.reduce(function (a, b) { return a + b; }, 0) : null, media = tem.length ? total / tem.length : 0;
     var totPrev = null; Object.keys(rp.dias).forEach(function (d) { totPrev = (totPrev || 0) + rp.dias[d].rec; });
@@ -207,7 +207,7 @@
     var temMiss = ms.lidos, missSub = temMiss ? (ms.ocorr !== ms.unicos ? ms.ocorr + ' ocorrências' : 'BRs únicos') : 'carregando…';
     return '<div class="ip-g">' +
       kpi('Recebidos no mês', nf(total), total == null ? 'sem leitura do recebimento' : detSub + '<br>' + vari, COR.ok) +
-      (function () { var p = S.pool[cgDate(Date.now())]; return p ? kpi('Atrasados na pool (coleta antes de hoje)', nf(CAT.atrasados.f(p)), 'OFF ' + nf(CAT.off.f(p)) + ' · on hold ' + nf(CAT.retidos.f(p)) + ' · outra estação ' + nf(CAT.outrohub.f(p)) , COR.atraso) : ''; })() +
+      (function () { var p = S.pool[GIA_VIRADA.dia()]; return p ? kpi('Atrasados na pool (coleta antes de hoje)', nf(CAT.atrasados.f(p)), 'OFF ' + nf(CAT.off.f(p)) + ' · on hold ' + nf(CAT.retidos.f(p)) + ' · outra estação ' + nf(CAT.outrohub.f(p)) , COR.atraso) : ''; })() +
       kpi('Incorretos na conferência (Missort)', temMiss ? nf(ms.unicos) : '—', missSub, COR.bipe) + '</div>' +
       '<div class="fm-gridc2">' + V().chart('Recebidos por dia · média ' + (media ? nf(Math.round(media)) : '—') + '/dia (linha tracejada)', (tem.length ? lineChart(dias, vals, COR.ok, media) : '<p style="color:var(--text-muted);font-size:12px">Sem dados de recebimento neste mês ainda.</p>') +
       '<div style="font-size:12px;color:var(--text-muted)">' + (semDados ? semDados + ' dia(s) sem leitura (ficam vazios no gráfico, não zero). ' : '') + (rm.at ? 'Última leitura: ' + hm(rm.at) + ' (' + new Date(rm.at).toLocaleDateString('pt-BR', { timeZone: TZ }) + ')' : '') + (pior >= 0 ? ' · Melhor dia: ' + dias[pior].slice(8) + ' com ' + nf(vals[pior]) : '') + '</div>') +
@@ -215,7 +215,7 @@
       '';
   }
   function missort() {
-    var ym = S.ym || nowYm(), ms = missMes(), dias = daysOf(ym), hoje = cgDate(Date.now());
+    var ym = S.ym || nowYm(), ms = missMes(), dias = daysOf(ym), hoje = GIA_VIRADA.dia();
     if (!ms.lidos) return '<div style="padding:12px;color:var(--text-muted)">Carregando incorretos do mês…</div>';
     var rotas = Object.keys(ms.rotas).map(function (k) { return [k, ms.rotas[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 10);
     var hojeN = ms.porDia[hoje];
@@ -240,7 +240,7 @@
     return '<span style="font-size:11px;color:var(--text-muted)">ainda não chegou</span>';
   }
   function viagensSub(k, titulo) {
-    var ym = S.ym || nowYm(), hoje = cgDate(Date.now()), dia = S.dia || hoje; if (dia.slice(0, 7) !== ym) dia = ym === nowYm() ? hoje : ym + '-01';
+    var ym = S.ym || nowYm(), hoje = GIA_VIRADA.dia(), dia = S.dia || hoje; if (dia.slice(0, 7) !== ym) dia = ym === nowYm() ? hoje : ym + '-01';
     var tem = !!S.inv[ym] && Object.keys(S.inv[ym]).length, mes = invViagens(ym, k), doDia = mes.filter(function (x) { return x.dia === dia; });
     if (!tem) return '<div class="fm-glass"><div style="padding:6px;color:var(--text-muted)">Sem dados (viagens ' + esc(titulo) + '): a extensão 1.9.36 no PC do LM ainda não enviou. Nunca mostro 0 no lugar de "sem dados".</div></div>';
     var soma = function (a, f) { return a.reduce(function (t, x) { return t + (x[f] || 0); }, 0); };

@@ -25,7 +25,7 @@
   var D = function () { return global.GIA_DESC; };
   var C = function () { return global.GIA_CENTRAL; };
   var V = function () { return global.GIA_VIZ; };
-  /* dia do romaneio (vira à 00h, igual aos cards); o dia operacional das carretas vira às 20h e só vale na aba Descarregamento */
+  /* dia do romaneio (vira às 21h, igual aos cards; gia-virada.js); o dia operacional das carretas vira às 20h e só vale na aba Descarregamento */
   function diaRom() { return typeof giaDayKey === 'function' ? giaDayKey() : D().opDayNow(); }
   var S = { fb: {}, day: '', unsub: null, samples: {}, wrote: {}, busy: false, ui: { open: {} }, tot: {}, totW: {}, totBound: false, last: null };
 
@@ -54,12 +54,12 @@
   function guardarTotal(k, n) {
     var db = fbdb(); if (!db || !canSee() || isMesa() || outroHub()) return; var agora = Date.now();
     if (agora - (S.totW[k] || 0) < 60000) return; S.totW[k] = agora;
-    var ym = new Date().toLocaleDateString('en-CA', { timeZone: TZ }).slice(0, 7);
+    var ym = GIA_VIRADA.dia().slice(0, 7);
     try { db.ref('giaFm/lhTotais/' + ym + '/' + k).transaction(function (cur) { return cur && cur.n >= n ? undefined : { n: n, at: Math.floor(agora / 1000) }; }); } catch (_) {}
   }
   function bindTotais() {
     var db = fbdb(); if (!db || !canSee() || S.totBound) return; S.totBound = true;
-    var hoje = new Date(), ym = hoje.toLocaleDateString('en-CA', { timeZone: TZ }).slice(0, 7), y = +ym.slice(0, 4), m = +ym.slice(5, 7), ant = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0');
+    var hoje = new Date(), ym = GIA_VIRADA.dia(hoje).slice(0, 7), y = +ym.slice(0, 4), m = +ym.slice(5, 7), ant = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0');
     [ym, ant].forEach(function (mes) { db.ref('giaFm/lhTotais/' + mes).on('value', function (sn) { var x = sn.val() || {}; Object.keys(x).forEach(function (k) { var n = x[k] && x[k].n; if (n > (S.tot[k] || 0)) S.tot[k] = n; }); }, function () {}); });
   }
 
@@ -80,7 +80,7 @@
     if (!D() || !C()) return null;
     var om = C().overviewModel(), m = D().merged(), agora = Math.floor(Date.now() / 1000), day = diaRom();
     var trips = {}; m.trips.forEach(function (v) { trips[compact(v.n)] = v; });
-    var usados = {}, ondas = [], IDX = { AM1: 0, AM2: 1, PM: 2 }, dia0 = Date.parse(day + 'T00:00:00-04:00') / 1000, noRom = {};
+    var usados = {}, ondas = [], IDX = { AM1: 0, AM2: 1, PM: 2 }, noRom = {};
     om.waves.forEach(function (w) { if (w.loaded) w.lhs.forEach(function (lh) { noRom[compact(lh.id)] = 1; }); });
     var ondaNome = function (v) { var m = /_HUB_(AM|PM)0?(\d?)/i.exec(v.nome || ''); return !m ? '' : /pm/i.test(m[1]) ? 'PM' : m[2] === '2' ? 'AM2' : 'AM1'; };
     /* carreta de outro dia/onda que só deixou sobra neste romaneio: a sobra já está no hub (backlog); a carreta inteira NÃO entra de novo na conta */
@@ -193,24 +193,24 @@
   function bipIni(M, cm, o) {
     if (!o.inicio || !o.inicio.hora) return Infinity;
     if (o.inicio.regra === 'manual' || o.id !== 'PM') return o.inicio.hora;
-    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, piso = d0 + PM_MIN_H * 3600, at = cm && cm.attr;
-    if (at && (at.mode === 'lh' || at.mode === 'brrt') && at.by && at.by.PM && at.by.PM.total > 0) for (var h = PM_MIN_H; h < 24; h++) if (at.by.PM.h[h] > 0) return d0 + h * 3600;
+    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, piso = d0 + PM_MIN_H * 3600, noite = GIA_VIRADA.noite(M.day), at = cm && cm.attr;
+    if (at && (at.mode === 'lh' || at.mode === 'brrt') && at.by && at.by.PM && at.by.PM.total > 0) for (var h = PM_MIN_H; h < noite; h++) if (at.by.PM.h[h] > 0) return d0 + h * 3600;
     return Math.max(piso, o.inicio.hora);
   }
   function janelas(M, cm, bk) {
-    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, out = {};
+    var out = {};
     var ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { o: o, ini: bipIni(M, cm, o) }; }).sort(function (a, b) { return a.ini - b.ini; });
     if (!ld.length) return out;
     /* 1º lacre de carreta que não está em nenhum romaneio de hoje: dali em diante o bipe é do AM de amanhã, não do PM */
     var am = Infinity; try { D().merged().trips.forEach(function (v) { if (v.d0 > 0 && v.d0 < am && /amanhã$/.test(D().onda(v))) am = v.d0; }); } catch (_) {}
     var ultD1 = Math.max.apply(null, [0].concat(M.ondas.filter(function (o) { return o.id === 'PM'; }).map(function (o) { return o.lhs.reduce(function (t, i) { return Math.max(t, i.v.d1 || 0); }, 0); })));
     if (am < ultD1) am = ultD1;
-    if (ld[0].o.id === 'AM1') ld[0].ini = -Infinity;                 // o AM1 fica com tudo desde 00h; PM/AM2 sozinhos só contam depois que a onda começa
+    if (ld[0].o.id === 'AM1') ld[0].ini = -Infinity;                 // o AM1 fica com tudo desde o começo do dia; PM/AM2 sozinhos só contam depois que a onda começa
     var hm = cm && cm.hm, team = hm && hm.team ? hm.team : null, horas = bk && bk.horas ? bk.horas : {};
     ld.forEach(function (x, i) {
       var ult = i + 1 >= ld.length, fim = ult ? (x.o.id === 'PM' ? am : Infinity) : ld[i + 1].ini, rt = 0, b = 0, temRt = !!team, depois = 0;
       for (var h = 0; h < 24; h++) {
-        var meio = d0 + h * 3600 + 1800; if (ult && meio >= fim && team) depois += Number(team[h] || 0);
+        var meio = GIA_VIRADA.hora(M.day, h) / 1000 + 1800; if (ult && meio >= fim && team) depois += Number(team[h] || 0);
         if (!(meio >= x.ini && meio < fim)) continue;
         if (team) rt += Number(team[h] || 0);
         b += Number(horas[String(h).padStart(2, '0')] || horas[h] || 0);
@@ -464,7 +464,7 @@
     return { est: Math.round(base * r), r: r, n: usa.a.length, como: usa.como };
   }
   function janOndas(M) {
-    var d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000, ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { id: o.id, ini: bipIni(M, M.om, o) }; }).sort(function (a, b) { return a.ini - b.ini; });
+    var d0 = GIA_VIRADA.ini(M.day) / 1000, ld = M.ondas.filter(function (o) { return o.loaded; }).map(function (o) { return { id: o.id, ini: bipIni(M, M.om, o) }; }).sort(function (a, b) { return a.ini - b.ini; });
     if (ld.length && ld[0].id !== 'PM') ld[0].ini = d0; var w = {}; ld.forEach(function (x, i) { w[x.id] = [x.ini, i + 1 < ld.length ? ld[i + 1].ini : d0 + 30 * 3600]; }); return w;
   }
 
@@ -491,7 +491,7 @@
   function xptLinhas(M) {
     if (!D() || !D().merged) return [];
     xptHistLoad(M.day);
-    var tos = (D().merged().xpt || []).filter(function (t) { return t.q > 0; }), w = janOndas(M), d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000;
+    var tos = (D().merged().xpt || []).filter(function (t) { return t.q > 0; }), w = janOndas(M);
     return M.ondas.filter(function (o) { return o.loaded; }).map(function (o) {
       var dsh = dashDe(M, o.id), base = dsh && dsh.lh != null ? dsh.lh : o.romaneio, real = excOnda(M, o), pv = xptPrevisao(M.day, o.id, base);
       var jw = w[o.id] || [0, 0], bip = 0, ops = {}, exps = {};
@@ -510,7 +510,7 @@
     return { ondas: Object.keys(od).filter(function (id) { return od[id] && od[id].excedente != null; }).map(function (id) { var x = od[id], d = XH.dash && XH.dash[day] && XH.dash[day][id]; return { id: id, alvo: Number(x.excedente), est: false, parcial: false, bip: null, base: d && d.lh != null ? d.lh : null, carretas: x.pedidosSPX == null ? null : x.pedidosSPX, rot: excRotulo({ id: id }, d) }; }) };
   }
   function xptBloco(M) {
-    var linhas = xptLinhas(M), tos = D() && D().merged ? (D().merged().xpt || []).filter(function (t) { return t.q > 0; }) : [], d0 = Date.parse(M.day + 'T00:00:00-04:00') / 1000;
+    var linhas = xptLinhas(M), tos = D() && D().merged ? (D().merged().xpt || []).filter(function (t) { return t.q > 0; }) : [], d0 = GIA_VIRADA.ini(M.day) / 1000;
     if (!linhas.length) return '';
     var ops = {}; linhas.forEach(function (l) { Object.keys(l.ops).forEach(function (k) { ops[k] = (ops[k] || 0) + l.ops[k]; }); });
     var opsL = Object.keys(ops).map(function (k) { return [k, ops[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
@@ -578,8 +578,8 @@
       '<details style="margin-top:8px"' + (S.ui.open[o.id] !== false ? ' open' : '') + ' ontoggle="GIA_ONDAS.tog(\'' + esc(o.id) + '\',this.open)"><summary style="cursor:pointer;font-size:13px"><b>Carretas da onda</b> · <span style="color:#22c55e">' + ok + ' OK</span> · <span style="color:#f59e0b">' + pend + ' pendente(s)</span></summary><div style="overflow:auto"><table class="data-table"><thead><tr><th>LH · origem</th><th>Carga / descarga</th><th>Descarregado / total</th><th>Romaneio</th></tr></thead><tbody>' + (carretas || '<tr><td colspan="4">Este romaneio não tem LH identificada.</td></tr>') + '</tbody></table></div></details>' +
       (canManual() && !o.inicio && !o.concluida ? '<div style="margin-top:8px"><button class="btn btn-secondary btn-sm" onclick="GIA_ONDAS.iniciar(\'' + esc(o.id) + '\')">Iniciar onda (manual)</button></div>' : '') + '</div>';
   }
-  /* XPT de hoje (TOs criadas desde 00:00 de Campo Grande) — compara só com o excedente das LHs de hoje */
-  function xptHoje() { var day = diaRom(), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0, piso = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else if (!(k.f > 0)) piso += k.q || 0; else if (k.f >= ini) o += k.q || 0; }); return { hoje: h, ontem: o, pisoAntes: piso, ini: ini, tos: n, tosFechadas: fech }; }
+  /* XPT de hoje (TOs criadas desde o começo do dia da operação) — compara só com o excedente das LHs de hoje */
+  function xptHoje() { var day = diaRom(), ini = GIA_VIRADA.ini(day) / 1000, x = D().merged().xpt || [], h = 0, o = 0, n = 0, fech = 0, piso = 0; x.forEach(function (k) { if (k.c >= ini) { h += k.q || 0; if (k.q > 0) { n++; if (k.f > 0) fech++; } } else if (!(k.f > 0)) piso += k.q || 0; else if (k.f >= ini) o += k.q || 0; }); return { hoje: h, ontem: o, pisoAntes: piso, ini: ini, tos: n, tosFechadas: fech }; }
   function xptReal() { var r = D() && D().xptReal ? D().xptReal() : null, x = xptHoje(); if (!r) return { v: x.hoje, txt: x.tos + ' TOs de hoje' }; var v = r.saidas != null ? Math.max(r.saidas, r.tos) : r.tos; return { v: v, txt: r.nTos + ' TOs de hoje que já saíram (' + nf(r.tos) + ' pac.)' + (r.saidas != null ? ' · viagens de saída SPX ' + nf(r.saidas) : '') }; }
   function xptLinha(M) { if (M.excTotal == null) return ''; var h = xptHoje().hoje; return '<br>XPT de hoje separado ' + nf(h) + ' · a separar ≈ ' + nf(Math.max(0, M.excTotal - h)); }
   function xptSeparado(M) { var x = D().merged().xpt || []; return x.reduce(function (t, k) { return t + (k.q || 0); }, 0); }
@@ -674,7 +674,7 @@
   function xptHub(p) {
     if (!Number(p.xpt || 0)) return { n: 0, est: {} };
     if (p.xptHub != null) return { n: Number(p.xptHub) || 0, est: p.xptEst || {} };      // extensão 1.9.76 já manda a conta: não baixa as listas
-    var db = fbdb(), dia = p.at ? new Date(Date.parse(p.at)).toLocaleDateString('en-CA', { timeZone: TZ }) : '';
+    var db = fbdb(), dia = p.at ? GIA_VIRADA.dia(p.at) : '';
     if (db && dia && !XHUB.busy && XHUB.at !== p.at && Date.now() - XHUB.lido > 30 * 60000) {
       XHUB.busy = true; XHUB.lido = Date.now();
       Promise.all(['outrohub', 'naoRecebido'].map(function (k) { return db.ref('giaFm/lmPoolBR/' + dia + '/' + k).once('value').then(function (s) { return s.val(); }); })).then(function (r) {
@@ -693,7 +693,7 @@
    * Fonte: giaFm/lmAud/<dia>/r e giaFm/lmAudBR/<dia>, só com a Visão Geral ou o Descarregamento abertos, a cada 3 min (era 10; a extensão grava a cada 1 min). Sem permissão ou sem leitura: null. */
   var MZ = { day: '', at: 0, busy: false, r: null, b: null, k: null, v: null };
   function leMesa() {
-    var db = fbdb(), day = new Date().toLocaleDateString('en-CA', { timeZone: TZ }); if (MZ.day !== day) MZ = { day: day, at: 0, busy: false, r: null, b: null, k: null, v: null };
+    var db = fbdb(), day = GIA_VIRADA.dia(); if (MZ.day !== day) MZ = { day: day, at: 0, busy: false, r: null, b: null, k: null, v: null };
     if (!db || !canSee() || MZ.busy || Date.now() - MZ.at < 180000) return;
     if (!['view-dashboard', 'view-descarga'].some(function (i) { var e = $(i); return e && e.classList.contains('active'); })) return;
     var M = MZ; M.busy = true; M.at = Date.now();
@@ -803,6 +803,7 @@
     var h = new Date(p.desde).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
     return '<div style="padding:8px 10px;border-radius:10px;margin:6px 0;background:rgba(245,158,11,.14);color:#fcd34d;font-size:12px;line-height:1.5">A conferência do backlog está parada desde ' + h + ' (volta ' + nf(p.volta) + ', ' + nf(p.conf) + ' de ' + nf(p.naVolta) + ' BRs conferidos). O número de bipados é só do que foi conferido até lá, não o total. Ela volta sozinha quando o PC do LM voltar a ler.</div>';
   }
+  var porPos = function (a, b) { var d = GIA_VIRADA.dia(); return GIA_VIRADA.pos(d, a) - GIA_VIRADA.pos(d, b); };
   function backlogCard(M, st) {
     var prev = 0;
     try { C().overviewModel().waves.forEach(function (w) { (w.lhs || []).forEach(function (l) { if (/backlog/i.test(l.id)) prev += l.expected || 0; }); }); } catch (_) {}
@@ -815,7 +816,7 @@
     if (st == null) return head + '<div style="font-size:13px;color:var(--text-muted)">Carregando…</div></div>';
     var ops = st.ops, horas = st.horas, ult = st.ult;
     if (st.spx) {
-      var k = st.spx, hs = Object.keys(horas).sort(), mx = Math.max.apply(null, hs.map(function (h) { return horas[h]; }).concat([1])), tp = Object.keys(ops).sort(function (a, b) { return ops[b] - ops[a]; }).slice(0, 10);
+      var k = st.spx, hs = Object.keys(horas).sort(porPos), mx = Math.max.apply(null, hs.map(function (h) { return horas[h]; }).concat([1])), tp = Object.keys(ops).sort(function (a, b) { return ops[b] - ops[a]; }).slice(0, 10);
       var hora = function (iso) { return iso ? new Date(iso).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—'; };
       var pctC = k.naVolta ? k.conferidos / k.naVolta * 100 : null;
       var prevDash = 0, temDash = false; M.ondas.forEach(function (o) { if (!o.loaded) return; var d = dashDe(M, o.id); if (d && d.backlog != null) { prevDash += d.backlog; temDash = true; } });
@@ -832,7 +833,7 @@
     }
     var n = st.n, naa = st.naa;
     if (!n && !naa) return head + '<div style="font-size:14px">Nenhum bipe vermelho capturado hoje' + (prev ? ' · backlog previsto no romaneio: <b>' + nf(prev) + '</b>' : '') + '.</div><div style="font-size:12px;color:var(--text-muted);margin-top:4px">O SPX não soma o backlog na produção (o pacote já está numa AT), por isso ele não aparece nas tarefas RT. A contagem vem da extensão G.ia nos PCs do recebimento, com a tela Recebimento aberta: cada bipe vermelho "A ordem já está na AT" vira um BR de backlog recebido.</div></div>';
-    var hoje = Object.keys(horas).sort(), max = Math.max.apply(null, hoje.map(function (h) { return horas[h]; }).concat([1]));
+    var hoje = Object.keys(horas).sort(porPos), max = Math.max.apply(null, hoje.map(function (h) { return horas[h]; }).concat([1]));
     var topo = Object.keys(ops).sort(function (a, b) { return ops[b] - ops[a]; }).slice(0, 10);
     return head + '<div class="fm-kpis">' +
       '<div class="fm-kpi ok"><small>Backlog bipado hoje (BRs únicos)</small><b>' + nf(n) + '</b><span>' + (prev ? 'de ' + nf(prev) + ' previstos no romaneio (' + pctT(n / prev * 100) + ')' : 'sem previsão de backlog no romaneio') + '</span></div>' +
@@ -867,7 +868,7 @@
   function inject() {
     var view = $('view-dashboard'); if (!view) return;
     if (!canSee()) return;
-    try { if (D()) bind(diaRom()); bindBip(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); bindBk(new Date().toLocaleDateString('en-CA', { timeZone: TZ })); } catch (_) {}
+    try { if (D()) bind(diaRom()); bindBip(GIA_VIRADA.dia()); bindBk(GIA_VIRADA.dia()); } catch (_) {}
   }
   /* números dos cards AM1/AM2/PM: backlog e roteirizados da dashboard do romaneio + recebido pela hora do bipe */
   /* Meta fixa da onda = o romaneio (regra do Giovani, 28/12/2026): começa com os 40 mil e o feito sobe até eles, contando a mesma coisa dos dois lados.

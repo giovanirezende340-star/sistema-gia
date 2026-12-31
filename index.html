@@ -6,6 +6,7 @@
   <title>G.ia — Gestão Inteligente de Alocação & Operação</title>
   <link rel="icon" type="image/svg+xml" href="gia-logo.svg" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="gia-virada.js?v=1"></script>
   <script src="gia-modulos.js?v=11"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -395,7 +396,7 @@
   </style>
   <link rel="stylesheet" href="gia-visual.css?v=2" />
   <!-- carregado aqui, antes do gia-central.js; a cópia ?v=4 que ele pede depois não faz nada (GIA_ROMSTASH já existe) -->
-  <script src="gia-romstash.js?v=5"></script>
+  <script src="gia-romstash.js?v=6"></script>
 </head>
 <body>
 
@@ -592,7 +593,7 @@
       <section id="view-dashboard" class="view-section active day-overview">
         <div class="day-heading">
           <div><div class="day-eyebrow">PRODUTIVIDADE</div><h1>Visão Geral do Dia</h1><p>Feito, falta e quem está fazendo · clique no card para abrir</p></div>
-          <div class="day-heading-meta"><strong id="day-date">—</strong><span>Início às 00h · Campo Grande, MS</span><span id="day-live-state" class="day-state">Aguardando leitura operacional</span></div>
+          <div class="day-heading-meta"><strong id="day-date">—</strong><span id="day-inicio">Início às 00h · Campo Grande, MS</span><span id="day-live-state" class="day-state">Aguardando leitura operacional</span></div>
         </div>
         <div class="day-kpis">
           <article class="day-kpi"><span class="day-label">Produção prevista</span><strong id="dayExpectedPackages">0</strong><small id="day-loaded-hint">Nenhum romaneio carregado</small></article>
@@ -1088,9 +1089,9 @@
 </div>
 
 <script src="gia-fundo.js?v=2"></script>
-<script defer src="gia-erros.js?v=3"></script>
-<script defer src="gia-avisos.js?v=3"></script>
-<script defer src="gia-auditoria.js?v=10"></script>
+<script defer src="gia-erros.js?v=4"></script>
+<script defer src="gia-avisos.js?v=4"></script>
+<script defer src="gia-auditoria.js?v=11"></script>
 <script>
 /* ================= 1. ANIMAÇÃO REDE NEURAL IA (BRANCO NEON + AZUL CIANO) ================= */
 // a animação do fundo agora está em gia-fundo.js (a mesma do login das mesas)
@@ -2049,7 +2050,7 @@ function salvarMetaRecebimento() {
   const val = Number(document.getElementById('dailyGoalInput').value);
   if (val > 0) {
     db.config.dailyGoal = val;
-    db.config.dailyGoalDay = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' });
+    db.config.dailyGoalDay = giaDayKey();
     saveDB(true);
     renderRecebimento();
   }
@@ -2058,7 +2059,7 @@ function salvarMetaRecebimento() {
 function renderRecebimento() {
   /* meta padrão = previsto dos romaneios carregados hoje; se o líder salvou uma meta hoje, vale a dele */
   let prevDia = 0; try { prevDia = Number(window.GIA_CENTRAL && window.GIA_CENTRAL.overviewModel ? window.GIA_CENTRAL.overviewModel().base.daily.expected : 0) || 0; } catch (_) {}
-  const hojeCG = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' });
+  const hojeCG = giaDayKey();
   const goal = Math.max(1, db.config.dailyGoalDay === hojeCG ? Number(db.config.dailyGoal || 29000) : (prevDia || Number(db.config.dailyGoal || 29000)));
   const done = Number(db.receive?.totalRecebido || 0);
   const left = Math.max(0, goal - done);
@@ -3003,12 +3004,8 @@ let giaDayListeners = [];
 let giaDayFirebaseDay = '';
 let giaDayCentralMessage = 'Central: a ligar';
 
-const giaDayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Campo_Grande', year: 'numeric', month: '2-digit', day: '2-digit' });
-function giaDayKey(value = Date.now()) {
-  const parts = giaDayFmt.formatToParts(new Date(value));
-  const get = (name) => parts.find((p) => p.type === name)?.value;
-  return `${get('year')}-${get('month')}-${get('day')}`;
-}
+/* dia da operação do LM: vira às 21:00 quando a extensão avisa (gia-virada.js). O dia do calendário é GIA_VIRADA.cal() */
+function giaDayKey(value = Date.now()) { return GIA_VIRADA.dia(value); }
 function giaDaySet(id, value) { const el = document.getElementById(id); if (el && el.textContent !== String(value)) el.textContent = value; }
 function giaDayNum(value) { return value === null || value === undefined ? '—' : fmtNum(value); }
 function giaDayRelease(data) { return data.releaseUnknownRoutes ? (data.releaseKnown ? `≥ ${fmtNum(data.releaseKnown)}` : 'Não apurado') : fmtNum(data.releaseKnown); }
@@ -3200,7 +3197,7 @@ function giaBindDayFirebase() {
   bind(`giaLive/dayAudit/${day}`, (values) => Object.values(values).forEach((audit) => giaAcceptDayState({ audit })));
   if (currentUser?.role === 'ADMIN' && !isMesaMode) bind(`giaLive/receivePackages/${day}`, (values) => giaAcceptDayState({ receipts: { rows: Object.values(values) } }));
 }
-setInterval(() => { giaDayUpdateFreshness(); if (giaHasFirebaseSession()) giaBindDayFirebase(); if (giaOverviewLastKey && !giaOverviewLastKey.includes(`\"day\":\"${giaDayKey()}\"`)) { giaOverviewLastKey = ''; renderShiftOverview(); } }, 1000);
+setInterval(() => { giaDayUpdateFreshness(); if (GIA_VIRADA.vira(giaDayKey())) { const h = GIA_VIRADA.noite(giaDayKey()), nota = document.getElementById('day-data-note'); giaDaySet('day-inicio', `Início às ${h}h da véspera · Campo Grande, MS`); if (nota && nota.textContent.includes('começa às 00h de')) nota.textContent = nota.textContent.replace('começa às 00h de', `começa às ${h}h da véspera, hora de`); } if (giaHasFirebaseSession()) { GIA_VIRADA.ligar(firebase.database()); giaBindDayFirebase(); } if (giaOverviewLastKey && !giaOverviewLastKey.includes(`\"day\":\"${giaDayKey()}\"`)) { giaOverviewLastKey = ''; renderShiftOverview(); } }, 1000);
 
 /* A montagem de romaneios grandes cede tempo ao navegador e só altera o banco no fim. */
 const giaYieldImport = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -5548,11 +5545,7 @@ window.GIA_I18N.hook(function(event) { if (event.reason === 'language' && typeof
     return VALID_SHIFTS.indexOf(selected) >= 0 ? selected : 'AM1';
   }
   function operationDayCampoGrandeMS() {
-    var parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Campo_Grande', year: 'numeric', month: '2-digit', day: '2-digit'
-    }).formatToParts(new Date());
-    function part(name) { var found = parts.find(function (item) { return item.type === name; }); return found ? found.value : ''; }
-    return part('year') + '-' + part('month') + '-' + part('day');
+    return global.GIA_VIRADA.dia();
   }
   function fileFormat(file) {
     return /\.(xlsx|xls)$/i.test(text(file && file.name)) ? 'XLSX' : (/\.tsv$/i.test(text(file && file.name)) ? 'TSV' : 'CSV');
@@ -5851,6 +5844,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=151"></script>
+  <script src="gia-central.js?v=152"></script>
 </body>
 </html>

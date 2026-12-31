@@ -18,7 +18,7 @@
   const hubKey = (s) => normHub(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'hub';
   const idKey = (s) => noAccent(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
   const compact = (s) => String(s || '').toUpperCase().replace(/\s/g, '');
-  const dayKey = () => { try { return typeof giaDayKey === 'function' ? giaDayKey() : new Date().toISOString().slice(0, 10); } catch (_) { return new Date().toISOString().slice(0, 10); } };
+  const dayKey = () => { try { return global.GIA_VIRADA ? global.GIA_VIRADA.cal() : new Date().toISOString().slice(0, 10); } catch (_) { return new Date().toISOString().slice(0, 10); } };
   const nowIso = () => new Date().toISOString();
   const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' }) : '—');
   const fmtDur = (ms) => { if (!(ms >= 0)) return '—'; const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -601,7 +601,7 @@
   /* LHs previstas = romaneio das ondas (db.pacotes agrupado por lhTrip) */
   function plannedLoads() {
     const d = dbRef(); const out = {};
-    const today = dayKey();
+    const today = typeof giaDayKey === 'function' ? giaDayKey() : dayKey();          // o romaneio é do dia do LM
     ((d && d.pacotes) || []).forEach((p) => {
       const lh = String(p.lhTrip || '').trim(); if (!lh) return;
       const wave = p.turno || '';

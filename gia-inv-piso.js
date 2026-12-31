@@ -32,6 +32,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   var nf = function (n) { return n == null || isNaN(n) ? '—' : Number(n).toLocaleString('pt-BR'); };
   var pc = function (n) { return n == null || isNaN(n) ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'; };
   var db = function () { try { return global.firebase && firebase.apps && firebase.apps.length && firebase.database ? firebase.database() : null; } catch (_) { return null; } };
+  var diaLm = function (ms) { return global.GIA_VIRADA.dia(ms); };          // dia da operação do LM, que vira às 21:00: romaneio, conferência, roteirizar e lista do auto add. O resto do Inventário usa dia(), o do calendário
   var dia = function (ms) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); };
   var dm = function (d) { return d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) : '—'; };
   var hora = function (v) { var t = typeof v === 'number' ? v * 1000 : Date.parse(v || 0); return t ? new Date(t).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—'; };
@@ -51,7 +52,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     S.busy = true; var hoje = dia(Date.now()), ontem = dia(Date.now() - D);
     var le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); };
     le('giaFm/lmPiso/' + hoje).then(function (h) { return recente(h, 'contagens') ? [hoje, h] : le('giaFm/lmPiso/' + ontem).then(function (o) { return recente(o, 'contagens') ? [ontem, o, h] : [hoje, h]; }); }).then(function (r) {
-      return Promise.all([le('giaFm/lmPisoLista/ultima'), le('giaFm/lmPisoFifo/ultima'), ultPool(le, 0), le('giaFm/lmPend/ultima'), le('giaFm/lmPend/removidos'), noPiso(le), le('giaFm/lmVarrPedido'), le('giaFm/lmPend/andamento'), le('giaFm/lmPend/tickets').catch(function () { return null; }), le('giaFm/lmPend/trat').catch(function () { return null; }), le('giaFm/lmPend/onhold').catch(function () { return null; }), le('giaFm/lmPend/tratDia').catch(function () { return null; }), le('giaFm/lmPend/liqSoc').catch(function () { return null; }), le('giaFm/lmPend/autoAdd/' + hoje).then(function (v) { return v && v.atr != null ? v : le('giaFm/lmPend/autoAdd/' + ontem); }).catch(function () { return null; })]).then(function (tres) {
+      return Promise.all([le('giaFm/lmPisoLista/ultima'), le('giaFm/lmPisoFifo/ultima'), ultPool(le, 0), le('giaFm/lmPend/ultima'), le('giaFm/lmPend/removidos'), noPiso(le), le('giaFm/lmVarrPedido'), le('giaFm/lmPend/andamento'), le('giaFm/lmPend/tickets').catch(function () { return null; }), le('giaFm/lmPend/trat').catch(function () { return null; }), le('giaFm/lmPend/onhold').catch(function () { return null; }), le('giaFm/lmPend/tratDia').catch(function () { return null; }), le('giaFm/lmPend/liqSoc').catch(function () { return null; }), le('giaFm/lmPend/autoAdd/' + diaLm()).then(function (v) { return v && v.atr != null ? v : le('giaFm/lmPend/autoAdd/' + ontem); }).catch(function () { return null; })]).then(function (tres) {
         var tk = tres[8] && tres[8].at && tres[8].dia ? tres[8] : null; if ((S.tk && S.tk.at) !== (tk && tk.at)) delete S.br['!tickets']; S.tk = tk; var tr = tres[9] && tres[9].at && tres[9].tipos ? tres[9] : null; if ((S.trat && S.trat.at) !== (tr && tr.at)) delete S.br['!trat']; S.trat = tr; var oh = tres[10] && tres[10].at && tres[10].pend != null ? tres[10] : null; if ((S.oh && S.oh.at) !== (oh && oh.at)) delete S.br['!onhold']; S.oh = oh; S.qt = tres[11] && tres[11].at && tres[11].dia ? tres[11] : null; S.liq = tres[12] && tres[12].at ? tres[12] : null; var aa = tres[13] && tres[13].at && tres[13].atr != null ? tres[13] : null; if ((S.aa && S.aa.at) !== (aa && aa.at)) delete S.br['!autoadd']; S.aa = aa;
         S.vped = tres[6] || null; S.vand = tres[7] || null;
         S.np = tres[5]; var l = tres[0], pool = tres[2]; S.pend = tres[3] && tres[3].listas && tres[3].sit ? tres[3] : null; S.pendRem = S.pend && tres[4] && tres[4].n != null ? tres[4] : null;
@@ -68,7 +69,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   }
   /* rotas de dias que já passaram e não saíram (extensão 1.9.66, sem data) e, no dia de cada uma, se a mesa conferiu (lmAud: s 4 = conferida). Sem permissão ou sem leitura: null */
   function noPiso(le) {
-    var hoje = dia(Date.now());
+    var hoje = diaLm();
     return Promise.all([le('giaFm/lmNoPiso/rotas'), le('giaFm/lmNoPiso/est')]).then(function (r) {
       if (!r[0]) return null;
       var l = [].concat(r[0].l || []).filter(function (x) { return x && x.at && x.q > 0 && x.dia < hoje; }), ds = {}; l.forEach(function (x) { ds[x.dia] = 1; });
@@ -79,7 +80,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     }).catch(function () { return null; });
   }
   /* lista de roteirizar: sem leitura hoje, vale a última dos 5 dias anteriores, com a data dela */
-  function ultPool(le, n) { return le('giaFm/lmPool/' + dia(Date.now() - n * D)).then(function (v) { var r = recente(v, 'total'); return r || n >= 5 ? r : ultPool(le, n + 1); }); }
+  function ultPool(le, n) { return le('giaFm/lmPool/' + diaLm(Date.now() - n * D)).then(function (v) { var r = recente(v, 'total'); return r || n >= 5 ? r : ultPool(le, n + 1); }); }
   function carregaBR(g) {
     var d = db(), x = S.br[g]; if (!d || x && (x.busy || Date.now() - x.at < 300000)) return;
     S.br[g] = { at: Date.now(), busy: true, v: x && x.v };
@@ -91,7 +92,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
    * Só guarda onda, gaiola e AT dos BRs do backlog: não monta índice do romaneio inteiro, por causa dos PCs de 2 GB. */
   var X = { ref: [], h: {}, on: false };
   function cruza() {
-    var T = {}, R = global.GIA_ROM_REPETIDO || {}, hoje = dia(Date.now()); try { T = global.GIA_INV_ROM().turnos || {}; } catch (_) {}
+    var T = {}, R = global.GIA_ROM_REPETIDO || {}, hoje = diaLm(); try { T = global.GIA_INV_ROM().turnos || {}; } catch (_) {}
     var L = ['parados', '!velhos', '!backlog'].map(function (g) { return S.br[g] && S.br[g].v && S.br[g].v.br || ''; }), W = ['AM1', 'AM2', 'PM'].map(function (o) { var t = T[o] || {}; return R[o] || t.operationDay && t.operationDay !== hoje ? null : t.pacotes || null; }), ref = L.concat(W);
     if (X.ref.length && ref.every(function (v, i) { return v === X.ref[i]; })) return X;
     var quer = {}, h = {}; L.forEach(function (t) { t.split(',').forEach(function (b) { if (b) quer[b.split('|')[0]] = 1; }); });
@@ -115,8 +116,8 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
    * "bom" = ainda no hub, sem rota, sem reversa, liquidação ou avaria: é o que falta roteirizar. Os cartões contam a mesma lista que abrem. Sem a lista (extensão antiga): null, e a tela fica como era. */
   var BKN = { bom: ['Bons para roteirizar', 'No hub, sem rota e sem tratativa.'], rota: ['Já roteirizados', 'Estão numa rota que ainda não saiu.'], fora: ['Já saíram do hub', 'Saíram em rota, foram entregues ou enviados.'], to: ['Já em TO', 'Prontos para o XPT, Mobile ou SoC.'], volta: ['Voltaram da rota', 'Saíram depois da contagem, voltaram e ninguém recebeu.'], rev: ['Reversa', 'Voltam para o SoC ou para o vendedor.'], liq: ['Liquidação', 'Vão para o SoC. Não contam no piso nem no backlog.'], ava: ['Avaria, ticket ou descarte', 'Estão com as tratativas.'] }, BK = { k: [], v: null };
   function bkLugar(a) {
-    var k = a[1], h, F = S.fic, r, b; if (k !== 'bom' && k !== 'rota' || !S.lista || !(S.lista.dia < dia(Date.now()))) return BKN[k] ? k : 'bom';       // contagem de hoje é depois da operação: o romaneio de hoje já passou
-    h = noRom(a); if (!h) return k; if (!F || F.dia !== dia(Date.now()) || !h[2]) return 'rota';
+    var k = a[1], h, F = S.fic, r, b; if (k !== 'bom' && k !== 'rota' || !S.lista || !(S.lista.dia < diaLm())) return BKN[k] ? k : 'bom';       // contagem de hoje é depois da operação: o romaneio de hoje já passou
+    h = noRom(a); if (!h) return k; if (!F || F.dia !== diaLm() || !h[2]) return 'rota';
     r = F.r[h[2]]; b = F.b[h[2]] || {}; var tem = function (l) { return (',' + String(l || '')).indexOf(',' + a[0]) >= 0; };
     if (tem(b.f) && !tem(b.v) || tem(b.c) || tem(b.x)) return 'bom';                                                             // a mesa não achou, não coube ou foi tirado: volta para a fila
     return r && (r.sai || r.a >= 3) ? 'fora' : 'rota';
@@ -467,7 +468,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   var CD = { k: null, v: null };
   function contaDia() {
     var on = (S.ondas || []).filter(function (o) { return !(global.GIA_ROM_REPETIDO || {})[o.id]; }), T = {}, G = global.GIA_ONDAS || {}, lk = G.lhKey || function (x) { return String(x || '').toUpperCase().replace(/\s/g, ''); }; try { T = global.GIA_INV_ROM().turnos || {}; } catch (_) {}
-    var L = S.br.piso && S.br.piso.v, hoje = dia(Date.now()), usa = L && L.br && !L.cortado && S.lista && L.id === S.lista.id ? L.br : null, W = on.map(function (o) { var t = T[o.id] || {}; return [o, t.pacotes || [], (t.importStats || {}).naoRot]; });
+    var L = S.br.piso && S.br.piso.v, hoje = diaLm(), usa = L && L.br && !L.cortado && S.lista && L.id === S.lista.id ? L.br : null, W = on.map(function (o) { var t = T[o.id] || {}; return [o, t.pacotes || [], (t.importStats || {}).naoRot]; });
     var k = [].concat.apply([usa, hoje, S.lista && S.lista.dia], W.map(function (w) { return [w[1], w[2], JSON.stringify([w[0].sobraLH, w[0].parcial, w[0].porNome, (w[0].lhs || []).map(function (i) { return [i.lhId, i.pt, i.prev]; })])]; }));
     if (CD.k && CD.k.length === k.length && CD.k.every(function (x, i) { return x === k[i]; })) return CD.v;
     var u = new Set(), f = new Set(), c = { rom: 0, bk: 0, nr: 0, nrBk: 0, xpt: 0, piso: null, sobrou: null, dup: 0, falta: [], rot: 'XPT' }, ehBk = function (o, lh) { return /backlog/i.test(lh) || !!(o.sobraLH && o.sobraLH[lk(lh)]); };
@@ -541,7 +542,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   var FO = ['piso', 'outra', 'sumiu', 'falta', 'coube', 'outro', 'lendo'];
   function carregaFic() {
     var d = db(); if (!d || S.ficB || Date.now() - (S.ficAt || 0) < 600000) return; S.ficB = true; S.ficAt = Date.now();
-    var le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); }, acha = function (n) { var k = dia(Date.now() - n * D); return le('giaFm/lmAud/' + k + '/r').then(function (r) { return r && Object.keys(r).some(function (a) { return r[a] && Number(r[a].s) === 4; }) ? [k, r] : n >= 5 ? null : acha(n + 1); }); };
+    var le = function (p) { return d.ref(p).once('value').then(function (s) { return s.val(); }); }, acha = function (n) { var k = diaLm(Date.now() - n * D); return le('giaFm/lmAud/' + k + '/r').then(function (r) { return r && Object.keys(r).some(function (a) { return r[a] && Number(r[a].s) === 4; }) ? [k, r] : n >= 5 ? null : acha(n + 1); }); };
     acha(0).then(function (x) { return x && Promise.all([le('giaFm/lmAudBR/' + x[0]).catch(function () { return null; }), le('giaFm/incorretos/' + x[0]).catch(function () { return null; })]).then(function (y) { return { dia: x[0], r: x[1], b: y[0] || {}, inc: y[1], at: Date.now() }; }); })
       .then(function (v) { S.ficB = false; if (v) S.fic = v; redesenha(); }).catch(function () { S.ficB = false; S.ficAt = Date.now() - 480000; });       // sem conexão ou sem permissão: tenta de novo em 2 min, a última leitura boa continua
   }
@@ -635,14 +636,14 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
       (F ? bloco('Ficaram das rotas', [cartao(F.n, 'Ficaram das rotas', 'De ' + nf(F.plan) + ' planejados. Parte já está no backlog acima.', 'Ver o motivo de cada um.', vai('ficou'), 'bad'), cartao(F.mais5, 'Rotas com mais de 5 a menos', 'De ' + nf(F.conf) + ' rotas conferidas.', 'Ver rota por rota.', vai('ficourotas'), 'warn'), cartao(F.inc, 'Pacotes incorretos', 'Bipados na rota errada. Cada BR uma vez.', '', vai('ficou'), 'warn')], '', ficDe(F)) : '') +
       (N ? bloco('Produzido no dia', [cartao(N.desc, 'Liquidação produzida', 'Pacotes em TO com etiqueta de liquidação.', '', vai('turno'), 'ok'), cartao(soc, 'Enviados ao SoC', 'Pacotes em TO, sem a liquidação.', '', vai('turno'), 'ok')], '', N.dia ? dm(N.dia) : '') : '') +
       bloco('O que chega hoje', [E.rom == null ? cartao('Sem romaneio', 'Roteirizados no romaneio', 'Nenhum carregado hoje. Em dia sem processo é normal.', '', "GIA_INV_PISO.ir('view-romaneio')") : '',
-        cartao(E.falta, 'Pacotes das LHs a processar', E.falta == null ? 'Sem leitura das LHs.' : E.faltaOnda + (E.sem ? ' · ' + E.sem + ' LH sem leitura, fora desta conta' : ''), E.falta ? 'Descarregar primeiro a carreta que chegou antes.' : '', "GIA_INV_PISO.ir('view-descarga')", 'warn')], '', 'Hoje, ' + dm(dia(Date.now()))) +
+        cartao(E.falta, 'Pacotes das LHs a processar', E.falta == null ? 'Sem leitura das LHs.' : E.faltaOnda + (E.sem ? ' · ' + E.sem + ' LH sem leitura, fora desta conta' : ''), E.falta ? 'Descarregar primeiro a carreta que chegou antes.' : '', "GIA_INV_PISO.ir('view-descarga')", 'warn')], '', 'Hoje, ' + dm(diaLm(Date.now()))) +
       (E.rom != null ? '<div style="margin-top:18px">' + destaque(E, rp) + '</div>' : '') +
       nota('Toque num cartão para ver os BRs.');
   }
   /* destino do backlog do dia: o ponto de partida é o do romaneio e não muda; cada BR numa situação só, pela conferência e pela saída da rota dele. Sem romaneio ou sem conferência de hoje: null */
   var DT = { k: [], v: null };
   function destinoDia() {
-    var F = S.fic, hoje = dia(Date.now()), E = entrada(); if (E.rom == null || !F || F.dia !== hoje) return null;
+    var F = S.fic, hoje = diaLm(), E = entrada(); if (E.rom == null || !F || F.dia !== hoje) return null;
     var c = contaDia(), T = {}; try { T = global.GIA_INV_ROM().turnos || {}; } catch (_) {} var k = [F, c]; if (DT.v && DT.k[0] === F && DT.k[1] === c) return DT.v;
     var lk = global.GIA_ONDAS && GIA_ONDAS.lhKey || function (x) { return String(x || '').toUpperCase().replace(/\s/g, ''); }, fora = {}, u = {}, o = { saiu: 0, espera: 0, ficou: 0, rota: 0, sem: 0, temSai: false };
     Object.keys(F.r).forEach(function (a) { var r = F.r[a]; if (r && (r.sai || r.a >= 3)) o.temSai = true; });
@@ -686,7 +687,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   /* auto add AO VIVO (pedido do Giovani, 30/12/2026). Com a aba aberta, o total do dia chega sozinho; a lista e a gaiola só são relidas quando ele muda.
    * A gaiola vem da conferência (lmAud/<dia>/r). Rota sem gaiola lida aparece como "Gaiola —", nunca some da conta. */
   function aaVivo() {
-    var d = db(), k = dia(Date.now()); if (!d || S.aaOn === k) return; if (S.aaRef) S.aaRef.off('value', S.aaFn);
+    var d = db(), k = diaLm(); if (!d || S.aaOn === k) return; if (S.aaRef) S.aaRef.off('value', S.aaFn);
     S.aaOn = k; S.aaRef = d.ref('giaFm/lmPend/autoAdd/' + k);
     S.aaFn = function (s) { var v = s.val(); if (!v || !v.at || v.atr == null || S.aa && msAt(S.aa.at) >= msAt(v.at)) return; S.aa = v; if (S.br['!autoadd']) S.br['!autoadd'].at = 0; tela(); redesenha(); };
     S.aaRef.on('value', S.aaFn, function () {});
@@ -698,14 +699,14 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     d.ref('giaFm/lmAud/' + S.aa.dia + '/r').once('value').then(function (s) { var r = s.val() || {}; Object.keys(r).forEach(function (at) { if (r[at] && r[at].g) G.v[at] = String(r[at].g); }); G.busy = false; tela(); redesenha(); }).catch(function () { G.busy = false; });
   }
   function aaPorGaiola() {
-    var T = S.aa; if (!T || !T.atr || T.dia !== dia(msAt(T.at))) return ''; carregaBR('!autoadd'); var l = aaLista(); if (!l) return ''; aaGaiolas(l);
+    var T = S.aa; if (!T || !T.atr || T.dia !== diaLm(msAt(T.at))) return ''; carregaBR('!autoadd'); var l = aaLista(); if (!l) return ''; aaGaiolas(l);
     var f = l.filter(function (a) { return a[3] !== 's'; }), m = {}, v = S.gai && S.gai.v || {}; f.forEach(function (a) { var g = v[a[1]] ? 'Gaiola ' + v[a[1]] : 'Gaiola —, rota ' + (a[1] || '—'); m[g] = (m[g] || 0) + 1; });
     var g = maior(m), u = f.reduce(function (x, a) { return Math.max(x, Number(a[2]) || 0); }, 0); if (!g.length) return '';
     return graficos([grafico('Ainda não saíram, por gaiola', T, function () { return barras(g.slice(0, 15).map(function (k) { return [k, m[k], '#f59e0b', '']; })) + '<p style="color:var(--text-muted);font-size:12px">' + (g.length > 15 ? 'E mais ' + (g.length - 15) + ' gaiolas. ' : '') + 'Último pacote posto em rota ' + tkQd(u) + '. Toque em Ainda não saíram para ver os BRs.</p>'; })]) + '<div style="height:14px"></div>';
   }
   /* auto add: atribuídos = saíram + ficaram. O número só abre a lista quando ela é do mesmo dia */
   function autoAdd() {
-    var T = S.aa; if (!T) return ''; var fim = T.fic != null, q = 'Dia ' + dm(T.dia) + '. Lido ' + quando(T.at) + '.', cl = function (g, n) { return n && T.dia === dia(msAt(T.at)) ? ab(g) : ''; };
+    var T = S.aa; if (!T) return ''; var fim = T.fic != null, q = 'Dia ' + dm(T.dia) + '. Lido ' + quando(T.at) + '.', cl = function (g, n) { return n && T.dia === diaLm(msAt(T.at)) ? ab(g) : ''; };
     return bloco('Auto add', [cartao(T.atr, 'Atribuídos a uma rota', 'Voltaram, foram recebidos e o SPX já pôs em rota. ' + q, '', cl('aaTudo', T.atr)), cartao(T.sai, 'Saíram com o motorista', T.atr ? Math.round(T.sai / T.atr * 100) + '% dos atribuídos.' : '', '', cl('aaSai', T.sai), 'ok'),
       cartao(fim ? T.fic : T.ab, fim ? 'Ficaram como backlog' : 'Ainda não saíram', fim ? 'Atribuídos, mas não chegaram ao motorista a tempo.' : 'O total do dia fecha na varredura das 20:00.', fim ? '' : 'Levar para a mesa da rota.', cl('aaFic', fim ? T.fic : T.ab), 'warn')], '', 'Saíram e ' + (fim ? 'ficaram' : 'ainda não saíram') + ' somam os atribuídos') +
       (T.furo > 10 ? nota('O PC do LM ficou ' + (T.furo >= 60 ? Math.floor(T.furo / 60) + ' h ' + (T.furo % 60 ? T.furo % 60 + ' min' : '') : T.furo + ' min') + ' sem ler o auto add neste dia. Pode faltar pacote no total.') : '') + '<div style="height:14px"></div>' + aaPorGaiola();
@@ -714,7 +715,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
    * Quem desenha é gia-incorretos.js; os números do auto add continuam em Voltaram da rota */
   function telaLevar() {
     if (!global.GIA_INC || !GIA_INC.levar) return ''; aaVivo();
-    var m = S.vAba === 'mesas', T = S.aa, ok = T && T.dia === dia(Date.now()), l = null; if (ok) { carregaBR('!autoadd'); l = T.atr ? aaLista() : []; }
+    var m = S.vAba === 'mesas', T = S.aa, ok = T && T.dia === diaLm(), l = null; if (ok) { carregaBR('!autoadd'); l = T.atr ? aaLista() : []; }
     var corpo = GIA_INC.levar(m ? 'mesas' : 'aa', l, ok ? { at: T.at, atraso: T.atraso } : null);
     var b = function (id, k, t, on) { return '<button type="button" role="tab" aria-selected="' + on + '"' + (on ? ' class="on"' : '') + ' onclick="GIA_INV_PISO.abaLevar(\'' + id + '\')">' + t + '<span id="inc-levar-n-' + k + '">' + GIA_INC.levarN(k, l) + '</span></button>'; };
     return '<div class="gia-abas" role="tablist">' + b('auto', 'aa', 'Auto add', !m) + b('mesas', 'mesas', 'Notificações das mesas', m) + '</div>' + corpo;

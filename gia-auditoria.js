@@ -24,7 +24,7 @@
   var nf = function (n) { return n == null ? '—' : Number(n).toLocaleString('pt-BR'); };
   var hm = function (s) { return s ? new Date(s * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: TZ }) : '—'; };
   var diaDe = function (ms) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); };
-  var hoje = function () { return diaDe(Date.now()); };
+  var hoje = function () { return diaLm(Date.now()); }, diaLm = function (ms) { return GIA_VIRADA.dia(ms); };          // dia da operação: vira às 21:00 (gia-virada.js). diaDe é a data do calendário, para escrever na tela
   var diaBR = function (d) { return d.slice(8) + '/' + d.slice(5, 7); };
   var agora = function () { return Math.floor(Date.now() / 1000); };
   /* Cor do tempo de conferência da rota (regra do Giovani, 26/12/2026): verde até 5:00, amarelo de 5:01 a 7:00, vermelho de 7:01 em diante. */
@@ -96,7 +96,7 @@
   function romaneio() { var m = {}; try { global.GIA_ROTAS.rotas().forEach(function (r) { var c = {}; if (r.cidAud == null) { r.p.forEach(function (p) { var k = String(p.city || p.cidade || '').trim(); c[k] = (c[k] || 0) + 1; }); r.cidAud = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0] || ''; } m[norm(r.at)] = r; }); } catch (_) {} return m; }
   /* leitura antiga, para enquanto a extensão 1.9.58 não está no PC do LM */
   function antiga() {
-    var live = null, o = {}; try { live = db.auditLive; } catch (_) {} if (!live || !live.lastSeenAt || !(live.details || []).length || diaDe(Date.parse(live.lastSeenAt) || 0) !== hoje()) return null;
+    var live = null, o = {}; try { live = db.auditLive; } catch (_) {} if (!live || !live.lastSeenAt || !(live.details || []).length || diaLm(Date.parse(live.lastSeenAt) || 0) !== hoje()) return null;
     var pd = function (x) { try { return Math.floor((auditParseDate(x) || 0) / 1000) || null; } catch (_) { return seg(x) || null; } };
     live.details.forEach(function (x) {
       var at = norm(x && x.atTo); if (!at) return; var st = String(x.statusKey || '') + ' ' + String(x.status || ''), s = /IN_PROGRESS|EM ANDAMENTO|DOING|EM PROCESSO/i.test(st) ? 2 : /VALIDATED|VALIDADO|CONCLU|FINISH|DONE|COMPLETED/i.test(st.replace(/N[ÃA]O VALIDADO|NOT_VALIDATED/gi, '')) ? 4 : 1, op = String(x.auditOperator || ''), m = /ops\s*(\d+)/i.exec(op);
@@ -174,8 +174,8 @@
   /* soma ou média por hora do dia. A hora que ainda corre sai em cinza, porque está incompleta. */
   var horaDe = function (s) { return Number(new Date(s * 1000).toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).slice(0, 2)) % 24; };
   function porHora(M, l, quando, valor, ehMedia) {
-    var h = {}, ks; l.forEach(function (r) { var t = quando(r); if (!t) return; var k = horaDe(t); (h[k] = h[k] || []).push(Number(valor(r)) || 0); }); ks = Object.keys(h).map(Number).sort(function (a, b) { return a - b; }); if (!ks.length) return [];
-    var o = [], ag = M.vivo ? horaDe(agora()) : -1; for (var k = ks[0]; k <= ks[ks.length - 1]; k++) { var v = h[k]; if (!v && ehMedia) continue; var t = v ? v.reduce(function (a, b) { return a + b; }, 0) : 0; o.push({ l: k + 'h' + (k === ag ? ' agora' : ''), v: ehMedia ? Math.round(t / v.length * 10) / 10 : t, c: k === ag ? CINZA : '' }); }
+    var h = {}, ks, pos = GIA_VIRADA.horas(S.bound || hoje()); l.forEach(function (r) { var t = quando(r); if (!t) return; var k = horaDe(t); (h[k] = h[k] || []).push(Number(valor(r)) || 0); }); ks = Object.keys(h).map(function (x) { return pos.indexOf(Number(x)); }).sort(function (a, b) { return a - b; }); if (!ks.length) return [];
+    var o = [], ag = M.vivo ? horaDe(agora()) : -1; for (var i = ks[0]; i <= ks[ks.length - 1]; i++) { var k = pos[i], v = h[k]; if (!v && ehMedia) continue; var t = v ? v.reduce(function (a, b) { return a + b; }, 0) : 0; o.push({ l: k + 'h' + (k === ag ? ' agora' : ''), v: ehMedia ? Math.round(t / v.length * 10) / 10 : t, c: k === ag ? CINZA : '' }); }
     return o;
   }
   var fechadasHora = function (M) { return GIA_VIZ.barras('Rotas conferidas por hora', porHora(M, M.fim, function (r) { return r.t1; }, function () { return 1; }), AZUL, 'rotas'); };
@@ -432,7 +432,7 @@
   function noPiso() {
     var P = S.np; if (!P) return null; var h = hoje(), l = [].concat(P.l || []).filter(function (r) { return r && r.at && r.q > 0; }), o = { at: seg((S.npEst || {}).at) || seg(P.at), ns: l.filter(function (r) { return r.dia < h; }), hoje: l.filter(function (r) { return r.dia === h; }), depois: l.filter(function (r) { return r.dia > h; }) };
     var no = {}; o.ns.forEach(function (r) { no[r.at] = 1; });
-    o.temSai = (S.npEst || {}).sai != null; o.sai = !o.temSai ? [] : [].concat(P.sai || []).filter(function (r) { return r && r.at && !no[r.at] && r.dia < h && diaDe((r.h || r.s) * 1000) === h; });
+    o.temSai = (S.npEst || {}).sai != null; o.sai = !o.temSai ? [] : [].concat(P.sai || []).filter(function (r) { return r && r.at && !no[r.at] && r.dia < h && diaLm((r.h || r.s) * 1000) === h; });
     o.ns.concat(o.sai).forEach(function (r) { r.mob = MOB.indexOf(semAcento(r.cid)) >= 0; }); o.velha = agora() - o.at > 45 * 60; o.pac = soma(o.ns, pacs); return o;
   }
   var pacs = function (r) { return r.q; }, nRotas = function (n) { return nf(n) + (n === 1 ? ' rota' : ' rotas'); }, nPac = function (n) { return nf(n) + (n === 1 ? ' pacote' : ' pacotes'); };
