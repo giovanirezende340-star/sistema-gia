@@ -108,6 +108,7 @@
     .buscar .btn { font-size: 18px; padding: 14px 22px; } .cx .dest { color: #fde047; }
     .buscar.busca { animation: chama 1s steps(1) infinite; } @keyframes chama { 50% { border-color: #facc15; background: rgba(185, 28, 28, .9); } }
     .separar { padding: 12px 18px; } .separar + .separar { margin-top: 14px; } .separar h2 { margin-bottom: 4px; }
+    .pisca { animation: pisca 1s steps(1) infinite; } @keyframes pisca { 50% { opacity: .25; } } .buscar.quase { border: 3px solid #facc15; } .buscar .fecha { font-size: 22px; font-weight: 800; color: #fff; margin: 0 0 8px; }
     .leva h2 + .quem { margin-bottom: 12px; } .so-triagem .rotas, .so-triagem section.cx { display: none; }
     .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; color: #cbd5e1; } .sep b { color: #fff; } .sep small { color: #fff; font-size: 15px; margin-left: 6px; white-space: nowrap; } .separar > .btn { margin-top: 8px; }
     .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -167,7 +168,7 @@
   appId: '1:531983000643:web:0a7b50cf0ba3a58861a0f6'
 };
   var TZ = 'America/Campo_Grande', CHAVE = 'GIA_MESA_SESSION_V1', $ = function (i) { return document.getElementById(i); };
-  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, marcados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {}, separados: {}, vi: {}, todos: {}, abriu: 0 }, banco = null, pisca = null;
+  var S = { dia: '', off: [], vt: null, ativo: null, tudo: null, meu: null, meuDe: '', inc: {}, mesas: {}, nomes: {}, avisados: {}, trV: {}, marcados: {}, ses: null, feitas: -1, online: true, erro: '', pegos: {}, separados: {}, vi: {}, todos: {}, abriu: 0 }, banco = null, pisca = null;
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var dig = function (v) { return String(v || '').replace(/\D/g, ''); }, nat = function (v) { return String(v || '').toUpperCase().trim(); };
   var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
@@ -197,7 +198,7 @@
      conf  = mesa que bipou: confere a etiqueta do BR e deixa separado para o colega.
      fase: 0 sem rota certa, 1 a rota certa ainda não abriu, 2 aberta, 3 finalizada. O aviso continua depois de finalizar: é aí que o pacote é buscado.
      "Peguei" na mesa certa, ou o SPX mostrar o BR na rota certa, tira das duas telas. */
-  var GRANDE_BUSCA = 10 * 60000, GRANDE_CONF = 5 * 60000, PISCA = 60000, NA_LISTA = 4;
+  var GRANDE_BUSCA = 10 * 60000, GRANDE_CONF = 5 * 60000, PISCA = 60000, NA_LISTA = 4, QUASE = 30;
   /* triagem: quem não está conferindo pega o pacote na mesa que bipou e leva até a mesa da rota certa (ideia do Giovani, 30/12/2026). Entra nesta mesma página, escolhendo "Triagem" no lugar da mesa */
   var TRIAGEM = 'Triagem';
   function ehTriagem() { return !!S.ses && S.ses.mesa === TRIAGEM; }
@@ -211,7 +212,7 @@
       if (!r.br || r.peguei || r.salvamento || S.pegos[k] || (r.resultado && r.resultado.tipo !== 'NAO_BUSCADO_PROVISORIO')) return;
       var v = c.g && linhas().filter(function (x) { return c.at ? nat(x[1]) === c.at : !outra && x[0] === c.g; })[0];      // a gaiola se repete na outra onda: sem a AT, só vale na mesma VT
       var fase = !c.g ? 0 : v ? (v[2] === 4 ? 3 : v[2] === 2 ? 2 : 1) : outra ? 3 : 1, dono = v && v[2] >= 2 ? dig(v[3]) : dig(av.ops), nome = v && v[2] >= 2 ? v[4] : av.nome;
-      var o = { k: k, r: r, fase: fase, g: c.g, fim: v && v[2] === 4 ? hora(v[5]) : 0 };
+      var o = { k: k, r: r, fase: fase, g: c.g, at: v && v[1], fim: v && v[2] === 4 ? hora(v[5]) : 0 };
       if (d === TRIAGEM) { if (!c.g || (fase === 3 && !dono)) return; o.papel = 'leva'; o.de = bipou; o.deNome = r.nome; o.ops = fase >= 2 ? dono : ''; o.nome = nome; if (o.ops === bipou) return; }
       else if (fase >= 2 && dono === d) { o.papel = 'busca'; o.ops = bipou; o.nome = r.nome; o.meu = bipou === d; }
       else if (bipou === d && S.separados[k] !== 'x') { o.papel = 'conf'; o.ops = fase >= 2 ? dono : ''; o.nome = nome; }
@@ -253,15 +254,22 @@
     return '<div class="cx buscar ' + o.papel + '"><div><h2>' + t + '</h2>' + quem + '<p>' + f + '</p><p class="br">' + brFim(o.r.br) + '</p>' + (mais ? '<p class="mais">Mais ' + mais + ' para buscar, na lista do fim da página.</p>' : '') + '</div>' + b + '</div>';
   }
   function telaTriagem() {
-    var l = casos(TRIAGEM), peso = { 2: 0, 3: 1, 1: 2 }, hora1 = function (o) { return Date.parse(o.r.detectado) || 0; }; l.sort(function (a, b) { return peso[a.fase] - peso[b.fase] || hora1(b) - hora1(a); });
+    var l = casos(TRIAGEM), peso = { 2: 0, 3: 1, 1: 2 }, hora1 = function (o) { return Date.parse(o.r.detectado) || 0; }, agora = Date.now(), fresca = S.ativo && agora - Date.parse(S.ativo.capturedAt || 0) < 3 * 60000;
+    /* rota quase fechando vai para o topo; pacote que acabou de entrar pisca por 30 s (pedido do Giovani, 30/12/2026). Mesmo corte de gia-incorretos.js; leitura velha não conta */
+    l.forEach(function (o) {
+      var q = o.fase === 2 && fresca ? qtd(o.at, true) : null; if (q && S.ativo.rows.indexOf(q) < 0) q = null;
+      o.falta = q && q.i > 0 && q.n > 0 ? Math.max(0, q.i - q.n) : null; o.quase = o.falta != null && o.falta <= QUASE;
+      if (o.fase === 1) return; if (!S.trV[o.k]) S.trV[o.k] = agora - S.abriu < 15000 && agora - hora1(o) > 60000 ? 1 : agora; o.novo = agora - S.trV[o.k] < 30000;
+    });
+    l.sort(function (a, b) { return (b.quase ? 1 : 0) - (a.quase ? 1 : 0) || (a.quase ? a.falta - b.falta : 0) || peso[a.fase] - peso[b.fase] || hora1(b) - hora1(a); });
     var vai = l.filter(function (o) { return o.fase === 2 || (o.fase === 3 && Date.now() - Math.max(o.fim || 0, Math.min(hora1(o), Date.now())) < GRANDE_BUSCA); }), cartoes = vai.slice(0, 3), resto = l.filter(function (o) { return cartoes.indexOf(o) < 0; });
     var mz = function (ops) { return '<span class="dest">' + esc((mesaDe(ops) || 'mesa não informada').toUpperCase()) + '</span>'; }, op = function (n, ops) { return 'operador ' + esc(n || 'sem nome no SPX') + ' · OPS ' + esc(ops || '—'); };
     por('buscar', cartoes.map(function (o) {
-      return '<div class="cx buscar busca leva"><div><h2><span class="dest">' + esc(o.g) + '</span> pegue na ' + mz(o.de) + '</h2><p class="quem">' + op(o.deNome, o.de) + ' · bipou na ' + esc(o.r.achadoEm) + '</p><h2>Leve para ' + (mesaDe(o.ops) ? 'a ' + mz(o.ops) : esc(primeiro(o.nome) || 'OPS ' + o.ops) + ', mesa não informada') + '</h2><p class="quem">' + op(o.nome, o.ops) + '</p><p>' + 'O pacote está na gaiola de erros da ' + (mesaDe(o.de) ? esc(mesaDe(o.de)) : 'mesa dessa pessoa') + '. ' + (o.fase === 3 ? 'A rota já foi finalizada: leve logo, para entrar em Atribuição de entrega.' : 'A rota ainda está aberta: dá tempo de entrar nela.') + '</p><p class="br">' + esc(o.r.br) + '</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Levei</button></div>';
+      return '<div class="cx buscar busca leva' + (o.quase ? ' quase' : '') + '"><div>' + (o.quase ? '<p class="fecha">Leve primeiro: ' + esc(primeiro(o.nome) || 'OPS ' + o.ops) + ' está quase fechando a ' + esc(o.g) + ', <span class="dest pisca">' + (!o.falta ? 'todos bipados' : o.falta === 1 ? 'falta 1 pacote' : 'faltam ' + o.falta + ' pacotes') + '</span></p>' : '') + '<h2><span class="dest' + (o.novo || o.quase ? ' pisca' : '') + '">' + esc(o.g) + '</span> pegue na ' + mz(o.de) + '</h2><p class="quem">' + op(o.deNome, o.de) + ' · bipou na ' + esc(o.r.achadoEm) + '</p><h2>Leve para ' + (mesaDe(o.ops) ? 'a ' + mz(o.ops) : esc(primeiro(o.nome) || 'OPS ' + o.ops) + ', mesa não informada') + '</h2><p class="quem">' + op(o.nome, o.ops) + '</p><p>' + 'O pacote está na gaiola de erros da ' + (mesaDe(o.de) ? esc(mesaDe(o.de)) : 'mesa dessa pessoa') + '. ' + (o.fase === 3 ? 'A rota já foi finalizada: leve logo, para entrar em Atribuição de entrega.' : 'A rota ainda está aberta: dá tempo de entrar nela.') + '</p><p class="br">' + esc(o.r.br) + '</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Levei</button></div>';
     }).join('') || '<div class="cx"><p class="vazio">' + (S.vt ? 'Nenhum pacote para levar agora.' : 'Aguardando a leitura do SPX.') + '</p></div>');
-    por('antigos', [['Ainda para levar', function (o) { return o.fase !== 1; }], ['A rota certa ainda não abriu', function (o) { return o.fase === 1; }]].map(function (t, i) {
+    por('antigos', [['Ainda para levar', function (o) { return o.fase !== 1; }], ['Aguardando conferência, levar na gaiola da rota', function (o) { return o.fase === 1; }]].map(function (t, i) {
       var x = resto.filter(t[1]), id = 'tr' + i, tudo = S.todos[id] || x.length <= NA_LISTA; if (!x.length) return '';
-      return '<div class="cx separar"><h2>' + t[0] + ' (' + x.length + ')</h2>' + (tudo ? x : x.slice(0, NA_LISTA)).map(function (o) { return '<div class="sep"><div>De <b>' + lugar(o.de, o.deNome) + '</b> para <b>' + (o.ops ? lugar(o.ops, o.nome) + '</b>, ' : '</b>') + 'rota <b>' + esc(o.g) + '</b> <small>' + esc(o.r.br) + '</small></div>' + (i ? '' : '<button class="btn btn-success btn-sm" data-pegou="' + esc(o.k) + '">Levei</button>') + '</div>'; }).join('') + (x.length > NA_LISTA ? '<button class="btn btn-secondary btn-sm" data-todos="' + id + '">' + (tudo ? 'Mostrar menos' : 'Ver os ' + x.length) + '</button>' : '') + '</div>';
+      return '<div class="cx separar"><h2>' + t[0] + ' (' + x.length + ')</h2>' + (tudo ? x : x.slice(0, NA_LISTA)).map(function (o) { return '<div class="sep"><div>De <b>' + lugar(o.de, o.deNome) + '</b> para <b>' + (o.ops ? lugar(o.ops, o.nome) + '</b>, ' : '</b>') + 'rota <b>' + esc(o.g) + '</b> <small>' + esc(o.r.br) + '</small></div>' + '<button class="btn btn-success btn-sm" data-pegou="' + esc(o.k) + '">Levei</button>' + '</div>'; }).join('') + (x.length > NA_LISTA ? '<button class="btn btn-secondary btn-sm" data-todos="' + id + '">' + (tudo ? 'Mostrar menos' : 'Ver os ' + x.length) + '</button>' : '') + '</div>';
     }).join(''));
     var novos = vai.filter(function (o) { if (S.avisados['t' + o.k]) return false; S.avisados['t' + o.k] = 1; return true; }); if (novos.length) som();
     piscar(vai.map(function (o) { return 'LEVAR da ' + (mesaDe(o.de) || 'OPS ' + o.de) + ' para ' + (mesaDe(o.ops) || o.g); }));
@@ -422,7 +430,7 @@
     if (x.todos) { S.todos[x.todos] = !S.todos[x.todos]; tela(); return; }
     if (x.separei) { S.separados[x.separei] = x.fase; try { sessionStorage.setItem('GIA_MESA_SEPARADOS', JSON.stringify({ dia: S.dia, k: S.separados })); } catch (_) {} tela(); return; }   // só muda a tela desta mesa
     if (!banco) return; b.disabled = true; var ch = x.pegou;       // fica no banco: tira das duas telas e registra quem buscou
-    banco.ref('giaFm/incorretos/' + S.dia + '/' + ch + '/peguei').set({ by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }).then(function () { S.pegos[ch] = 1; tela(); }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); });
+    banco.ref('giaFm/incorretos/' + S.dia + '/' + ch + '/peguei').transaction(function (v) { return v ? undefined : { by: S.ses.mesa + ' (' + S.ses.ops + ')', at: Date.now() }; }, null, false).then(function () { S.pegos[ch] = 1; tela(); }).catch(function () { b.disabled = false; S.erro = 'Não consegui registrar o "Peguei". Tente de novo.'; tela(); });
   }
   $('buscar').onclick = $('antigos').onclick = clique;
   try { var g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.mesa && dig(g.ops)) S.ses = { mesa: g.mesa, ops: 'ops' + dig(g.ops), id: g.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; } catch (_) {}

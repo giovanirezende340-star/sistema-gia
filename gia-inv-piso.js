@@ -141,7 +141,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   try { veio = JSON.parse(global.localStorage.getItem(VEIO) || '{}') || {}; } catch (_) { veio = {}; }
   function vi(k, leu) { k = String(k).replace(/ em \d\d\/\d\d$/, ''); if (leu && !veio[k]) { veio[k] = 1; try { global.localStorage.setItem(VEIO, JSON.stringify(veio)); } catch (_) {} } return !!veio[k]; }
   /* sub-aba só entra no menu quando a fonte dela já veio */
-  function mostra(id) { return id === 'resumo' || !!TELA[id] && vi('aba ' + id, { pendentes: S.pend || S.np, emrota: S.rua, voltas: S.rua || S.aa, fila: S.fifo, removidos: S.rem && S.rem.n != null, contagens: S.piso, parados: S.lista || S.fifo, ficou: ficM(), ficourotas: ficM(), tratativas: S.lista || S.trat, reversa: S.lista || S.liq, onhold: S.oh, quemtratou: S.qt }[id]); }
+  function mostra(id) { return id === 'resumo' || !!TELA[id] && vi('aba ' + id, { pendentes: S.pend || S.np, emrota: S.rua, voltas: S.rua || S.aa, levar: S.rua || S.aa, fila: S.fifo, removidos: S.rem && S.rem.n != null, contagens: S.piso, parados: S.lista || S.fifo, ficou: ficM(), ficourotas: ficM(), tratativas: S.lista || S.trat, reversa: S.lista || S.liq, onhold: S.oh, quemtratou: S.qt }[id]); }
 
   /* ---------- botão "Fazer varredura agora" (pedido do Giovani, 28/12/2026) ----------
    * A varredura automática roda uma vez por dia, às 20:00. O botão pede uma a mais, na hora: grava giaFm/lmVarrPedido e o PC do LM atende.
@@ -234,7 +234,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
   [['d8', '8 dias ou mais'], ['d47', '4 a 7 dias'], ['d23', '2 a 3 dias'], ['d1', '1 dia'], ['h24', 'menos de 1 dia']].forEach(function (f) { ABRE['bkf_' + f[0]] = ['Bons para roteirizar: ' + f[1], ['!backlog'], function (a) { return bkLugar(a) === 'bom' && bkFaixa(a) === f[0]; }]; });
   /* aba dona de cada lista de BRs. Quem recebeu só algumas abas (gia-modulos.js) vê o número no cartão, mas só abre a lista de aba que tem */
   var DONA = { pAva: 'tratativas', romBk: 'parados', semBk: 'parados', parados: 'parados', d1: 'parados', d47: 'parados', d8: 'parados', d4: 'parados', d23: 'parados', semBipe: 'contagens', alerta: 'parados', semrota: 'parados', comrota: 'parados', soc: 'reversa', devolucao: 'reversa', liquidacao: 'reversa', reversa: 'reversa', stf: 'reversa', insucesso: 'voltas', endereco: 'voltas', pVolta: 'voltas', pEnd: 'voltas', pRem: 'removidos', pNao: 'pendentes', pXpt: 'pendentes', pMob: 'pendentes', pVelho: 'pendentes', removidos: 'removidos', naocoube: 'removidos' };
-  function podeAba(id) { var m = global.GIA_MODULOS; return !(m && m.podeAba) || m.podeAba('view-inventario', id) || id === 'parados' && m.podeAba('view-inventario', 'fila'); }   // 'fila' foi juntada em 'parados': quem só tinha a antiga continua entrando
+  function podeAba(id) { var m = global.GIA_MODULOS; return !(m && m.podeAba) || m.podeAba('view-inventario', id) || id === 'parados' && m.podeAba('view-inventario', 'fila') || id === 'levar' && m.podeAba('view-inventario', 'voltas'); }   // 'fila' foi juntada em 'parados': quem só tinha a antiga continua entrando
   /* a aba que libera a lista: '' = sem trava (a lista de roteirizar é da própria aba aberta) */
   function dona(g) { return g === 'pool' ? '' : /^(trat|tk[DA])/.test(g) ? 'tratativas' : /^oh/.test(g) ? 'onhold' : /^q[tp]_/.test(g) ? 'quemtratou' : /^aa/.test(g) ? 'voltas' : /^fic/.test(g) ? 'ficou' : /^bkf?_/.test(g) ? 'parados' : DONA[g] || (/^p?rem_/.test(g) ? 'removidos' : 'tratativas'); }
   function podeLista(g) { var d = dona(g); return !d || podeAba(d); }
@@ -701,18 +701,21 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
       cartao(fim ? T.fic : T.ab, fim ? 'Ficaram como backlog' : 'Ainda não saíram', fim ? 'Atribuídos, mas não chegaram ao motorista a tempo.' : 'O total do dia fecha na varredura das 20:00.', fim ? '' : 'Levar para a mesa da rota.', cl('aaFic', fim ? T.fic : T.ab), 'warn')], '', 'Saíram e ' + (fim ? 'ficaram' : 'ainda não saíram') + ' somam os atribuídos') +
       (T.furo > 10 ? nota('O PC do LM ficou ' + (T.furo >= 60 ? Math.floor(T.furo / 60) + ' h ' + (T.furo % 60 ? T.furo % 60 + ' min' : '') : T.furo + ' min') + ' sem ler o auto add neste dia. Pode faltar pacote no total.') : '') + '<div style="height:14px"></div>' + aaPorGaiola();
   }
-  /* uma tela, duas abinhas (pedido do Giovani, 30/12/2026): o auto add e os avisos de pacote errado das mesas, que são de gia-incorretos.js */
-  function abasVoltas() {
-    if (!global.GIA_INC || !GIA_INC.levar) return ''; var m = S.vAba === 'mesas', b = function (id, t, on) { return '<button type="button" role="tab" aria-selected="' + on + '"' + (on ? ' class="on"' : '') + ' onclick="GIA_INV_PISO.abaVoltas(\'' + id + '\')">' + t + '</button>'; };
-    return '<div class="gia-abas" role="tablist">' + b('auto', 'Auto add', !m) + b('mesas', 'Notificações das mesas<span id="inc-levar-n">' + GIA_INC.levarN() + '</span>', m) + '</div>';
+  /* "Auto add e mesas" (pedido do Giovani, 30/12/2026): a tela de quem leva os pacotes, uma só com duas abinhas. Sem quantidade nem gráfico: cada pacote com a rota e a mesa.
+   * Quem desenha é gia-incorretos.js; os números do auto add continuam em Voltaram da rota */
+  function telaLevar() {
+    if (!global.GIA_INC || !GIA_INC.levar) return ''; aaVivo();
+    var m = S.vAba === 'mesas', T = S.aa, ok = T && T.dia === dia(Date.now()), l = null; if (ok) { carregaBR('!autoadd'); l = T.atr ? aaLista() : []; }
+    var corpo = GIA_INC.levar(m ? 'mesas' : 'aa', l, ok ? { at: T.at, atraso: T.atraso } : null);
+    var b = function (id, k, t, on) { return '<button type="button" role="tab" aria-selected="' + on + '"' + (on ? ' class="on"' : '') + ' onclick="GIA_INV_PISO.abaLevar(\'' + id + '\')">' + t + '<span id="inc-levar-n-' + k + '">' + GIA_INC.levarN(k, l) + '</span></button>'; };
+    return '<div class="gia-abas" role="tablist">' + b('auto', 'aa', 'Auto add', !m) + b('mesas', 'mesas', 'Notificações das mesas', m) + '</div>' + corpo;
   }
   function telaVoltas() {
-    var abas = abasVoltas(); if (abas && S.vAba === 'mesas') return abas + GIA_INC.levar();
     var r = S.rua, m = r && r.motivos || {}, gr = {}; Object.keys(m).forEach(function (k) { var g = motivo(k)[1]; gr[g] = (gr[g] || 0) + m[k]; });
     var vz = '<p style="color:var(--text-muted);font-size:12px">Nenhum insucesso lido hoje.</p>';
     var P = S.pend, pm = P && P.mot || {};
     aaVivo();
-    return abas + autoAdd() + '<div class="ip-g">' + C.naoRecebido() + C.endereco() + C.insucesso() + '</div>' + graficos([grafico('De onde vem o insucesso', r, function () { return maior(gr).length ? V().donut(maior(gr).map(function (k) { return { l: k === 'Conferir' ? 'Conferir (regra a definir)' : k, v: gr[k], c: GCOR[k] }; }), 'voltaram') : vz; }),
+    return autoAdd() + '<div class="ip-g">' + C.naoRecebido() + C.endereco() + C.insucesso() + '</div>' + graficos([grafico('De onde vem o insucesso', r, function () { return maior(gr).length ? V().donut(maior(gr).map(function (k) { return { l: k === 'Conferir' ? 'Conferir (regra a definir)' : k, v: gr[k], c: GCOR[k] }; }), 'voltaram') : vz; }),
       grafico('Motivo dos que não foram recebidos', P, function () { return maior(pm).length ? barras(maior(pm).slice(0, 10).map(function (k) { var x = motivo(k); return [x[0], pm[k], GCOR[x[1]], x[1]]; })) : '<p style="color:var(--text-muted);font-size:12px">Nenhum.</p>'; }),
       grafico('Motivo do insucesso hoje', r, function () { return maior(m).length ? barras(maior(m).map(function (k) { var x = motivo(k); return [x[0], m[k], GCOR[x[1]], x[1]]; })) : vz; })]) + nota((r ? 'Lido ' + quando(r.at) + '. ' : '') + 'O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');
   }
@@ -782,7 +785,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
         grafico('Quem bipou na última contagem', maior(ops).length, function () { return barras(maior(ops).slice(0, 8).map(function (k) { return [k, ops[k], '#38bdf8', '']; })); })]) +
       (tab ? '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Contagens anteriores</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Contagem</th><th>% bipado</th><th>Esperado</th><th>Bipado</th><th>Faltaram</th><th>Exceção</th></tr></thead><tbody>' + tab + '</tbody></table></div></div>' : '');
   }
-  var TELA = { resumo: resumo, pendentes: telaPendentes, parados: telaAtrasados, tratativas: telaTratativas, voltas: telaVoltas, reversa: telaReversa, emrota: telaRua, removidos: telaRemovidos, contagens: telaContagens, ficou: telaFicou, ficourotas: telaFicouRotas, onhold: telaOnhold, quemtratou: telaQuem };
+  var TELA = { resumo: resumo, pendentes: telaPendentes, parados: telaAtrasados, tratativas: telaTratativas, levar: telaLevar, voltas: telaVoltas, reversa: telaReversa, emrota: telaRua, removidos: telaRemovidos, contagens: telaContagens, ficou: telaFicou, ficourotas: telaFicouRotas, onhold: telaOnhold, quemtratou: telaQuem };
   /* tamanhos do cartão clicável; cor e vidro vêm do FM. No celular, dois por linha */
   var CSS = '.ip-dd{cursor:pointer;position:relative;margin-bottom:12px;border-color:#fb923c}.ip-dd>b{font-size:34px;color:#fb923c}.ip-dd::after{content:"";position:absolute;right:16px;top:18px;width:7px;height:7px;border:solid var(--text-muted);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}.ip-dd:hover,.ip-dd:focus-visible{border-color:#fdba74;outline:none}.ip-fo{list-style:none;margin:8px 0 0;padding:0}.ip-fo li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:14px}.ip-fo small{display:block;font-size:12px;color:var(--text-muted)}.ip-pt{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.ip-pt>div{border-left:3px solid #38bdf8;padding-left:10px}.ip-pt>div+div{border-color:#fbbf24}.ip-dd .ip-pt b{display:block;font-size:26px;line-height:1.2;color:var(--text-main)}.ip-pt strong{display:block;font-size:14px}.ip-pt ul{list-style:none;margin:6px 0 0;padding:0}.ip-pt li{display:flex;justify-content:space-between;gap:8px;max-width:300px;font-size:13px;line-height:1.35;padding:2px 0}.ip-dd .ip-pt li span{margin:0;font-size:13px;line-height:1.35}.ip-pt i{font-style:normal;font-weight:700}.ip-dd .ip-o{display:block;margin-top:8px}.ip-t small{display:block;font-size:12px;color:var(--text-muted);margin-top:2px}.ip-ps{cursor:default}.ip-ps::after{display:none}.ip-ps:hover{border-color:#fb923c}.ip-rl button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;color:inherit;background:transparent;border:0;border-top:1px solid rgba(255,255,255,.1);padding:10px 2px;cursor:pointer;font:inherit;font-size:14px}.ip-rl button:first-child{border-top:0}.ip-rl small{display:block;font-size:12px;line-height:1.5;color:var(--text-muted)}.ip-rn{font-size:20px}.ip-rn.r{color:#fb7185}.ip-ca{margin-bottom:12px;font-size:13px}.ip-ca ul{margin:6px 0 0;padding-left:18px;line-height:1.6}.ip-t .btn{white-space:nowrap}.ip-g+.fm-gridc2,.ip-g+.it-m,#inv-turno .ip-g{margin-top:12px}.ip-t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 2px 8px;font-size:14px;min-height:30px}.ip-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}.ip-k{box-sizing:border-box;display:flex;flex-direction:column;width:100%;min-width:0}.ip-k span{line-height:1.4}.ip-k em{font-style:normal;font-size:12px;line-height:1.4;margin-top:auto;padding-top:8px;color:var(--text-main)}@media (max-width:820px){.ip-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ip-k{padding:12px}.fm-kpi.ip-k b{font-size:23px}.ip-k small{overflow-wrap:anywhere}}';
 
@@ -793,7 +796,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     peca: peca, barras: barras, motivo: motivo,
     html: function (id) { try { carrega(); } catch (_) { S.busy = false; } return semLeitura() + TELA[id](); },
     aoMudar: function (f) { redesenha = f; },
-    abaVoltas: function (a) { S.vAba = a; redesenha(); },
+    abaLevar: function (a) { S.vAba = a; redesenha(); },
     /* lista de roteirizar: mesma tela cheia, com os BRs do dia escolhido */
     abrePool: function (d, cat, titulo) { ABRE.pool = [titulo, ['@' + d + '/' + cat]]; this.abre('pool'); },
     dona: dona,
