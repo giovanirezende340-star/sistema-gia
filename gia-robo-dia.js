@@ -72,8 +72,8 @@
   var ST = { nao: 'Não começou', and: 'Andando', par: 'Parado', fim: 'Terminou', sem: 'Sem leitura' };
   function modelo() {
     var d = hoje(), a = ag(), E = [], G = global.GIA_DESC, C = conf(), X = R() && R().state || {}, o = { dia: d, e: E, C: C };
-    /* 1. carretas da produção do dia */
-    var mg = G && tenta(G.merged, null), cs = mg && mg.at ? mg.trips.map(function (v) { return G.carreta(v, a); }) : [], doDia = cs.filter(function (c) { return c.dia === d; }), am = cs.filter(function (c) { return c.dia === mais(d, 1) && c.lacre; });
+    /* 1. carretas da produção do dia: a conta é a de GIA_CARGA. O nome da viagem traz a data do SoC, não a da produção (visto no real em 31/12/2026) */
+    var mg = G && tenta(G.merged, null), CG = global.GIA_CARGA, prod = function (x) { return CG && mg && mg.at ? tenta(function () { return CG.modelo(x).l.map(function (y) { return Object.assign({}, y.c, { fim: y.ok ? y.c.fim || y.c.lacre || 1 : 0, sit: y.ok ? 'Finalizada' : y.c.sit }); }); }, []) : []; }, doDia = prod(d), am = prod(mais(d, 1)).filter(function (c) { return c.lacre; });
     if (doDia.length) { var f = doDia.filter(function (c) { return c.fim; }), x = doDia.filter(function (c) { return c.sit === 'Descarregando'; }), es = doDia.filter(function (c) { return c.sit === 'Aguardando'; }), vm = doDia.length - f.length - x.length - es.length;
       E.push({ id: 'car', t: 'Carretas', n: nf(f.length) + ' de ' + nf(doDia.length), u: 'descarregadas', st: f.length === doDia.length ? 'fim' : x.length ? 'and' : f.length || es.length ? 'par' : 'nao', ini: min(doDia.map(function (c) { return c.lacre; })), fim: f.length === doDia.length ? max(f.map(function (c) { return c.fim; })) : 0,
         d: [x.length && nf(x.length) + ' descarregando', es.length && pl(es.length, 'esperando no pátio', 'esperando no pátio'), vm && pl(vm, 'ainda não chegou', 'ainda não chegaram')].filter(Boolean).join(', '), v: 'view-descarga' }); }
@@ -81,7 +81,7 @@
     /* 2. bipe de chegada: hora cheia, só informação (conta também devolução e backlog bipado de novo) */
     var hmd = global.GIA_CENTRAL && tenta(global.GIA_CENTRAL.hourlyModel, null);
     if (hmd && hmd.total > 0) { var hs = []; (hmd.team || []).forEach(function (n, k) { if (n > 0) hs.push(k); }); var ha = Number(new Date().toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false })), u = hs[hs.length - 1], car = E[0];
-      E.push({ id: 'rec', t: 'Recebimento', n: nf(hmd.total), u: 'bipes de chegada', st: u === ha ? 'and' : car && car.st === 'fim' ? 'fim' : 'par', hora: hs.length ? 'Bipes das ' + String(hs[0]).padStart(2, '0') + 'h às ' + String(u).padStart(2, '0') + 'h' : '', d: 'Conta também devolução e backlog bipado de novo.', v: 'view-recebimento' }); }
+      E.push({ id: 'rec', t: 'Recebimento', n: nf(hmd.total), u: 'bipes de chegada', st: u === ha ? 'and' : car && car.st === 'fim' || C.l.length && !C.falta ? 'fim' : 'par', hora: hs.length ? 'Bipes das ' + String(hs[0]).padStart(2, '0') + 'h às ' + String(u).padStart(2, '0') + 'h' : '', d: 'Conta também devolução e backlog bipado de novo.', v: 'view-recebimento' }); }
     /* 3. conferência e 4. saída */
     if (C.l.length) {
       var ok = C.l.filter(function (r) { return r.s === 4; }), falta = C.falta, sc = C.l.filter(function (r) { return r.s !== 4 && r.vf; }).length, ult = max(C.l.map(function (r) { return Math.max(r.t1 || 0, r.ub || 0, r.s === 2 ? r.t0 || 0 : 0); })), men = ok.reduce(function (s, r) { return s + Math.max(0, (Number(r.m) || 0) + (Number(r.nc) || 0) + (Number(r.ou) || 0) - Math.min(Number(r.vo) || 0, Number(r.m) || 0)); }, 0);
@@ -116,6 +116,7 @@
   var bot = function (f, t, c) { return '<button type="button" class="btn btn-' + (c || 'secondary') + ' btn-sm" onclick="' + f + '">' + t + '</button>'; };
   var tit = function (t, s) { return '<div class="ip-t"><span><b>' + t + '</b>' + (s ? '<small>' + s + '</small>' : '') + '</span></div>'; };
   function frase(o) {
+    var cf = o.e.filter(function (e) { return e.id === 'conf'; })[0]; if (o.st === 'and' && cf && cf.st === 'fim' && o.resta) return 'A conferência terminou às ' + hm(cf.fim) + '. ' + (o.resta === 1 ? 'Falta 1 rota sair.' : 'Faltam ' + nf(o.resta) + ' rotas saírem.');
     return o.st === 'vazio' ? 'Sem leitura da operação de ' + dm(o.dia) + '.' : o.st === 'nao' ? 'A operação de ' + dm(o.dia) + ' ainda não começou.' : o.st === 'sem' ? 'Sem leitura recente das mesas. Não dá para dizer se a operação ainda anda.' : o.st === 'fim' ? 'Terminou às ' + hm(o.ult) + ', com todas as rotas fora.' : o.st === 'pend' ? 'Parou às ' + hm(o.ult) + ' com ' + pl(o.resta, 'rota', 'rotas') + ' sem sair.' : 'Em andamento' + (o.C.prev ? '. A conferência termina perto das ' + hm(o.C.prev) + ' neste ritmo' : '') + '.';
   }
   function telaDia() {
@@ -138,8 +139,8 @@
       .catch(function (e) { S.busy = false; S.volta = Date.now() + 60000; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'Seu perfil não tem permissão para ler os dias anteriores.' : 'Sem conexão com o banco. Tentando de novo em 1 minuto.'; R().redesenha(); });
   }
   function conta(r, inc) {
-    var o = { tem: !!r && Object.keys(r).some(function (k) { return r[k] && Number(r[k].s) === 4; }), g: {}, par: {}, certa: {}, inc: inc ? 0 : null, menos: 0 };
-    Object.keys(r || {}).forEach(function (k) { var x = r[k] || {}, n = (Number(x.m) || 0) + (Number(x.nc) || 0) + (Number(x.ou) || 0) - Math.min(Number(x.vo) || 0, Number(x.m) || 0); if (Number(x.s) !== 4 || !x.g || !(n > 0)) return; o.menos += n; if (n > MENOS) { var g = o.g[x.g] = o.g[x.g] || { n: 0, nc: 0 }; g.n += n; g.nc += Number(x.nc) || 0; } });
+    var o = { tem: !!r && Object.keys(r).some(function (k) { return r[k] && Number(r[k].s) === 4; }), g: {}, gs: [], par: {}, certa: {}, inc: inc ? 0 : null, menos: 0 };
+    Object.keys(r || {}).forEach(function (k) { var x = r[k] || {}, n = (Number(x.m) || 0) + (Number(x.nc) || 0) + (Number(x.ou) || 0) - Math.min(Number(x.vo) || 0, Number(x.m) || 0); if (x.g) o.gs.push(x.g); if (Number(x.s) !== 4 || !x.g || !(n > 0)) return; o.menos += n; if (n > MENOS) { var g = o.g[x.g] = o.g[x.g] || { n: 0, nc: 0 }; g.n += n; g.nc += Number(x.nc) || 0; } });
     Object.keys(inc || {}).forEach(function (k) { var v = inc[k]; if (!v || !v.br) return; o.inc++; var c = String(v.rotaCerta || '').toUpperCase(), e = String(v.detectado || '').toUpperCase(); if (!c) return; o.certa[c] = (o.certa[c] || 0) + 1; if (e && e !== c) o.par[e + '|' + c] = (o.par[e + '|' + c] || 0) + 1; });
     return o;
   }
@@ -150,7 +151,9 @@
     var dd = function (x) { return pl(x.d.length, 'dia', 'dias') + ' de ' + ds.length + ' (' + x.d.map(dm).join(', ') + ')'; }, peso = function (a, b) { return b.x.d.length - a.x.d.length || b.x.n - a.x.n; };
     var usa = {}, li = function (m, f) { return Object.keys(m).map(function (k) { return { k: k, x: m[k] }; }).filter(f).sort(peso).slice(0, 8); };
     o.par = li(P, function (y) { return y.x.d.length >= 2 && y.x.n >= 3; }).map(function (y) { var a = y.k.split('|'); usa[a[1]] = 1; return { t: 'Pacote da ' + a[1] + ' bipado na ' + a[0], d: dd(y.x), n: y.x.n, f: 'Vale ver se as duas gaiolas ficam lado a lado ou se a etiqueta confunde.' }; });
-    o.certa = li(Q, function (y) { return y.x.d.length >= 3 && !usa[y.k]; }).map(function (y) { return { t: 'Pacotes da ' + y.k + ' vão parar em outras rotas', d: dd(y.x), n: y.x.n, f: 'Sem uma rota só que concentre: olhar a separação dessa gaiola.' }; });
+    /* com uns 70 erros por dia em 216 rotas, quase toda gaiola cai em algum dia por acaso: só entra quem tem 4 vezes a média (visto no real em 31/12/2026) */
+    var tot = 0, rotas = {}; ds.forEach(function (d) { tot += S.dias[d].inc || 0; S.dias[d].gs.forEach(function (g) { rotas[g] = 1; }); }); var med = tot / Math.max(1, Object.keys(rotas).length), corte = Math.max(4, Math.ceil(med * 4));
+    o.certa = li(Q, function (y) { return y.x.d.length >= 3 && y.x.n >= corte && !usa[y.k]; }).map(function (y) { return { t: 'Pacotes da ' + y.k + ' vão parar em outras rotas', d: dd(y.x), n: y.x.n, f: 'A média por gaiola é ' + med.toFixed(1).replace('.', ',') + '. Eles vão para rotas diferentes: olhar a separação dessa gaiola.' }; });
     o.gai = li(G, function (y) { return y.x.d.length >= 3; }).map(function (y) { return { t: 'Gaiola ' + y.k + ' fecha com mais de ' + MENOS + ' a menos', d: dd(y.x), n: y.x.n, f: y.x.nc * 2 > y.x.n ? 'Quase tudo não coube: a rota sai maior que o carro.' : y.x.nc ? nf(y.x.nc) + ' não couberam no veículo; o resto a mesa não achou.' : 'A mesa não achou os pacotes. Causa não provada.' }; });
     var pd = {}; Object.keys(S.pend || {}).sort().forEach(function (k) { var v = S.pend[k]; if (v && v.sit) pd[k.slice(0, 10)] = v; }); o.pd = Object.keys(pd).slice(-DIAS).map(function (d) { return { d: d, h: pd[d].sit.h, v: pd[d].sit.v }; });
     return S.rep = o;
@@ -161,7 +164,7 @@
     leRep(); if (S.erro) return '<div class="rb-av">' + esc(S.erro) + '</div>'; if (S.lidoEm !== hoje()) return '<div class="fm-glass">Lendo os últimos ' + DIAS + ' dias…</div>';
     var o = acha(), v = voltam(), bl = function (t, s, l) { return l.length ? tit(t, s) + '<div class="fm-glass rb-c"><ul class="ip-fo">' + l.map(function (x) { return '<li class="rb-df"><span>' + esc(x.t) + '<small>' + esc(x.d) + '. ' + esc(x.f) + '</small></span><span class="rb-n"><b>' + nf(x.n) + '</b><small>pacotes</small></span></li>'; }).join('') + '</ul></div>' : ''; };
     var h = '<div class="fm-glass rb-res"><div>' + (o.ds.length ? 'Li <b>' + o.ds.length + '</b> ' + (o.ds.length === 1 ? 'dia fechado' : 'dias fechados') + ', de ' + dm(o.ds[0]) + ' a ' + dm(o.ds[o.ds.length - 1]) + '.' : 'Nenhum dia anterior com conferência lida.') + '</div>' + (o.ds.length && o.ds.length < DIAS ? '<small>' + pl(DIAS - o.ds.length, 'dia sem leitura ficou', 'dias sem leitura ficaram') + ' de fora.</small>' : '') + '</div>';
-    if (o.ds.length < 3) h += '<p class="rb-nota">Com menos de 3 dias não dá para dizer que algo se repete.</p>'; else { var c = bl('Rotas que se confundem', 'O mesmo par em 2 dias ou mais', o.par) + bl('Rotas que perdem pacote', 'Erro de separação ou de etiqueta em 3 dias ou mais', o.certa) + bl('Gaiolas que fecham com falta', 'Em 3 dias ou mais', o.gai); h += c || '<div class="fm-glass rb-c">Nada se repetiu nesses dias.</div>'; if (c) h += '<p class="rb-nota">A gaiola tem o mesmo nome todo dia, mas a região dela pode mudar com o romaneio.</p>'; }
+    if (o.ds.length < 3) h += '<p class="rb-nota">Com menos de 3 dias não dá para dizer que algo se repete.</p>'; else { var c = bl('Rotas que se confundem', 'O mesmo par em 2 dias ou mais', o.par) + bl('Rotas que perdem pacote', 'Em 3 dias ou mais e bem acima da média', o.certa) + bl('Gaiolas que fecham com falta', 'Em 3 dias ou mais', o.gai); h += c || '<div class="fm-glass rb-c">Nada se repetiu nesses dias.</div>'; if (c) h += '<p class="rb-nota">A gaiola tem o mesmo nome todo dia, mas a região dela pode mudar com o romaneio.</p>'; }
     if (v.length) h += tit('Pacotes que sempre voltam', '3 vezes ou mais') + '<div class="fm-glass rb-c"><div class="rb-l"><div class="rb-m"><strong>Voltaram da rota 3 vezes ou mais</strong><p>Mandar de novo sem tratar tende a repetir. Conferir o motivo antes de roteirizar.</p></div><div class="rb-n"><b>' + nf(v.length) + '</b><small>BRs</small></div></div><div class="rb-bt">' + bot('GIA_ROBO_DIA.verVoltam()', 'Ver os BRs', 'primary') + '</div></div>';
     if (o.pd.length > 1 && global.GIA_VIZ) h += tit('Voltaram e ninguém recebeu', 'Pela última varredura completa de cada dia') + tenta(function () { return GIA_VIZ.barras('BRs por dia', o.pd.map(function (x) { return { l: dm(x.d), v: x.v }; })); }, '');
     return h;
