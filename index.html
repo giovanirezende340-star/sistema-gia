@@ -2584,7 +2584,19 @@ function rebuildConsolidatedRomaneio() {
 
   function text(value) { return value === null || value === undefined ? '' : String(value).trim(); }
   function token(value) { return text(value).toUpperCase(); }
-  function compact(value) { return token(value).replace(/\s+/g, ''); }
+  /* O mesmo BR, LH e AT passam por aqui centenas de milhares de vezes por conta: o texto já limpo fica guardado.
+   * Só depende do texto recebido, então nunca fica velho. Passou do limite, começa de novo (memória do PC). */
+  var limpos = new Map();
+  function compact(value) {
+    if (typeof value !== 'string') return token(value).replace(/\s+/g, '');
+    var pronto = limpos.get(value);
+    if (pronto === undefined) {
+      pronto = token(value).replace(/\s+/g, '');
+      if (limpos.size > 150000) limpos.clear();
+      limpos.set(value, pronto === value ? value : pronto);
+    }
+    return pronto;
+  }
   function wave(value) {
     var key = token(value);
     return SHIFTS.indexOf(key) >= 0 ? key : null;
@@ -2598,15 +2610,13 @@ function rebuildConsolidatedRomaneio() {
     if (!obj) return '';
     for (var i = 0; i < names.length; i += 1) {
       var value = obj[names[i]];
-      if (value !== null && value !== undefined && text(value) !== '') return value;
+      if (value !== null && value !== undefined && (typeof value === 'string' && value.charCodeAt(0) > 32 && value.charCodeAt(0) < 127 || text(value) !== '')) return value;      // começa com letra ou número: não está vazio
     }
     return '';
   }
   function list(value) { return Array.isArray(value) ? value : []; }
   function packageBr(item) { return compact(first(item, ['br', 'BR', 'spxTn', 'spxTN', 'capturedBr', 'trackingNumber'])); }
-  function packageLh(item) { return text(first(item, ['lhTrip', 'expectedLh', 'expectedLH', 'lh', 'LH', 'lhId', 'lineHaul'])); }
   function packageWave(item, fallback) { return wave(first(item, ['turno', 'wave', 'shift'])) || wave(fallback); }
-  function packageType(item) { return token(first(item, ['tipo', 'type'])); }
   function routeAt(route) { return compact(first(route, ['at', 'AT', 'atId', 'atTo', 'plannedAt'])); }
   function routeCage(route) { return compact(first(route, ['cage', 'corridor', 'corridorCage', 'cageCode'])); }
   function routeKey(route) {
@@ -2641,60 +2651,100 @@ function rebuildConsolidatedRomaneio() {
   }
   function cleanDate(value) { return text(value); }
 
-  function addManifestPackage(manifest, item, fallbackWave, source) {
-    var br = packageBr(item);
+  /* o que cada pacote do romaneio tem de importante para a conta, como veio */
+  var CAMPOS = 6;
+  function rawPackage(item, out) {
+    out[0] = first(item, ['br', 'BR', 'spxTn', 'spxTN', 'capturedBr', 'trackingNumber']);
+    out[1] = first(item, ['lhTrip', 'expectedLh', 'expectedLH', 'lh', 'LH', 'lhId', 'lineHaul']);
+    out[2] = first(item, ['turno', 'wave', 'shift']);
+    out[3] = first(item, ['tipo', 'type']);
+    out[4] = Boolean(item) && item.plannedVolumoso === true;
+    out[5] = item ? item.parcelCategory : undefined;
+  }
+
+  /* Cada BR do romaneio: onda e LH esperadas e se é volumoso. Quase todo BR está numa onda e numa LH só, e fica guardado direto;
+   * "waves" e "lhs" (listas) só existem no BR que aparece em mais de uma. */
+  function addManifestPackage(manifest, raw, fallbackWave) {
+    var br = compact(raw[0]);
     if (!br) return;
+    var shift = wave(raw[2]) || wave(fallbackWave);
+    var lh = text(raw[1]), lhKey = lh ? compact(lh) : '';
     var current = manifest.get(br);
     if (!current) {
-      current = { br: br, waves: new Set(), lhs: new Map(), types: new Set(), sources: [] };
+      current = { br: br, expectedWave: null, expectedLh: null, lhKey: '', volumoso: false, waves: null, lhs: null };
       manifest.set(br, current);
     }
-    var shift = packageWave(item, fallbackWave);
-    var lh = packageLh(item);
-    if (shift) {
-      current.waves.add(shift);
-      if (!current.lhs.has(shift)) current.lhs.set(shift, new Map());
-      if (lh) current.lhs.get(shift).set(compact(lh), lh);
+    if (VOL_TYPES[token(raw[3])] === true || raw[4] || /^(bulky|volumoso)$/i.test(text(raw[5]))) current.volumoso = true;
+    if (!shift) return;
+    if (!current.waves) {
+      if (!current.expectedWave) current.expectedWave = shift;
+      if (current.expectedWave === shift && (!lhKey || !current.lhKey || current.lhKey === lhKey)) {
+        if (lhKey) { current.lhKey = lhKey; current.expectedLh = lh; }
+        return;
+      }
+      current.waves = new Set([current.expectedWave]);
+      current.lhs = new Map([[current.expectedWave, new Map(current.lhKey ? [[current.lhKey, current.expectedLh]] : [])]]);
     }
-    var type = packageType(item);
-    if (type) current.types.add(type);
-    if (item.plannedVolumoso === true || /^(bulky|volumoso)$/i.test(text(item.parcelCategory))) current.types.add('VOLUMOSO_PLANEJADO');
-    current.sources.push(source || 'unknown');
+    current.waves.add(shift);
+    if (!current.lhs.has(shift)) current.lhs.set(shift, new Map());
+    if (lhKey) current.lhs.get(shift).set(lhKey, lh);
   }
+  function onlyLh(map) { return map && map.size === 1 ? Array.from(map.values())[0] : null; }
 
+  /* O romaneio só muda quando alguém carrega um arquivo ou mexe num pacote, mas a conta roda a cada leitura nova. Montado uma vez, ele fica
+   * guardado com os campos lidos; na conta seguinte os campos são comparados um a um e, se algum mudou, monta de novo. */
+  var guardado = null;
   function buildManifest(db) {
-    var manifest = new Map();
     var turns = db && db.turnos && typeof db.turnos === 'object' ? db.turnos : {};
-    SHIFTS.forEach(function (shift) {
-      var turn = turns[shift] || {};
-      list(turn.pacotes).forEach(function (item) { addManifestPackage(manifest, item, shift, 'turnos.' + shift); });
-    });
-    list(db && db.pacotes).forEach(function (item) { addManifestPackage(manifest, item, '', 'pacotes'); });
-    var conflicts = [];
-    manifest.forEach(function (item) {
-      if (item.waves.size > 1) conflicts.push({
-        type: 'manifestConflict', br: item.br, waves: Array.from(item.waves), expectedWave: null
+    var partes = SHIFTS.map(function (shift) { return { l: list((turns[shift] || {}).pacotes), w: shift }; });
+    partes.push({ l: list(db && db.pacotes), w: '' });
+    var raw = new Array(CAMPOS), k = 0, igual = Boolean(guardado) && partes.every(function (p, i) { return p.l.length === guardado.n[i]; });
+    for (var a = 0; igual && a < partes.length; a += 1) for (var b = 0; igual && b < partes[a].l.length; b += 1) {
+      rawPackage(partes[a].l[b], raw);
+      for (var c = 0; c < CAMPOS; c += 1) if (raw[c] !== guardado.campos[k++]) { igual = false; break; }
+    }
+    if (igual) return guardado;
+    var manifest = new Map(), campos = [];
+    partes.forEach(function (p) {
+      p.l.forEach(function (item) {
+        rawPackage(item, raw);
+        for (var c = 0; c < CAMPOS; c += 1) campos.push(raw[c]);
+        addManifestPackage(manifest, raw, p.w);
       });
     });
-    return { manifest: manifest, conflicts: conflicts };
-  }
-
-  function expectedInfo(item) {
-    if (item.expectedInfoCache) return item.expectedInfoCache;
-    var expectedWave = item.waves.size === 1 ? Array.from(item.waves)[0] : null;
-    var lhMap = expectedWave ? item.lhs.get(expectedWave) : null;
-    var expectedLh = lhMap && lhMap.size === 1 ? Array.from(lhMap.values())[0] : null;
-    return (item.expectedInfoCache = { expectedWave: expectedWave, expectedLh: expectedLh });
+    var conflicts = [], porOnda = {}, volumosos = 0;
+    SHIFTS.forEach(function (id) { porOnda[id] = { expected: 0, lh: new Map(), volumosos: 0 }; });
+    manifest.forEach(function (item) {
+      /* BR em 2 romaneios do dia conta uma vez, na primeira onda (antes sumia das duas) */
+      var countWave = item.expectedWave, countLh = item.expectedLh;
+      if (item.waves) {
+        if (item.waves.size > 1) {
+          conflicts.push({ type: 'manifestConflict', br: item.br, waves: Array.from(item.waves), expectedWave: null });
+          countWave = SHIFTS.filter(function (s) { return item.waves.has(s); })[0];
+          item.expectedWave = null; item.expectedLh = null;
+        } else item.expectedLh = onlyLh(item.lhs.get(item.expectedWave));
+        countLh = onlyLh(item.lhs.get(countWave));
+      }
+      if (item.volumoso) { volumosos += 1; if (item.expectedWave) porOnda[item.expectedWave].volumosos += 1; }
+      if (!countWave) return;
+      var own = porOnda[countWave];
+      own.expected += 1;
+      if (!countLh) return;
+      var key = compact(countLh), bucket = own.lh.get(key);
+      if (!bucket) own.lh.set(key, bucket = { id: countLh, expected: 0 });
+      bucket.expected += 1;
+    });
+    guardado = { n: partes.map(function (p) { return p.l.length; }), campos: campos, manifest: manifest, conflicts: conflicts, porOnda: porOnda, volumosos: volumosos, lhToWaves: buildLhToWaves(manifest) };
+    return guardado;
   }
 
   function buildLhToWaves(manifest) {
     var map = new Map();
     manifest.forEach(function (item) {
-      var info = expectedInfo(item);
-      if (!info.expectedWave || !info.expectedLh) return;
-      var key = compact(info.expectedLh);
+      if (!item.expectedWave || !item.expectedLh) return;
+      var key = compact(item.expectedLh);
       if (!map.has(key)) map.set(key, new Set());
-      map.get(key).add(info.expectedWave);
+      map.get(key).add(item.expectedWave);
     });
     return map;
   }
@@ -2745,7 +2795,7 @@ function rebuildConsolidatedRomaneio() {
     unique.forEach(function (entry, br) {
       var event = entry.event;
       var item = manifest.get(br);
-      var info = item ? expectedInfo(item) : { expectedWave: null, expectedLh: null };
+      var info = item || { expectedWave: null, expectedLh: null };
       var actualLh = text(first(event, ['actualLh', 'actualLH', 'receivedLh', 'receivedLH'])) || null;
       var explicitWave = wave(first(event, ['actualWave', 'receivedWave', 'actualTurno']));
       var derivedWave = null;
@@ -2762,17 +2812,24 @@ function rebuildConsolidatedRomaneio() {
         wrongWave: wrongWave, wrongLh: wrongLh,
         observedAt: first(event, ['observedAt', 'receivedAt']) || null,
         sourceDeviceId: first(event, ['sourceDeviceId', 'deviceId']) || null,
-        manifestConflict: Boolean(item && item.waves.size > 1)
+        manifestConflict: Boolean(item && item.waves && item.waves.size > 1)
       });
     });
     return result;
   }
 
+  /* separa as leituras por AT e por gaiola uma vez só, em vez de percorrer todas para cada rota */
+  function indexDetails(details) {
+    var byAt = new Map(), byCage = new Map();
+    function put(map, key, d) { if (!key) return; if (map.has(key)) map.get(key).push(d); else map.set(key, [d]); }
+    details.forEach(function (d) { put(byAt, routeAt(d), d); put(byCage, routeCage(d), d); });
+    return { byAt: byAt, byCage: byCage };
+  }
   function matchingDetails(route, details) {
     var at = routeAt(route);
-    if (at && at !== 'AT-GERAL') return details.filter(function (d) { return routeAt(d) === at; });
+    if (at && at !== 'AT-GERAL') return (details.byAt.get(at) || []).slice();
     var cage = routeCage(route);
-    return cage ? details.filter(function (d) { return routeCage(d) === cage; }) : [];
+    return (cage && details.byCage.get(cage) || []).slice();
   }
 
   function arraysFrom(container) {
@@ -2794,7 +2851,7 @@ function rebuildConsolidatedRomaneio() {
   }
 
   function buildRoutes(db, turns) {
-    var details = list(db && db.auditLive && db.auditLive.details);
+    var details = indexDetails(list(db && db.auditLive && db.auditLive.details));
     var index = new Map();
     var conflicts = [];
     function add(route, fallbackWave, source) {
@@ -2889,38 +2946,26 @@ function rebuildConsolidatedRomaneio() {
     var turns = db.turnos && typeof db.turnos === 'object' ? db.turnos : {};
     var manifestData = buildManifest(db);
     var manifest = manifestData.manifest;
-    var lhToWaves = buildLhToWaves(manifest);
+    var lhToWaves = manifestData.lhToWaves;
     var receipts = buildReceipts(db, day, manifest, lhToWaves);
     var routeData = buildRoutes(db, turns);
     var summary = buildSummaries(db, day);
+    var porOnda = manifestData.porOnda, volumososDaily = manifestData.volumosos;
+    var comOnda = receipts.some(function (r) { return r.actualWave; });
     var waves = SHIFTS.map(function (id) {
       var turn = turns[id] || {};
-      var expected = 0;
-      var lh = new Map();
-      manifest.forEach(function (item) {
-        var info = expectedInfo(item);
-        /* BR em 2 romaneios do dia conta uma vez, na primeira onda (antes sumia das duas) */
-        var countWave = info.expectedWave || SHIFTS.filter(function (s) { return item.waves.has(s); })[0] || null;
-        if (countWave !== id) return;
-        expected += 1;
-        var countLh = info.expectedLh;
-        if (!info.expectedWave) { var cm = item.lhs.get(countWave); countLh = cm && cm.size === 1 ? Array.from(cm.values())[0] : null; }
-        if (countLh) {
-          var key = compact(countLh);
-          if (!lh.has(key)) lh.set(key, { id: countLh, expected: 0 });
-          lh.get(key).expected += 1;
-        }
-      });
+      var expected = porOnda[id].expected, lh = porOnda[id].lh, volumosos = porOnda[id].volumosos;
       var ownReceipts = receipts.filter(function (receipt) { return receipt.expectedWave === id; });
-      var physical = receipts.some(function (r) { return r.actualWave; }) ? receipts.filter(function (receipt) { return receipt.actualWave === id; }).length : null;
+      var physical = comOnda ? receipts.filter(function (receipt) { return receipt.actualWave === id; }).length : null;
       var routeRows = routeData.rows.filter(function (route) { return route.wave === id; });
-      var volumosos = 0;
-      manifest.forEach(function (item) {
-        var info = expectedInfo(item);
-        if (info.expectedWave === id && Array.from(item.types).some(function (type) { return VOL_TYPES[type]; })) volumosos += 1;
+      var receiptsByLh = new Map();
+      ownReceipts.forEach(function (receipt) {
+        if (!receipt.expectedLh) return;
+        var key = compact(receipt.expectedLh);
+        if (receiptsByLh.has(key)) receiptsByLh.get(key).push(receipt); else receiptsByLh.set(key, [receipt]);
       });
       var lhs = Array.from(lh.values()).map(function (bucket) {
-        var relevant = ownReceipts.filter(function (receipt) { return receipt.expectedLh && compact(receipt.expectedLh) === compact(bucket.id); });
+        var relevant = receiptsByLh.get(compact(bucket.id)) || [];
         return {
           id: bucket.id,
           expected: bucket.expected,
@@ -2954,10 +2999,6 @@ function rebuildConsolidatedRomaneio() {
     var receivedSource = summaryValue !== null ? summary.source : (legacy !== null ? 'legacy' : null);
     var routeKnown = routeData.rows.reduce(function (sum, route) { return sum + route.releaseKnown; }, 0);
     var routeUnknown = routeData.rows.filter(function (route) { return route.releaseUnknown; }).length;
-    var volumososDaily = 0;
-    manifest.forEach(function (item) {
-      if (Array.from(item.types).some(function (type) { return VOL_TYPES[type]; })) volumososDaily += 1;
-    });
     var deviations = receipts.filter(function (receipt) { return receipt.wrongLh || receipt.wrongWave; }).map(function (receipt) {
       return {
         br: receipt.br,
@@ -2995,6 +3036,7 @@ function rebuildConsolidatedRomaneio() {
     };
   }
 
+  giaBuildDayModel.limpa = compact;
   return giaBuildDayModel;
 }));
 
@@ -3058,9 +3100,10 @@ function giaDayInput() {
   ['AM1', 'AM2', 'PM'].forEach((id) => { const t = db.turnos?.[id] || {}; turnos[id] = t.operationDay && t.operationDay !== day ? { rotas: [], pacotes: [] } : t; });
   const repetidas = window.GIA_ROM_REPETIDO = giaOndasRepetidas(turnos);
   Object.keys(repetidas).forEach((id) => { turnos[id] = { rotas: [], pacotes: [] }; });
-  const activeBR = new Set(Object.values(turnos).flatMap((t) => (t.pacotes || []).map((p) => String(p.spxTn || '').replace(/\s/g, '').toUpperCase())));
+  const limpa = giaBuildDayModel.limpa, activeBR = new Set();
+  Object.values(turnos).forEach((t) => (t.pacotes || []).forEach((p) => activeBR.add(limpa(p.spxTn || ''))));
   /* só linhas dos romaneios de HOJE: a mesma BR no romaneio de ontem (ex.: PM) não pode tirar a BR da conta de hoje */
-  const pacotes = (db.pacotes || []).filter((p) => (!p.turno || (turnos[p.turno]?.pacotes || []).length > 0) && activeBR.has(String(p.spxTn || '').replace(/\s/g, '').toUpperCase()));
+  const pacotes = (db.pacotes || []).filter((p) => (!p.turno || (turnos[p.turno]?.pacotes || []).length > 0) && activeBR.has(limpa(p.spxTn || '')));
   const details = new Map();
   const add = (row, stamp) => { if (!row?.atTo) return; const id = String(row.atTo).toUpperCase(); const previous = details.get(id); const capturedAt = row.capturedAt || stamp || ''; if (!previous || String(previous.capturedAt || '') <= String(capturedAt)) details.set(id, { ...row, capturedAt }); };
   Object.values(db.overviewAuditSnapshots || {}).forEach((s) => { if (s?.day === day) (s.details || []).forEach((r) => add(r, s.capturedAt)); });
@@ -3069,12 +3112,12 @@ function giaDayInput() {
   return { ...db, turnos, pacotes, rotas: Object.values(turnos).flatMap((t) => t.rotas || []), auditLive: { ...db.auditLive, details: [...details.values()] } };
 }
 function giaCurrentDayModel() {
-  const input = giaDayInput(); const model = giaBuildDayModel(input, giaDayKey());
+  const limpa = giaBuildDayModel.limpa, input = giaDayInput(); const model = giaBuildDayModel(input, giaDayKey());
   const validated = new Set((input.auditLive.details || []).filter((r) => ['VALIDATED','COMPLETED'].includes(String(r.statusKey || '').toUpperCase())).map((r) => String(r.atTo || '').toUpperCase()));
-  const expected = new Map((input.pacotes || []).map((p) => [String(p.spxTn || '').toUpperCase().replace(/\s/g,''),p]));
+  const expected = new Map((input.pacotes || []).map((p) => [limpa(p.spxTn || ''),p]));
   const shipped = new Set();
-  (input.auditPackages?.rows || []).forEach((r) => { const br=String(r.br || '').toUpperCase().replace(/\s/g,''); const current=String(r.currentAtTo || '').toUpperCase(); const wanted=String(r.correctAtTo || expected.get(br)?.at || '').toUpperCase(); if (br && current && wanted && current === wanted && validated.has(current) && !/missing|faltante|nao encontrado|não encontrado/i.test(r.status || r.state || '')) shipped.add(br); });
-  const received = new Set(Object.values(input.overviewReceipts || {}).filter((r) => r?.day === model.day && r.confirmed === true).map((r) => String(r.br || '').toUpperCase().replace(/\s/g,'')));
+  (input.auditPackages?.rows || []).forEach((r) => { const br=limpa(r.br || ''); const current=String(r.currentAtTo || '').toUpperCase(); const wanted=String(r.correctAtTo || expected.get(br)?.at || '').toUpperCase(); if (br && current && wanted && current === wanted && validated.has(current) && !/missing|faltante|nao encontrado|não encontrado/i.test(r.status || r.state || '')) shipped.add(br); });
+  const received = new Set(Object.values(input.overviewReceipts || {}).filter((r) => r?.day === model.day && r.confirmed === true).map((r) => limpa(r.br || '')));
   model.daily.confirmedDispatchedBRs = shipped.size;
   model.daily.receivedAwaitingDispatch = received.size && (input.auditPackages?.rows || []).length ? [...received].filter((br) => !shipped.has(br)).length : null;
   return model;
