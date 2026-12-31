@@ -104,12 +104,12 @@
     .linha { display: flex; gap: 6px 20px; flex-wrap: wrap; font-size: 14px; color: #cbd5e1; } .linha b { color: #fff; }
     .vazio { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
     .buscar { border: 2px solid #ef4444; background: rgba(153, 27, 27, .82); display: flex; gap: 14px; justify-content: space-between; align-items: center; flex-wrap: wrap; } .buscar > div { flex: 1; min-width: 210px; }
-    .buscar h2 { font-size: 32px; line-height: 1.15; font-weight: 800; color: #fff; margin: 0; } .buscar p { font-size: 15px; margin-top: 6px; } .buscar .quem { font-size: 20px; font-weight: 700; } .buscar .br { font-size: 17px; font-weight: 600; color: #fecaca; } .buscar .mais { color: #fde68a; font-weight: 700; }
+    .buscar h2 { font-size: 32px; line-height: 1.15; font-weight: 800; color: #fff; margin: 0; } .buscar p { font-size: 15px; margin-top: 6px; } .buscar .quem { font-size: 20px; font-weight: 700; } .buscar .br { font-size: 24px; font-weight: 700; color: #fff; letter-spacing: .5px; overflow-wrap: anywhere; } .buscar .mais { color: #fde68a; font-weight: 700; }
     .buscar .btn { font-size: 18px; padding: 14px 22px; } .cx .dest { color: #fde047; }
     .buscar.busca { animation: chama 1s steps(1) infinite; } @keyframes chama { 50% { border-color: #facc15; background: rgba(185, 28, 28, .9); } }
     .separar { padding: 12px 18px; } .separar + .separar { margin-top: 14px; } .separar h2 { margin-bottom: 4px; }
     .leva h2 + .quem { margin-bottom: 12px; } .so-triagem .rotas, .so-triagem section.cx { display: none; }
-    .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; color: #cbd5e1; } .sep b { color: #fff; } .sep small { color: var(--text-muted); font-size: 12px; margin-left: 6px; white-space: nowrap; } .separar > .btn { margin-top: 8px; }
+    .sep { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; color: #cbd5e1; } .sep b { color: #fff; } .sep small { color: #fff; font-size: 15px; margin-left: 6px; white-space: nowrap; } .separar > .btn { margin-top: 8px; }
     .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     .pc { font-size: 14px; line-height: 1.5; text-align: left; border-left: 4px solid #f59e0b; } .login-card .pc { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); } .pc strong { display: block; font-size: 30px; letter-spacing: 3px; margin: 4px 0; font-variant-numeric: tabular-nums; } .pc[hidden] { display: none; }
     #aviso { display: none; background: rgba(120, 53, 15, 0.85); border-color: #f59e0b; color: #fde68a; font-size: 14px; padding: 12px 16px; }
@@ -225,12 +225,14 @@
     l.forEach(function (o) {
       var c = o.k + o.papel + o.fase, det = Date.parse(o.r.detectado) || 0;
       if (!S.vi[c]) { S.vi[c] = o.papel === 'conf' && t - S.abriu < 15000 && t - det > GRANDE_CONF ? 1 : t; mudou = true; }       // página aberta agora: o que é antigo já entra na lista
-      o.vi = S.vi[c]; o.g1 = o.papel === 'busca' ? o.fase === 2 || t - Math.max(o.fim || 0, Math.min(det, t)) < GRANDE_BUSCA : S.separados[o.k] !== 'c' + o.fase && t - o.vi < GRANDE_CONF;
+      o.vi = S.vi[c]; o.g1 = o.papel === 'busca' ? o.fase === 2 || t - Math.max(o.fim || 0, Math.min(det, t)) < GRANDE_BUSCA : S.separados[o.k] !== 'c' + o.fase && (o.fase === 2 || (o.fase === 3 && t - Math.max(o.fim || 0, Math.min(det, t)) < GRANDE_BUSCA) || t - o.vi < GRANDE_CONF);
     });
     if (mudou) try { sessionStorage.setItem('GIA_MESA_VISTOS', JSON.stringify({ dia: S.dia, v: S.vi })); } catch (_) {}
     var peso = function (o) { return o.papel === 'busca' ? (o.fase === 3 ? 0 : 1) : 2; };
     return l.filter(function (o) { return o.g1; }).sort(function (a, b) { return peso(a) - peso(b) || b.vi - a.vi; });
   }
+  /* o BR com o final em destaque: no erro de etiqueta a gaiola impressa não ajuda, e as duas pessoas confirmam o pacote pelo BR (Giovani, 30/12/2026) */
+  function brFim(b) { b = String(b || ''); return esc(b.slice(0, -5)) + '<span class="dest">' + esc(b.slice(-5)) + '</span>'; }
   function primeiro(n) { return String(n || '').trim().split(/\s+/)[0]; }
   function lugar(ops, nome) { var m = mesaDe(ops); return m ? esc(m) + (nome ? ' ' + esc(primeiro(nome)) : '') : ops ? (nome ? esc(primeiro(nome)) + ', ' : '') + 'OPS ' + esc(ops) : 'mesa não informada'; }
   function avisoGrande(o, mais) {
@@ -243,10 +245,10 @@
       b = '<button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button>';
     } else {
       t = m ? 'Você bipou pacote da <span class="dest">' + esc(m.toUpperCase()) + '</span>' : o.g ? 'Você bipou pacote da rota <span class="dest">' + esc(o.g) + '</span>' : 'Você bipou pacote que não é da ' + esc(o.r.achadoEm);
-      f = !o.g ? semRota(o.r) + ' Confira a etiqueta e deixe separado.' : 'Rota certa: ' + esc(o.g) + (o.fase === 1 ? ', que ainda não abriu' : '') + '. Confira a etiqueta deste BR e deixe separado. ' + (triagemOn() ? 'A triagem vem buscar.' : 'O colega vem buscar.');
-      b = '<button class="btn btn-secondary" data-separei="' + esc(o.k) + '" data-fase="c' + o.fase + '">Conferi</button>';
+      f = !o.g ? semRota(o.r) + ' Separe este BR e confira a etiqueta.' : '<b>Separe este BR' + (o.fase === 1 ? '</b>: a rota ' + esc(o.g) + ' ainda não abriu. Quando abrir, esta tela diz quem vem buscar.' : ': o operador da ' + (m ? esc(m) : 'rota ' + esc(o.g)) + ' vem buscar.</b>' + (triagemOn() ? ' Ou alguém da triagem leva.' : ''));
+      b = '<button class="btn btn-secondary" data-separei="' + esc(o.k) + '" data-fase="c' + o.fase + '">Separei</button>';
     }
-    return '<div class="cx buscar ' + o.papel + '"><div><h2>' + t + '</h2>' + quem + '<p>' + f + '</p><p class="br">' + esc(o.r.br) + (o.g ? ' · rota ' + esc(o.g) : '') + '</p>' + (mais ? '<p class="mais">Mais ' + mais + ' para buscar, na lista do fim da página.</p>' : '') + '</div>' + b + '</div>';
+    return '<div class="cx buscar ' + o.papel + '"><div><h2>' + t + '</h2>' + quem + '<p>' + f + '</p><p class="br">' + brFim(o.r.br) + (o.g ? ' · rota ' + esc(o.g) : '') + '</p>' + (mais ? '<p class="mais">Mais ' + mais + ' para buscar, na lista do fim da página.</p>' : '') + '</div>' + b + '</div>';
   }
   function telaTriagem() {
     var l = casos(TRIAGEM), peso = { 2: 0, 3: 1, 1: 2 }, hora1 = function (o) { return Date.parse(o.r.detectado) || 0; }; l.sort(function (a, b) { return peso[a.fase] - peso[b.fase] || hora1(b) - hora1(a); });
@@ -264,8 +266,8 @@
   }
   function semRota(r) { return r.outraOnda ? 'É de outra onda: ' + esc(r.outraOnda) + '.' : r.mesmaRota ? 'O romaneio diz que é desta mesma rota: veja com o líder.' : r.foraRomaneio ? 'Não está no romaneio até agora: veja com o líder.' : 'Procurando a rota certa.'; }
   function linhaPeq(o) {
-    return '<div class="sep"><div><b>' + esc(o.g || 'Sem rota') + '</b> ' + (o.papel === 'busca' ? (o.meu ? 'você bipou na ' + esc(o.r.achadoEm) : 'buscar: ' + lugar(o.ops, o.nome)) : (o.fase === 1 ? 'ainda não abriu' : o.g ? 'vai para ' + lugar(o.ops, o.nome) : semRota(o.r))) + ' <small>' + esc(o.r.br) + '</small></div>'
-      + (o.papel === 'busca' ? '<button class="btn btn-success btn-sm" data-pegou="' + esc(o.k) + '">Peguei</button>' : '<button class="btn btn-secondary btn-sm" data-separei="' + esc(o.k) + '" data-fase="x">Tirar</button>') + '</div>';
+    return '<div class="sep"><div><b>' + esc(o.g || 'Sem rota') + '</b> ' + (o.papel === 'busca' ? (o.meu ? 'você bipou na ' + esc(o.r.achadoEm) : 'buscar: ' + lugar(o.ops, o.nome)) : (o.fase === 1 ? 'ainda não abriu' : o.g ? 'vai para ' + lugar(o.ops, o.nome) : semRota(o.r))) + ' <small>' + brFim(o.r.br) + '</small></div>'
+      + (o.papel === 'busca' ? '<button class="btn btn-success btn-sm" data-pegou="' + esc(o.k) + '">Peguei</button>' : (o.g ? '' : '<button class="btn btn-secondary btn-sm" data-separei="' + esc(o.k) + '" data-fase="x">Tirar</button>')) + '</div>';
   }
   /* ---------- Firebase ---------- */
   /* ---------- liberação do computador: uma vez só, sem senha. O líder digita este código no G.ia, em "PCs das mesas" ---------- */
