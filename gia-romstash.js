@@ -1,13 +1,14 @@
 /* G.ia — Romaneio do próximo dia sem apagar o de hoje.
  * O G.ia guarda 1 romaneio por turno (AM1/AM2/PM) no dia de hoje. Se o arquivo é de outro dia (data da expedição na dashboard
- * ou o dia escolhido em "Dia da operação"), ele NÃO entra agora: fica guardado neste navegador e entra sozinho quando o dia chegar (00h de Campo Grande).
+ * ou o dia escolhido em "Dia da operação"), ele NÃO entra agora: fica guardado neste navegador e entra sozinho quando o dia da operação chegar (21:00 da véspera, gia-virada.js).
  * Hoje continua intacto. Cada PC guarda o seu (igual ao romaneio normal). */
 (function (global) {
   'use strict';
   if (global.GIA_ROMSTASH) return;
   var doc = document, TZ = 'America/Campo_Grande';
   var $ = function (id) { return doc.getElementById(id); };
-  var today = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
+  var today = function () { return GIA_VIRADA.dia(); };
+  var HORA = function (day) { return GIA_VIRADA.vira(day) ? 'às ' + GIA_VIRADA.noite(day) + 'h do dia ' + br(addDays(day, -1)) : 'às 00h'; };          // quando o dia da operação começa
   var addDays = function (day, n) { var d = new Date(day + 'T12:00:00-04:00'); d.setUTCDate(d.getUTCDate() + n); return d.toLocaleDateString('en-CA', { timeZone: TZ }); };
   var br = function (day) { var p = String(day || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : day; };
   var KEY = function (day, shift) { return 'giaRomStash_' + day + '_' + shift; };
@@ -42,12 +43,12 @@
     var sel = $('romaneio-dia'), t = today();
     if (!sel) {
       sel = doc.createElement('select'); sel.id = 'romaneio-dia'; sel.className = 'form-control'; sel.style.maxWidth = '210px';
-      sel.title = 'Dia em que este romaneio vai ser trabalhado. Se for amanhã, ele fica guardado e entra sozinho à meia-noite, sem apagar o de hoje.';
+      sel.title = 'Dia em que este romaneio vai ser trabalhado. Se for amanhã, ele fica guardado e entra sozinho quando o dia da operação virar, sem apagar o de hoje.';
       turno.parentNode.insertBefore(sel, turno.nextSibling);
     }
     if (sel.dataset.day !== t) {
       var keep = sel.value;
-      sel.innerHTML = '<option value="' + t + '">Dia: hoje (' + br(t) + ')</option><option value="' + addDays(t, 1) + '">Dia: amanhã (' + br(addDays(t, 1)) + ') — guarda e entra às 00h</option>';
+      sel.innerHTML = '<option value="' + t + '">Dia: hoje (' + br(t) + ')</option><option value="' + addDays(t, 1) + '">Dia: amanhã (' + br(addDays(t, 1)) + ') — guarda e entra ' + HORA(addDays(t, 1)) + '</option>';
       sel.dataset.day = t; if (keep && keep > t && keep <= addDays(t, 1)) sel.value = keep;
     }
     return sel;
@@ -59,7 +60,7 @@
     if (expedicao > t) {
       if (![].some.call(sel.options, function (o) { return o.value === expedicao; })) { var o = doc.createElement('option'); o.value = expedicao; o.textContent = 'Dia: ' + br(expedicao) + ' — guarda e entra no dia'; sel.appendChild(o); }
       sel.value = expedicao;
-      aviso('Este arquivo é da expedição de ' + br(expedicao) + '. Ele vai ficar guardado e entra sozinho no dia ' + br(expedicao) + ' às 00h. O romaneio de hoje não muda.', 'warn');
+      aviso('Este arquivo é da expedição de ' + br(expedicao) + '. Ele vai ficar guardado e entra sozinho no dia ' + br(expedicao) + ', ' + HORA(expedicao) + '. O romaneio de hoje não muda.', 'warn');
     } else if (expedicao === t) { sel.value = t; aviso('', ''); }
   }
   function aviso(txt, cls) {
@@ -76,7 +77,7 @@
   async function mostrarGuardados() {
     var l = await listar(); if (!l.length) return;
     var box = $('gia-romstash-aviso'); if (box && box.textContent) return;
-    aviso('Guardado para entrar no dia: ' + l.map(function (x) { return x.shift + ' de ' + br(x.day); }).join(', ') + '. Entra sozinho às 00h (com o G.ia aberto) ou na próxima vez que abrir.', 'ok');
+    aviso('Guardado para entrar no dia: ' + l.map(function (x) { return x.shift + ' de ' + br(x.day); }).join(', ') + '. Entra sozinho quando o dia da operação virar (com o G.ia aberto) ou na próxima vez que abrir.', 'ok');
   }
 
   /* importação: se o dia escolhido é futuro, prepara e guarda; senão, segue a importação normal */
@@ -100,8 +101,8 @@
         await put(KEY(alvo, shift), { day: alvo, shift: prep.shift || shift, rows: prep.rows, importStats: prep.importStats || null, fileName: String(file.name || '').slice(0, 80), savedAt: new Date().toISOString(), savedBy: quem() });
         try { global.GIA_ONDAS.gravarDash(file, shift, alvo); } catch (_) {}
         if (nuvem) nuvem.marca(shift, alvo, prep.rows.length);
-        aviso('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado (' + prep.rows.length.toLocaleString('pt-BR') + ' linhas). Entra sozinho em ' + br(alvo) + ' às 00h. O de hoje continua igual.', 'ok');
-        alert('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado.\n\nEle entra sozinho no dia ' + br(alvo) + ' à meia-noite (com o G.ia aberto) ou quando você abrir o G.ia nesse dia.\nO romaneio de hoje NÃO mudou.');
+        aviso('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado (' + prep.rows.length.toLocaleString('pt-BR') + ' linhas). Entra sozinho em ' + br(alvo) + ', ' + HORA(alvo) + '. O de hoje continua igual.', 'ok');
+        alert('Romaneio ' + shift + ' de ' + br(alvo) + ' guardado.\n\nEle entra sozinho no dia ' + br(alvo) + ', ' + HORA(alvo) + ' (com o G.ia aberto) ou quando você abrir o G.ia nesse dia.\nO romaneio de hoje NÃO mudou.');
         return { stashed: true, day: alvo, shift: shift, rows: prep.rows.length };
       } catch (e) { aviso('Não foi possível guardar: ' + (e && e.message || e), 'warn'); alert('Não foi possível guardar o romaneio: ' + (e && e.message || e)); return null; }
       finally { if (btn) btn.disabled = false; }

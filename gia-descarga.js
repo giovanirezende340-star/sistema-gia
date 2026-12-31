@@ -56,7 +56,7 @@
   }
   /* a conta do XPT num lugar só: o que saiu hoje, de qualquer dia, e o que está em TO no piso, de hoje e de outros dias */
   function xptConta() {
-    var d0 = dayStartUnix(cgDate(Date.now()), 0), o = { d0: d0, saiu: [], abertas: [], saiuHoje: 0, hoje: 0, antes: 0, emTo: 0 };
+    var d0 = GIA_VIRADA.ini(GIA_VIRADA.dia()) / 1000, o = { d0: d0, saiu: [], abertas: [], saiuHoje: 0, hoje: 0, antes: 0, emTo: 0 };
     merged().xpt.forEach(function (t) { if (!(t.q > 0)) return; if (t.f > 0) { if (t.f >= d0) { o.saiu.push(t); o.saiuHoje += t.q; } } else { o.abertas.push(t); o.emTo += t.q; o[t.c >= d0 ? 'hoje' : 'antes'] += t.q; } });
     o.abertas.sort(function (a, b) { return a.c - b.c; }); return o;
   }
@@ -255,11 +255,11 @@
       csv('descarregamento-' + day + '.csv', rows);
     },
     csvXpt: function () {
-      var hoje = cgDate(Date.now()), day = S.day || hoje, d0 = dayStartUnix(day, 0), w = [d0, d0 + 86400], rows = [['Cidade', 'Código', 'TO', 'Pacotes', 'Status', 'Operador', 'Criado', 'Fechada', 'Saiu']];
+      var hoje = GIA_VIRADA.dia(), day = S.day || hoje, w = [GIA_VIRADA.ini(day) / 1000, GIA_VIRADA.fim(day) / 1000], rows = [['Cidade', 'Código', 'TO', 'Pacotes', 'Status', 'Operador', 'Criado', 'Fechada', 'Saiu']];
       merged().xpt.filter(function (t) { return (t.c >= w[0] && t.c < w[1]) || (day === hoje ? t.c < w[0] && (!(t.f > 0) || t.f >= w[0]) : t.f >= w[0] && t.f < w[1]); }).forEach(function (t) { rows.push([cidade(t), t.cod, t.to, t.q, t.stn || t.st, t.op, full(t.c), full(t.fech), t.f > 0 ? full(t.s) || 'sim' : 'não']); });
       csv('xpt-expedido-' + day + '.csv', rows);
     },
-    xptReal: function () { var m = merged(), day = cgDate(Date.now()), ini = Date.parse(day + 'T00:00:00-04:00') / 1000, hoje = 0, ontem = 0, n = 0; (m.xpt || []).forEach(function (t) { if (!(t.f >= ini)) return; if (t.c >= ini) { hoje += t.q || 0; if (t.q > 0) n++; } else ontem += t.q || 0; }); var sai = (m.saidas || []).filter(function (x) { return x.st !== 100; }), tot = 0, comQ = 0; sai.forEach(function (x) { var q = saidaQ(x); if (q) { tot += q.n; comQ++; } }); return { tos: hoje, ontem: ontem, nTos: n, saidas: sai.length && comQ ? tot : null }; },
+    xptReal: function () { var m = merged(), ini = GIA_VIRADA.ini(GIA_VIRADA.dia()) / 1000, hoje = 0, ontem = 0, n = 0; (m.xpt || []).forEach(function (t) { if (!(t.f >= ini)) return; if (t.c >= ini) { hoje += t.q || 0; if (t.q > 0) n++; } else ontem += t.q || 0; }); var sai = (m.saidas || []).filter(function (x) { return x.st !== 100; }), tot = 0, comQ = 0; sai.forEach(function (x) { var q = saidaQ(x); if (q) { tot += q.n; comQ++; } }); return { tos: hoje, ontem: ontem, nTos: n, saidas: sai.length && comQ ? tot : null }; },
     xptConta: xptConta, cidade: cidade, dm: dm, dur: dur, listas: listas, antiga: antiga, limiteDia: limiteDia, state: S, merged: merged, carreta: carreta, onda: onda, opdia: opdia, resumo: resumo, health: health, win: win, opDayNow: opDayNow
   };
   global.GIA_DESC = API;

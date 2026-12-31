@@ -18,7 +18,7 @@
   var $ = function (id) { return doc.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var nf = function (n) { return n == null || isNaN(n) ? '—' : Number(n).toLocaleString('pt-BR'); };
-  var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
+  var hoje = function () { return GIA_VIRADA.dia(); };
   var hhmm = function (ms) { return ms ? new Date(ms).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : '—'; };
   var quando = function (ms) { return ms ? new Date(ms).toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'; };
   var diaBr = function (d) { return d.split('-').reverse().join('/'); };
@@ -30,7 +30,7 @@
   var pode = function () { var u = curUser(); return !isMesa() && !outroHub() && /^(ADMIN|GESTOR|L[IÍ]DER|SUPERVISOR|ANALISTA)$/.test(String((u && u.role) || '').toUpperCase()); };
   var opsKey = function (v) { var d = String(v || '').replace(/\D/g, ''); return d ? 'ops' + d : ''; };
   var turnoDe = function (onda) { return onda ? (onda === 'PM' ? 'PM' : 'AM') : ''; };
-  var turnoHora = function (ms) { return new Date(ms).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) < S.corte ? 'AM' : 'PM'; };
+  var turnoHora = function (ms) { var h = new Date(ms).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }); return h < S.corte || parseInt(h, 10) >= GIA_VIRADA.noite(GIA_VIRADA.dia(ms)) ? 'AM' : 'PM'; };          // depois da virada das 21h já é o AM do dia seguinte
   var turnoErro = function (r) { return turnoDe(r.onda) || r.turno || turnoHora(r.at); };   // o romaneio vale primeiro
   var ruaDe = function (g) { return (String(g || '').toUpperCase().match(/^([A-Z]+)-?\d/) || [])[1] || ''; };
 

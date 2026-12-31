@@ -31,7 +31,7 @@
   var plural = function (n, um, varios) { return nf(n) + ' ' + (n === 1 ? um : varios); };
   var hm = function (ms) { return ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: TZ }) : '—'; };
   var diaDe = function (ms) { return new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ }); };
-  var hoje = function () { return diaDe(Date.now()); };
+  var hoje = function () { return GIA_VIRADA.dia(); };
   var diaBR = function (d) { return d.slice(8) + '/' + d.slice(5, 7); };
   var dur = function (ms) { if (ms == null || !(ms >= 0)) return '—'; var s = Math.round(ms / 1000), m = Math.round(s / 60); return s < 60 ? s + ' s' : m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); };
   var meio = function (l) { if (!l.length) return null; var a = l.slice().sort(function (x, y) { return x - y; }), k = a.length >> 1; return a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2; };

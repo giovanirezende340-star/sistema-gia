@@ -4,7 +4,7 @@
  *   previsto por onda   GIA_ONDAS.xptModelo()   total das carretas − romaneio. O XPT já está DENTRO do total da carreta: nunca somar por cima
  *   TOs                 GIA_DESC.xptConta() e merged().xpt
  *   sem TO              GIA_ONDAS.poolPiso()    semTo = só o que já está no hub; caminho = o que ainda vem na carreta
- * O dia aqui é o do calendário (vira à meia-noite), o mesmo de xptConta(). Sem leitura = "—", nunca zero.
+ * O dia aqui é o da operação do LM (vira às 21:00, gia-virada.js), o mesmo de xptConta(). Sem leitura = "—", nunca zero.
  * Cada bloco leva data-aba; quem mostra e esconde é o gia-prod-abas.js. */
 (function (global) {
   'use strict';
@@ -29,7 +29,7 @@
     return { ok: ok, parado: !ok, desde: at, msg: ok ? 'TOs lidas do SPX às ' + hora + ' (há ' + (s < 90 ? s + ' s' : Math.round(s / 60) + ' min') + ')' : 'Dados parados desde ' + hora + ', sem leitura nova das TOs há ' + Math.round(s / 60) + ' min.' };
   }
   function dados() {
-    var day = D().state.day || hoje(), vivo = day === hoje(), d0 = Date.parse(day + 'T00:00:00-04:00') / 1000, d1 = d0 + 86400, m = D().merged();
+    var day = D().state.day || hoje(), vivo = day === hoje(), d0 = GIA_VIRADA.ini(day) / 1000, d1 = GIA_VIRADA.fim(day) / 1000, m = D().merged();
     var tos = m.xpt.filter(function (t) { return (t.c >= d0 && t.c < d1) || (vivo ? t.c < d0 && (!(t.f > 0) || t.f >= d0) : t.f >= d0 && t.f < d1); });   // TO de outro dia fica até sair
     var cheias = tos.filter(function (t) { return t.q > 0; });
     var h = saude(m.xptAt), lido = Math.max(h.desde || 0, D().state.npAt || 0) / 1000;

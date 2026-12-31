@@ -20,7 +20,7 @@
   /* login de outro hub não grava escala, metas nem nomes de Campo Grande */
   var outroHub = function () { var c = global.GIA_CENTRAL; return !!(c && c.outroHub && c.outroHub()); };
   var barrado = function () { if (!outroHub()) return false; alert('O seu login é de outro hub. A escala de Campo Grande não pode ser alterada por ele.'); return true; };
-  var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
+  var hoje = function () { return GIA_VIRADA.dia(); };
   var opsKey = function (v) { var d = String(v || '').replace(/\D/g, ''); return d ? 'ops' + d : ''; };
   var gdb = function () { try { return typeof db !== 'undefined' ? db : null; } catch (_) { return null; } };
 
@@ -31,10 +31,14 @@
     { id: 'exped', nome: 'Expedição / conferência', un: 'pacotes/h', meta: 300 },
     { id: 'vol', nome: 'Volumoso', un: 'volumosos/h', meta: 60 }
   ];
+  /* o AM começa quando o dia da operação começa: 21:00 da véspera (gia-virada.js) ou 00:00, antes da troca */
+  function turnoDe(t) { var x = TURNO[t || S.turno], n = GIA_VIRADA.noite(S.day); return { ini: x.ini === '00:00' && n < 24 ? n + ':00' : x.ini, fim: x.fim }; }
   var TURNO = { AM: { ondas: ['AM1', 'AM2'], ini: '00:00', fim: '09:00' }, PM: { ondas: ['PM'], ini: '09:00', fim: '20:00' } };
   var S = { day: hoje(), turno: 'AM', esc: null, meta: null, nomes: {}, bound: '', off: null, dirty: false, mud: {}, rem: null, extra: {}, msg: '', diaMao: false };
   S.turno = turnoAgora();
-  function turnoAgora() { return new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }) % 24 < 9 ? 'AM' : 'PM'; }
+  function turnoAgora() { var h = new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }) % 24; return h < 9 || h >= GIA_VIRADA.noite(hoje()) ? 'AM' : 'PM'; }          // depois da virada das 21h é o AM do dia seguinte
+  /* segundos de "HH:MM" nesse dia: às 22:00 do dia 31 é a noite do dia 30 */
+  function segDe(v) { var p = String(v || '00:00').split(':'); return GIA_VIRADA.hora(S.day, p[0]) / 1000 + Number(p[1] || 0) * 60; }
   function troca() { S.bound = ''; S.dirty = false; S.mud = {}; S.esc = S.rem = null; S.extra = {}; S.msg = ''; bind(); render(); }
 
   function bind() {
@@ -66,13 +70,10 @@
 
   /* janela do turno (s) */
   function janela() {
-    var t = (S.esc && S.esc.ini) ? S.esc : TURNO[S.turno], base = Date.parse(S.day + 'T00:00:00-04:00') / 1000;
-    var hs = function (v) { var p = String(v || '00:00').split(':'); return Number(p[0]) * 3600 + Number(p[1] || 0) * 60; };
-    var a = base + hs(t.ini), b = base + hs(t.fim); if (b <= a) b += 86400; return [a, b];
+    var t = (S.esc && S.esc.ini) ? S.esc : turnoDe(), a = segDe(t.ini), b = segDe(t.fim); if (b <= a) b += 86400; return [a, b];
   }
   function horasPessoa(p, jw) {
-    var base = Date.parse(S.day + 'T00:00:00-04:00') / 1000, hs = function (v) { var x = String(v || '').split(':'); return x.length > 1 ? Number(x[0]) * 3600 + Number(x[1]) * 60 : null; };
-    var a = p && p.ent ? base + hs(p.ent) : jw[0], b = p && p.sai ? base + hs(p.sai) : jw[1]; if (b <= a) b += 86400;
+    var a = p && p.ent ? segDe(p.ent) : jw[0], b = p && p.sai ? segDe(p.sai) : jw[1]; if (b <= a) b += 86400;
     var agora = Date.now() / 1000; if (S.day === hoje() && b > agora) b = Math.max(a + 900, agora);
     return Math.max(0.25, (b - a) / 3600);
   }
@@ -97,12 +98,12 @@
     return l.sort(function (a, b) { return a.l.length - b.l.length || a.l.localeCompare(b.l); });
   }
   function recebidoNoTurno(jw) {
-    try { var m = global.GIA_CENTRAL.hourlyModel(), t = m.team || [], base = Date.parse(S.day + 'T00:00:00-04:00') / 1000, s = 0; for (var h = 0; h < 24; h++) { var meio = base + h * 3600 + 1800; if (meio >= jw[0] && meio < jw[1]) s += Number(t[h] || 0); } return s; } catch (_) { return null; }
+    try { var m = global.GIA_CENTRAL.hourlyModel(), t = m.team || [], s = 0; for (var h = 0; h < 24; h++) { var meio = GIA_VIRADA.hora(S.day, h) / 1000 + 1800; if (meio >= jw[0] && meio < jw[1]) s += Number(t[h] || 0); } return s; } catch (_) { return null; }
   }
   function bipadores(jw) {
     try {
-      var m = global.GIA_CENTRAL.hourlyModel(), base = Date.parse(S.day + 'T00:00:00-04:00') / 1000;
-      return (m.operators || []).map(function (o) { var tot = 0, hs = 0; for (var h = 0; h < 24; h++) { var meio = base + h * 3600 + 1800; if (meio >= jw[0] && meio < jw[1] && o.h[h] > 0) { tot += o.h[h]; hs++; } } return { ops: o.ops, nome: o.name, tot: tot, horas: Math.max(1, hs) }; }).filter(function (x) { return x.tot > 0; });
+      var m = global.GIA_CENTRAL.hourlyModel();
+      return (m.operators || []).map(function (o) { var tot = 0, hs = 0; for (var h = 0; h < 24; h++) { var meio = GIA_VIRADA.hora(S.day, h) / 1000 + 1800; if (meio >= jw[0] && meio < jw[1] && o.h[h] > 0) { tot += o.h[h]; hs++; } } return { ops: o.ops, nome: o.name, tot: tot, horas: Math.max(1, hs) }; }).filter(function (x) { return x.tot > 0; });
     } catch (_) { return []; }
   }
   function expedicao() {
@@ -175,7 +176,7 @@
       '<div class="fm-main"><div class="fm-glass"><div class="fm-gt"><span style="font-size:20px">Escalas & Produção</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       '<input type="date" class="form-control" style="width:auto" value="' + esc(S.day) + '" data-esc-day>' +
       selTurno() +
-      'Início <input type="time" class="form-control" style="width:auto" value="' + esc(E.ini || TURNO[S.turno].ini) + '" data-esc-ini> Fim <input type="time" class="form-control" style="width:auto" value="' + esc(E.fim || TURNO[S.turno].fim) + '" data-esc-fim>' +
+      'Início <input type="time" class="form-control" style="width:auto" value="' + esc(E.ini || turnoDe().ini) + '" data-esc-ini> Fim <input type="time" class="form-control" style="width:auto" value="' + esc(E.fim || TURNO[S.turno].fim) + '" data-esc-fim>' +
       '<button class="btn btn-primary btn-sm" data-esc-save>Salvar escala</button></span></div>' +
       salva() + aviso() + '</div>' +
       '<div class="fm-glass" style="margin-top:12px"><div class="fm-gt">Produção do turno ' + esc(S.turno) + ' — nota justa por função</div><div style="overflow:auto"><table class="data-table"><thead><tr><th>Função</th><th>Auxiliar</th><th>Produção</th><th>Horas</th><th>Por hora</th><th>Como foi medido</th><th>Nota (meta da função)</th></tr></thead><tbody>' + (rows || '<tr><td colspan="7" style="color:var(--text-muted)">Monte a escala na aba "Montar a escala". O bipador aparece sozinho quando o SPX tiver leitura do turno.</td></tr>') + '</tbody></table></div>' +
@@ -222,7 +223,7 @@
       var v = valor(f); antes[f] = JSON.stringify(v); up[f.indexOf('rua:') ? f : 'ruas/' + f.slice(4)] = v && v.length ? v : null;
       if (Array.isArray(v)) v.forEach(function (p) { var k = opsKey(p.ops); if (k && p.nome && S.nomes[k] !== p.nome) nomes[k] = p.nome; });
     });
-    if (!E.at) { up.ini = E.ini || TURNO[turno].ini; up.fim = E.fim || TURNO[turno].fim; }
+    if (!E.at) { up.ini = E.ini || turnoDe(turno).ini; up.fim = E.fim || TURNO[turno].fim; }
     up.by = String((u && (u.name || u.username)) || ''); up.at = new Date().toISOString();
     diz('Salvando… Não feche esta tela.');
     d.ref('giaFm/escalas/' + key).update(up).then(function () {

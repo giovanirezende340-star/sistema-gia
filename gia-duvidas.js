@@ -22,7 +22,8 @@
   'use strict';
   const doc = global.document, $ = (id) => doc.getElementById(id), TZ = 'America/Campo_Grande';
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
-  const diaDe = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
+  const diaCal = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
+  const diaDe = (ms) => (window.GIA_VIRADA ? window.GIA_VIRADA.dia(ms) : diaCal(ms));          // dia da operação do LM: vira às 21:00 (gia-virada.js)
   const dias = () => [diaDe(Date.now()), diaDe(Date.now() - 86400000)];      // a operação vira a noite: hoje e ontem
   const hora = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
   const dadoPessoal = (t) => /\d(?:[\s.\-/()]*\d){6,}/.test(t) || /@\w/.test(t);
@@ -224,7 +225,7 @@
     /* sem resposta primeiro, a mais antiga em cima; depois as resolvidas, da mais nova para a mais velha */
     const montar = (v) => Object.keys(v).flatMap((d) => Object.keys(v[d]).flatMap((o) => Object.entries(v[d][o] || {}).map(([id, x]) => ({ ...x, id, cam: `${d}/${o}/${id}`, feita: Boolean(x.resp || x.sop) })))).filter((x) => x.q).sort((a, b) => a.feita - b.feita || (a.feita ? b.at - a.at : a.at - b.at));
     function desenha() {
-      const l = $('dv-lista'), ls = outroDia ? antigas : lista, data = (ms) => (outroDia || diaDe(ms) !== diaDe(Date.now()) ? new Date(ms).toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' }) + ' ' : '') + hora(ms); if (!l) return; const rasc = {}, foco = doc.activeElement && doc.activeElement.dataset ? doc.activeElement.dataset.tx : ''; l.querySelectorAll('textarea').forEach((t) => { rasc[t.dataset.tx] = t.value; });
+      const l = $('dv-lista'), ls = outroDia ? antigas : lista, data = (ms) => (outroDia || diaCal(ms) !== diaCal(Date.now()) ? new Date(ms).toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' }) + ' ' : '') + hora(ms); if (!l) return; const rasc = {}, foco = doc.activeElement && doc.activeElement.dataset ? doc.activeElement.dataset.tx : ''; l.querySelectorAll('textarea').forEach((t) => { rasc[t.dataset.tx] = t.value; });
       l.innerHTML = (erro ? `<div class="dv-c am">${esc(erro)}</div>` : '') + (ls.map((x) => `<div class="dv-c ${x.feita ? 'ok' : 'am'}"><small>${esc(x.mesa)} · ${esc(x.nome || '—')} (${esc(x.ops)}) · ${data(x.at)}</small><p><b>${esc(x.q)}</b></p>${x.sop ? `<small>Respondida pelo SOP: ${esc(x.sop)}</small>` : x.resp ? `<p>${esc(x.resp.texto)}</p><small>${esc(x.resp.nome || x.resp.ops)} (${esc(x.resp.ops)}), ${hora(x.resp.at)}${x.vista ? ' · lida' : ''}</small>` : `<textarea class="form-control" maxlength="600" data-tx="${esc(x.cam)}" placeholder="Escreva a resposta"></textarea><button class="btn btn-primary btn-sm" data-re="${esc(x.cam)}">Responder</button><small data-ms="${esc(x.cam)}"></small>`}</div>`).join('') || `<p style="margin-top:10px">${outroDia ? 'Nenhuma pergunta nesse dia.' : dono ? (vistas ? 'Nenhuma pergunta hoje.' : 'Lendo as perguntas…') : '—'}</p>`);
       l.querySelectorAll('textarea').forEach((t) => { if (rasc[t.dataset.tx]) t.value = rasc[t.dataset.tx]; if (t.dataset.tx === foco) t.focus(); });      // chegou pergunta nova: não perde o que estava escrevendo
     }
