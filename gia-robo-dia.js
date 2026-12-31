@@ -186,12 +186,26 @@
     if (tenta(function () { return localStorage.getItem('giaRoboParou'); }, '') === String(s)) return;
     R().toast('rb-parou', '<b>A leitura do SPX parou às ' + hm(s) + '</b><small>Os números da operação são dessa hora. ' + (/sessão/.test(h.msg) ? 'Entre de novo no SPX no PC da leitura.' : 'Confira o PC da leitura.') + '</small><p>' + bot('GIA_ROBO_DIA.okParou(' + s + ')', 'Entendi') + '</p>');
   }
-  if (doc) { setInterval(function () { tenta(vigia, null); }, 60000); setTimeout(function () { tenta(vigia, null); }, 20000);
+  /* ---------- aviso: TO com problema na descarga (pedido do Giovani, 31/12/2026). O SPX dá a quantidade por carreta (abnormal_unload_quantity), não qual TO: a tela diz isso.
+   * Avisa quando a quantidade sobe numa carreta que está descarregando ou terminou há menos de 30 min. De memória, sem ler o banco. Para quem abre o Descarregamento. */
+  var VPROB = 'giaRoboDescarga';
+  function descarga() {
+    var G = global.GIA_DESC, F = global.GIA_FM, u = tenta(function () { return currentUser; }, null), mg = G && u && tenta(G.merged, null), h = G && tenta(G.health, null); if (!mg || !mg.at || !h || h.parado) return;
+    if (/^(OPERADOR|OPERADOR_CURSO|EXT|EXTERNO)$/.test(u.role || '') || !F || !F.podeVer || !F.podeVer('view-descarga')) return;
+    var a = ag(), v = tenta(function () { return JSON.parse(localStorage.getItem(VPROB) || '{}'); }, {}) || {}, n = {}, l = [];
+    mg.trips.forEach(function (t) { var p = Number(t.prob) || 0, viva = t.d0 > 0 && (!(t.d1 > 0) || a - t.d1 < 30 * MIN); if (!p || !viva) return; n[t.n] = Math.min(v[t.n] || 0, p); if (p > n[t.n]) l.push({ t: t, novo: p - n[t.n], p: p }); });
+    var b = doc.getElementById('rb-desc'), k = l.map(function (x) { return x.t.n + x.p; }).join(); if (!l.length) { if (b) b.remove(); return; } if (b && b.__k === k) return; if (b) b.remove();
+    b = R().toast('rb-desc', '<b>' + (l.length === 1 ? 'TO com problema na descarga' : 'TOs com problema na descarga') + '</b>' + l.slice(0, 4).map(function (x) { return '<div style="margin:8px 0;line-height:1.45"><b style="display:inline">' + esc(x.t.n) + '</b>' + (x.t.doca ? ', doca ' + esc(x.t.doca) : '') + '<br>' + pl(x.p, 'TO com problema', 'TOs com problema') + (x.novo < x.p ? ', ' + nf(x.novo) + ' a mais agora' : '') + '. Descarregadas ' + nf(x.t.desc) + ' de ' + nf(x.t.esp) + '.</div>'; }).join('') + (l.length > 4 ? '<small>E mais ' + pl(l.length - 4, 'carreta', 'carretas') + '.</small>' : '') + '<small>Confira antes de receber: pode virar erro no recebimento. A leitura diz quantas são, não qual TO. Veja no SPX.</small><p>' + bot('GIA_ROBO_DIA.verDesc()', 'Abrir o Descarregamento', 'primary') + bot('GIA_ROBO_DIA.okDesc()', 'Entendi') + '</p>');
+    b.__k = k; b.__v = l.reduce(function (o, x) { o[x.t.n] = x.p; return o; }, n);
+  }
+  function okDesc() { var b = doc.getElementById('rb-desc'); if (!b) return; tenta(function () { localStorage.setItem(VPROB, JSON.stringify(b.__v)); }, null); b.remove(); }
+  if (doc) { setInterval(function () { tenta(vigia, null); }, 60000); setTimeout(function () { tenta(vigia, null); }, 20000); setInterval(function () { tenta(descarga, null); }, 30000);
     var st = doc.createElement('style'); st.textContent = '.rb-c>.ip-fo{margin-top:0}.rb-op{flex-basis:100%}.rb-op>b{font-size:20px!important;line-height:1.35}.rb-et{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:12px}.rb-et>div[role=button]{cursor:pointer}.rb-et>div[role=button]:hover,.rb-et>div[role=button]:focus-visible{border-color:#fb923c}.rb-ec{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.rb-ec strong{font-size:15px}.rb-ec i{font-style:normal;font-size:12.5px;font-weight:700;white-space:nowrap;color:#cbd5e1}.rb-ec i::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#64748b}i.rb-s-and::before{background:#fb923c}i.rb-s-fim::before{background:#22c55e}i.rb-s-par::before,i.rb-s-sem::before{background:#ef4444}.rb-et b{font-size:26px;line-height:1.1}.rb-et p{margin:6px 0 2px;font-size:14px;color:#cbd5e1}.rb-et small{font-size:13px;color:var(--text-muted);line-height:1.45}.rb-bom{color:#86efac!important}.rb-df>small:last-child{text-align:right;white-space:nowrap;line-height:1.5}'; doc.head.appendChild(st); }
 
   global.GIA_ROBO_DIA = {
     html: function (id) { return id === 'roborep' ? telaRep() : telaDia(); }, faixa: faixa, leituras: leituras, modelo: modelo, resumo: resumo, frase: frase, acha: acha, state: S,
     ir: function (v) { if (v === 'robo') return global.GIA_INV.sub('robo'); global.openView(v, '', doc.querySelector('.nav-item[onclick*="' + v + '"]')); },
+    descarga: descarga, okDesc: okDesc, verDesc: function () { okDesc(); this.ir('view-descarga'); },
     verVoltam: function () { R().lista('Voltaram da rota 3 vezes ou mais', voltam()); }, okParou: function (s) { tenta(function () { localStorage.setItem('giaRoboParou', String(s)); }, null); var b = doc.getElementById('rb-parou'); if (b) b.remove(); }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

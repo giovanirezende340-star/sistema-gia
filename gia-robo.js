@@ -142,7 +142,7 @@
   /* a causa em uma frase, com os números */
   function porque(t) {
     var l = Object.keys(t.pq).sort(function (a, b) { return t.pq[b] - t.pq[a]; }), top = l.slice(0, 3).map(function (k) { return k + ' (' + nf(t.pq[k]) + ')'; }).join(', ') + (l.length > 3 ? ' e outros' : '');
-    if (t.id === 'volta') return 'Saíram, voltaram e ninguém bipou de volta. Podem estar no piso ou com o motorista. Motivos: ' + top + '.';
+    if (t.id === 'volta') return 'Saíram, voltaram e ninguém bipou de volta. ' + (S.ps ? 'A contagem não achou: podem estar com o motorista.' : 'Podem estar no piso ou com o motorista.') + ' Motivos: ' + top + '.';
     if (t.id === 'nb') { var np = t.pq['causa não provada'] || 0; return 'O SPX diz que estão no hub, mas a contagem de ' + dm(S.P.cont && S.P.cont.dia) + ' não achou.' + (np ? ' ' + (np === t.br.length ? 'Causa não provada: podem ter saído sem bipe ou não ter sido bipados.' : nf(np) + ' sem causa provada.') : '') + (np < t.br.length ? ' Com pista: ' + nf(t.br.length - np) + '.' : ''); }
     if (t.id === 'perdeu') return 'Perderam a rota: ' + top + '.';
     if (t.id === 'noshow') return nf(t.pac) + ' pacotes. ' + top.charAt(0).toUpperCase() + top.slice(1) + '. O SPX não diz por que não saíram.';
@@ -166,6 +166,19 @@
   function relDono() { S.grava = 0; S.at = 0; S.donoBR = {}; carrega(); }
   function falhou(e) { S.grava = 0; S.msg = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco não aceitou. Seu acesso não permite assumir tarefa.' : 'Sem conexão. Tente de novo.'; redesenha(); }
 
+  /* ---------- quantos em cada grupo (pedido do Giovani, 31/12/2026): no alto de O que fazer e no aviso do começo do dia, das 00:00 às 00:30 ---------- */
+  var GRUPO = [['Liquidação', ['liq', 'trat_liq'], 'Separar para liquidação'], ['Reversa', ['rev', 'trat_rev'], 'Separar para devolução ou volta ao SoC'], ['Endereço errado', ['end', 'trat_end'], 'Separar para corrigir o endereço'], ['STF (confisco)', ['trat_stf'], 'Separar o confisco'], ['Avaria', ['ava', 'trat_ava', 'trat_tic', 'trat_desc'], 'Levar para as tratativas'], ['Outras tratativas', ['exc', 'trat_rota', 'trat_etq', 'trat_out'], 'Levar para as tratativas'], ['Sem rota e fora do planejamento', ['semrota', 'perdeu', 'etq'], 'Separar para a próxima roteirização'], ['Outro hub', ['outro', 'trat_fora'], 'Separar para mandar à estação certa']];
+  function grupos(M) {
+    var R = romaneio(), n = function (id, plan) { var t = M.t[id]; return !t ? 0 : plan && R.size ? t.br.filter(function (x) { return !R.has(x[0]); }).length : t.br.length; };
+    return GRUPO.map(function (g, i) { var pl_ = i === 6, a = 0, b = 0; g[1].forEach(function (k) { a += n(k, pl_); b += n('f_' + k, pl_); });
+      return { t: g[0], fazer: g[2], piso: a, sis: b, semLeitura: /^trat_/.test(g[1][g[1].length - 1]) && !S.L.trat, obs: pl_ && !R.size ? 'sem romaneio neste aparelho para comparar' : '' }; });
+  }
+  function linhasGrupo(M, tri) {
+    return '<ul class="ip-fo">' + grupos(M).map(function (g) { var ob = [tri && g.piso ? g.fazer : '', g.semLeitura ? 'sem leitura das tratativas' : '', !g.semLeitura && g.sis ? 'mais ' + nf(g.sis) + ' só no sistema, fora do piso' : '', g.obs].filter(Boolean).join(' · '); return '<li><span>' + esc(g.t) + (ob ? '<small>' + ob + '</small>' : '') + '</span><b>' + (g.semLeitura && !g.piso ? '—' : nf(g.piso)) + '</b></li>'; }).join('') + '</ul>';
+  }
+  /* a hora de cada fonte: o hub é relido de hora em hora, as tratativas só na varredura */
+  function horas(M) { var a = S.L.trat && S.L.trat.at; return (M.piso ? 'Contagem do piso: ' + dm(S.ct.dia) + ', ' + hm(S.ct.fim) + '. ' : 'Sem a lista da contagem do piso. ') + 'Hub: ' + qd(M.at) + '. Tratativas: ' + (a ? qd(a) : '—') + '.'; }
+
   /* ---------- telas ---------- */
   var aviso = function (t) { return '<div class="rb-av">' + t + '</div>'; };
   var bot = function (f, t, cor) { return '<button type="button" class="btn btn-' + (cor || 'secondary') + ' btn-sm" onclick="' + f + '">' + t + '</button>'; };
@@ -184,6 +197,7 @@
     var M = analisa(); if (!M) return vazio(); if (S.ab) return telaBR(M);
     var vistos = {}, i = 0, C = M.piso, cob = M.l.filter(function (t) { return t.parado && T[t.id].p < 3; }), nPar = cob.reduce(function (s, t) { return s + (t.id === 'noshow' ? 0 : t.parado); }, 0);
     var h = topo(M) + (C ? '' : aviso('Sem a lista de BRs da contagem do piso. Não dá para separar o que está no piso do que não está.')) + '<div class="fm-glass rb-res"><div><b>' + nf(C ? C.agora : null) + '</b> pacotes no piso agora</div><div><b>' + nf(M.n) + '</b> para tratar' + (C ? ' no piso' : '') + '. Cada BR numa tarefa só.</div>' + (nPar ? '<div class="rb-verm"><b>' + nf(nPar) + '</b> parados há ' + PARADO + ' dias ou mais</div>' : '') + (C ? '<small>Contagem de ' + dm(S.ct.dia) + ', terminada às ' + hm(S.ct.fim) + ': ' + nf(C.n) + ' bipados' + (C.saiu ? ', menos ' + nf(C.saiu) + ' que já saíram' : '') + (C.depois ? ', mais ' + nf(C.depois) + ' que o hub recebeu depois' : '') + '.' + (C.ok ? ' Dos que estão no piso, ' + nf(C.ok) + ' já têm rota, TO ou processo.' : '') + '</small>' : '') + '<small>Leitura do hub ' + qd(M.at) + '.</small><div class="rb-bt">' + bot('GIA_ROBO.excel()', 'Baixar em Excel') + bot('GIA_ROBO.copiaTudo()', S.copiou === 'tudo' ? 'Copiado: cole no Google Sheets' : 'Copiar para o Google Sheets') + '</div></div>';
+    h += '<div class="ip-t"><span><b>Quantos em cada grupo</b><small>' + (C ? 'O número é o que está no piso' : 'Sem separar o piso') + '</small></span></div><div class="fm-glass rb-c">' + linhasGrupo(M) + '<small>' + horas(M) + '</small></div>';
     M.l.forEach(function (t) {
       var d = T[t.id], a = andamento(t.id, t), u = d.u || ['BR', 'BRs']; if (!vistos[d.p]) { vistos[d.p] = 1; h += '<div class="ip-t"><span><b>' + PRIO[d.p] + '</b>' + (d.p === 4 && C ? '<small>' + nf(M.fora) + ' BRs só no sistema. Não somam no piso.</small>' : '') + '</span></div>'; } i++;
       h += '<div class="fm-glass rb-c' + (a && a.cobra ? ' rb-cob' : '') + '"><div class="rb-l"><i>' + i + '</i><div class="rb-m"><strong>' + esc(d.t) + '</strong><p>' + esc(porque(t)) + '</p><small' + (t.parado ? ' class="rb-verm"' : '') + '>' + (t.velho ? 'O mais antigo está ' + ha(t.velho) + (t.parado ? ', ' + pl(t.parado, 'parado', 'parados') + ' há ' + PARADO + ' dias ou mais' : '') : 'Todos de hoje') + '</small></div><div class="rb-n"><b>' + nf(t.br.length) + '</b><small>' + (t.br.length === 1 ? u[0] : u[1]) + '</small></div></div>' +
@@ -310,15 +324,25 @@
     }, function () { S.on = false; });
   }
   function mostra(at, P, dono) {
-    if (!P || !P.sit || doc.querySelector('#view-inventario.active #rb-raiz')) return visto(at); tira(); var u = eu(), meu = Object.keys(dono).filter(function (k) { return T[k] && dono[k].ops === String(u.id || u.username || '').slice(0, 30) && ms(dono[k].at) < ms(at); });
+    if (!P || !P.sit || $('rb-inicio') || doc.querySelector('#view-inventario.active #rb-raiz')) return visto(at); tira(); var u = eu(), meu = Object.keys(dono).filter(function (k) { return T[k] && dono[k].ops === String(u.id || u.username || '').slice(0, 30) && ms(dono[k].at) < ms(at); });
     var velhos = Object.keys(P.desde || {}).reduce(function (s, d) { return s + (idade(d) >= PARADO ? Number(P.desde[d]) || 0 : 0); }, 0), b = toast('rb-aviso', '<b>Leitura nova do hub, ' + hm(at) + '</b><small>' + nf(P.sit.v) + ' voltaram da rota e ninguém recebeu.' + (velhos ? ' ' + nf(velhos) + ' estão parados há ' + PARADO + ' dias ou mais.' : '') + '</small>' + (meu.length ? '<small>Você assumiu: ' + esc(meu.map(function (k) { return T[k].t; }).join('; ')) + '. Veja o que falta.</small>' : '') + '<p>' + bot('GIA_ROBO.verAviso()', 'Ver o que fazer', 'primary') + bot('GIA_ROBO.okAviso()', 'Entendi') + '</p>'); b.__at = at;
+  }
+  /* começo do dia: das 00:00 às 00:30, uma vez por dia em cada aparelho. Lê as listas só nessa hora, cada PC num segundo diferente */
+  var INI = 'giaRoboInicio', folga = Math.random() * 50000;
+  function inicio() {
+    var h = new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }), b = $('rb-inicio'), hj = dia(Date.now()), v = ''; if (h >= '00:30') { S.iniAt = 0; return; }
+    try { v = global.localStorage.getItem(INI) || ''; } catch (_) {} if (b || v === hj || S.iniOk === hj || !pode()) return;
+    if (!S.iniAt) { S.iniAt = 1; setTimeout(function () { S.iniAt = 2; inicio(); }, folga); return; } if (S.iniAt < 2) return;
+    carrega(); var M = S.lido && analisa(); if (!M) { if (S.busy) setTimeout(inicio, 5000); return; }
+    var velha = Date.now() - ms(M.at) > 2 * 60 * MIN;
+    tira(); toast('rb-inicio', '<b>Triagem do começo do dia, ' + dm(hj) + '</b><small>' + nf(M.piso ? M.piso.agora : null) + ' pacotes no piso.</small><small><b>Auxiliares: façam agora a triagem destes pacotes.</b> A tarde não faz essa separação.</small>' + linhasGrupo(M, 1) + '<small>' + horas(M) + (velha ? ' <b class="rb-verm">A leitura do hub tem mais de 2 horas.</b>' : '') + '</small><p>' + bot('GIA_ROBO.verInicio()', 'Ver o que fazer', 'primary') + bot('GIA_ROBO.okInicio()', 'Entendi') + '</p>');
   }
   function toast(id, h) {
     var pai = $('aud-avisos'), b = doc.createElement('div'); if (!pai) { pai = doc.createElement('div'); pai.id = 'aud-avisos'; pai.setAttribute('data-gia-no-translate', ''); doc.body.appendChild(pai); }
     b.id = id; b.className = 'aud-toast'; b.style.order = '3'; b.setAttribute('role', 'status'); b.innerHTML = h; pai.appendChild(b); return b;
   }
   var $ = function (i) { return doc.getElementById(i); }, tira = function () { var b = $('rb-aviso'); if (b) b.remove(); }, visto = function (at) { try { global.localStorage.setItem(VISTO, at); } catch (_) {} };
-  if (doc) { setTimeout(escuta, 12000); setInterval(escuta, 60000);
+  if (doc) { setTimeout(escuta, 12000); setInterval(escuta, 60000); setTimeout(inicio, 14000); setInterval(inicio, 60000);
     var st = doc.createElement('style'); st.textContent = '.rb-av{padding:10px 12px;border-radius:12px;margin-bottom:12px;background:rgba(245,158,11,.14);color:#fcd34d;font-size:14px;line-height:1.5}.rb-res{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;font-size:14px}.rb-res>div>b{font-size:24px;margin-right:4px}.rb-res small{color:var(--text-muted);font-size:12.5px}.rb-verm{color:#fca5a5!important}.rb-c{margin-top:10px}.rb-cob{border-color:#ef4444!important}.rb-ok{border-color:#22c55e!important}.rb-l{display:flex;gap:14px;align-items:flex-start}.rb-l>i{font-style:normal;font-weight:800;color:#fb923c;font-size:20px;min-width:22px}.rb-m{flex:1;min-width:0}.rb-c strong{font-size:16px;line-height:1.35}.rb-m p{margin:4px 0;font-size:14px;line-height:1.5;color:#cbd5e1}.rb-m small{font-size:13px;color:var(--text-muted)}.rb-n{text-align:right}.rb-n b{display:block;font-size:28px;line-height:1.1}.rb-n small{font-size:12.5px;color:var(--text-muted)}.rb-bt{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.rb-dono{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1);font-size:14px;line-height:1.5}.rb-nota{font-size:13px;line-height:1.6;color:var(--text-muted);margin:12px 0 0}.rb-txt{white-space:pre-wrap;font-size:14.5px;line-height:1.6}.rb-br button{font-size:15px}.rb-df{align-items:flex-start!important}.rb-df>span:first-child{flex:1}.rb-ab{display:grid;grid-template-columns:auto auto;gap:2px 10px;text-align:right;align-items:baseline;white-space:nowrap}.rb-c .ip-fo small{line-height:1.5}'; doc.head.appendChild(st); }
 
   function telaExtra() { return global.GIA_ROBO_DIA ? global.GIA_ROBO_DIA.html(S.sub) : '<div class="fm-glass">Carregando…</div>'; }
@@ -331,6 +355,7 @@
     copia: function () { var X = S.ab, M = analisa(); if (X && M) copiar((X.id ? (M.t[X.id] || { br: [] }).br : X.l).map(function (x) { return x[0]; }).join('\n'), 'br'); },
     copiaTudo: function () { copiar([CAB.join('\t')].concat(tabela().map(function (x) { return [x[0], x[1], x[2], x[3] ? x[3].split('-').reverse().join('/') : '', x[3] ? idade(x[3]) : '', x[4], x[5], x[6]].map(seg).join('\t'); })).join('\n'), 'tudo'); },
     copiaTexto: function () { copiar(texto(), 'txt'); }, excel: function () { var W = livro(); if (W) global.XLSX.writeFile(W, 'GIA_Inventario_' + dia(Date.now()) + '.xlsx'); else { S.msg = 'A biblioteca de Excel não carregou. Confira a internet e abra de novo.'; redesenha(); } },
+    inicio: inicio, grupos: grupos, verInicio: function () { this.okInicio(); global.openView('view-inventario', 'Inventário', doc.querySelector('[data-inv-nav]')); global.GIA_INV.sub('robo'); }, okInicio: function () { S.iniOk = dia(Date.now()); try { global.localStorage.setItem(INI, S.iniOk); } catch (_) {} var b = $('rb-inicio'); if (b) b.remove(); },
     verAviso: function () { this.okAviso(); global.openView('view-inventario', 'Inventário', doc.querySelector('[data-inv-nav]')); global.GIA_INV.sub('robo'); }, okAviso: function () { var b = $('rb-aviso'); if (b) visto(b.__at); tira(); },
     redesenha: function () { redesenha(); }, tarefa: function (id) { return T[id]; }, pode: pode, toast: toast, lista: function (t, l) { S.ab = { t: t, l: l }; S.max = 60; redesenha(); },
     pronto: function () { return !!analisa(); }, sabe: sabe, conjuntos: conjuntos, varrida: function () { return S.P ? qd(S.P.at) : '—'; }, seg: seg, livro: livro, analisa: analisa, texto: texto, state: S
