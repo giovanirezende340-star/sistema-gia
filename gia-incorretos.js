@@ -255,11 +255,13 @@
     l.ja.sort(function (a, b) { return (a.fechou ? 1 : 0) - (b.fechou ? 1 : 0) || b.det - a.det; }); return l;
   }
   function levarHtml() {
-    if (!S.started || (S.day && S.day !== dayKey())) return '';
-    var l = paraLevar(), v = vtAtual(), velha = v && Date.now() - Date.parse(v.at || 0) > 3 * 60000; if (!l.ja.length && !l.espera) return '';
+    var vazio = function (t) { return '<div class="fm-glass"><div class="fm-gt">Notificações das mesas</div><div style="color:var(--text-muted);font-size:13px">' + t + '</div></div>'; };
+    if (S.day && S.day !== dayKey()) return vazio('A tela Incorretos está aberta em outro dia. Volte para hoje para ver os avisos de agora.');
+    if (!vtAtual()) return vazio('Ainda não há leitura da conferência de hoje.');
+    var l = paraLevar(), v = vtAtual(), velha = v && Date.now() - Date.parse(v.at || 0) > 3 * 60000;
     var um = function (rot, ops, nome, fim) { var m = mesaDe(ops); return '<div style="flex:1;min-width:190px"><div style="font-size:12px;color:#fecaca">' + rot + '</div><div style="font-size:22px;font-weight:800;color:#fde047">' + esc(m ? m.mesa : 'Mesa não informada') + '</div><div style="font-size:14px;color:#fff">' + esc(nome || 'sem nome no SPX') + ' · OPS ' + esc(normOps(ops) || '—') + fim + '</div></div>'; };
-    return '<div class="fm-glass" style="margin-bottom:14px"><div class="fm-gt">Pacotes errados para levar' + (l.ja.length ? ' (' + l.ja.length + ')' : '') + '</div>' +
-      '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Bipados na mesa errada. Pegue na mesa que bipou e leve para a mesa da rota certa.' + (velha ? ' A leitura do SPX parou às ' + hhmm(Date.parse(v.at || 0)) + '.' : '') + '</div>' +
+    return '<div class="fm-glass" style="margin-bottom:14px"><div class="fm-gt">Notificações das mesas: pacotes para levar' + (l.ja.length ? ' (' + l.ja.length + ')' : '') + '</div>' +
+      '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Bipados na rota errada, por erro de sorting ou de etiqueta. Pegue na mesa que bipou e leve para a mesa da rota certa.' + (velha ? ' A leitura do SPX parou às ' + hhmm(Date.parse(v.at || 0)) + '.' : '') + '</div>' +
       (l.ja.slice(0, S.levarTudo ? 200 : 6).map(function (o) {
         return '<div style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;border:1px solid #ef4444;background:rgba(127,29,29,.55);border-radius:12px;padding:12px 14px;margin-top:8px">' + um('Pegar na', o.r.ops, o.r.nome, '') + um('Levar para', o.rc.ops, o.rc.nome, ' · rota ' + esc(o.certa)) +
           '<div style="min-width:170px;font-size:13px;color:#fff"><b>' + esc(o.r.br) + '</b><br>' + (o.fechou ? 'Rota finalizada: leve logo' : 'Rota ainda aberta') + '</div><button class="btn btn-success btn-sm" onclick="this.disabled=true;giaIncAct(\'' + esc(o.key) + '\',\'peguei\')">Levei</button></div>';
@@ -268,7 +270,8 @@
       (l.espera ? '<div style="font-size:12px;color:var(--text-muted);margin-top:10px">Mais ' + l.espera + ' esperando a rota certa abrir.</div>' : '') + '</div>';
   }
   function levar() { S.levarH = levarHtml(); return '<div id="inc-levar">' + S.levarH + '</div>'; }
-  function renderLevar() { var e = $('inc-levar'); if (!e) return; var h = levarHtml(); if (h !== S.levarH) { S.levarH = h; e.innerHTML = h; } }
+  function levarN() { var n = vtAtual() && (!S.day || S.day === dayKey()) ? paraLevar().ja.length : 0; return n ? ' (' + n + ')' : ''; }
+  function renderLevar() { var c = $('inc-levar-n'), t = c && levarN(); if (c && c.textContent !== t) c.textContent = t; var e = $('inc-levar'); if (!e) return; var h = levarHtml(); if (h !== S.levarH) { S.levarH = h; e.innerHTML = h; } }
 
   function renderAll() { try { renderLevar(); } catch (e) { console.warn('[GIA-INC]', e); } try { renderLeader(); } catch (e) { console.warn('[GIA-INC]', e); } try { renderMesaCards(); } catch (e) { console.warn('[GIA-INC]', e); } }
 
@@ -296,5 +299,5 @@
     setInterval(function () { try { publishMesa(); } catch (_) {} }, 10 * 60000);           // sinal de vida do login da mesa
     setInterval(function () { try { var s = $(VIEW); if (s && s.classList.contains('active')) renderLeader(); renderMesaCards(); renderLevar(); } catch (_) {} }, 10000);
   }
-  global.GIA_INC = { derive: derive, state: S, setDiag: function (v) { S.openDiag = !!v; }, normOps: normOps, publishMesa: publishMesa, tick: tick, renderAll: renderAll, levar: levar, levarTudo: function () { S.levarTudo = !S.levarTudo; renderLevar(); } };
+  global.GIA_INC = { derive: derive, state: S, setDiag: function (v) { S.openDiag = !!v; }, normOps: normOps, publishMesa: publishMesa, tick: tick, renderAll: renderAll, levar: levar, levarN: levarN, levarTudo: function () { S.levarTudo = !S.levarTudo; renderLevar(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

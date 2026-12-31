@@ -701,12 +701,18 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
       cartao(fim ? T.fic : T.ab, fim ? 'Ficaram como backlog' : 'Ainda não saíram', fim ? 'Atribuídos, mas não chegaram ao motorista a tempo.' : 'O total do dia fecha na varredura das 20:00.', fim ? '' : 'Levar para a mesa da rota.', cl('aaFic', fim ? T.fic : T.ab), 'warn')], '', 'Saíram e ' + (fim ? 'ficaram' : 'ainda não saíram') + ' somam os atribuídos') +
       (T.furo > 10 ? nota('O PC do LM ficou ' + (T.furo >= 60 ? Math.floor(T.furo / 60) + ' h ' + (T.furo % 60 ? T.furo % 60 + ' min' : '') : T.furo + ' min') + ' sem ler o auto add neste dia. Pode faltar pacote no total.') : '') + '<div style="height:14px"></div>' + aaPorGaiola();
   }
+  /* uma tela, duas abinhas (pedido do Giovani, 30/12/2026): o auto add e os avisos de pacote errado das mesas, que são de gia-incorretos.js */
+  function abasVoltas() {
+    if (!global.GIA_INC || !GIA_INC.levar) return ''; var m = S.vAba === 'mesas', b = function (id, t, on) { return '<button type="button" role="tab" aria-selected="' + on + '"' + (on ? ' class="on"' : '') + ' onclick="GIA_INV_PISO.abaVoltas(\'' + id + '\')">' + t + '</button>'; };
+    return '<div class="gia-abas" role="tablist">' + b('auto', 'Auto add', !m) + b('mesas', 'Notificações das mesas<span id="inc-levar-n">' + GIA_INC.levarN() + '</span>', m) + '</div>';
+  }
   function telaVoltas() {
+    var abas = abasVoltas(); if (abas && S.vAba === 'mesas') return abas + GIA_INC.levar();
     var r = S.rua, m = r && r.motivos || {}, gr = {}; Object.keys(m).forEach(function (k) { var g = motivo(k)[1]; gr[g] = (gr[g] || 0) + m[k]; });
     var vz = '<p style="color:var(--text-muted);font-size:12px">Nenhum insucesso lido hoje.</p>';
     var P = S.pend, pm = P && P.mot || {};
     aaVivo();
-    return (global.GIA_INC && GIA_INC.levar ? GIA_INC.levar() : '') + autoAdd() + '<div class="ip-g">' + C.naoRecebido() + C.endereco() + C.insucesso() + '</div>' + graficos([grafico('De onde vem o insucesso', r, function () { return maior(gr).length ? V().donut(maior(gr).map(function (k) { return { l: k === 'Conferir' ? 'Conferir (regra a definir)' : k, v: gr[k], c: GCOR[k] }; }), 'voltaram') : vz; }),
+    return abas + autoAdd() + '<div class="ip-g">' + C.naoRecebido() + C.endereco() + C.insucesso() + '</div>' + graficos([grafico('De onde vem o insucesso', r, function () { return maior(gr).length ? V().donut(maior(gr).map(function (k) { return { l: k === 'Conferir' ? 'Conferir (regra a definir)' : k, v: gr[k], c: GCOR[k] }; }), 'voltaram') : vz; }),
       grafico('Motivo dos que não foram recebidos', P, function () { return maior(pm).length ? barras(maior(pm).slice(0, 10).map(function (k) { var x = motivo(k); return [x[0], pm[k], GCOR[x[1]], x[1]]; })) : '<p style="color:var(--text-muted);font-size:12px">Nenhum.</p>'; }),
       grafico('Motivo do insucesso hoje', r, function () { return maior(m).length ? barras(maior(m).map(function (k) { var x = motivo(k); return [x[0], m[k], GCOR[x[1]], x[1]]; })) : vz; })]) + nota((r ? 'Lido ' + quando(r.at) + '. ' : '') + 'O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');
   }
@@ -787,6 +793,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     peca: peca, barras: barras, motivo: motivo,
     html: function (id) { try { carrega(); } catch (_) { S.busy = false; } return semLeitura() + TELA[id](); },
     aoMudar: function (f) { redesenha = f; },
+    abaVoltas: function (a) { S.vAba = a; redesenha(); },
     /* lista de roteirizar: mesma tela cheia, com os BRs do dia escolhido */
     abrePool: function (d, cat, titulo) { ABRE.pool = [titulo, ['@' + d + '/' + cat]]; this.abre('pool'); },
     dona: dona,
