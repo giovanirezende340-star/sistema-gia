@@ -10,7 +10,7 @@
   var NOME = { receb: 'Recebido no dia', rotas: 'Rotas conferidas', pacotes: 'Pacotes conferidos', faltantes: 'Faltantes nas rotas', incorretos: 'Pacotes incorretos', carretas: 'Carretas descarregadas', carretasPac: 'Pacotes das carretas descarregadas',
     xpt: 'Pacotes em TO de XPT', xptSaiu: 'XPT que já saiu', piso: 'Rotas que não saíram', backlog: 'Backlog bipado', hub: 'Pacotes no hub inteiro', trat: 'Tratativas abertas', tickets: 'Tickets de avaria não resolvidos', liqSoc: 'Liquidação enviada ao SoC em 7 dias', onhold: 'On hold com recebimento pendente', tratDia: 'Registros de tratativa no dia', semRota: 'Recebidos sem rota', noPiso: 'O que ficou no piso', tos: 'TOs para o SoC', tosPac: 'Pacotes em TO para o SoC', autoadd: 'Auto add atribuídos no dia' };
   var MOD = { inv: 'Inventário', aud: 'Gestão de Auditoria', prod: 'Produtividade', rep: 'Reporte de turno' };
-  var S = { v: null, on: false, aberto: false, avisa: null, ped: null, and: null, mod: {}, abMod: {}, pede: false, erro: '' };
+  var S = { v: null, on: false, leu: {}, aberto: false, avisa: null, ped: null, and: null, mod: {}, abMod: {}, pede: false, erro: '' };
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, nf = function (n) { return Number(n).toLocaleString('pt-BR'); };
   var hora = function (v) { var t = typeof v === 'number' ? v : Date.parse(v || 0); return t ? new Date(t).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' }) : '—'; };
   var hoje = function () { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' }); };
@@ -18,7 +18,7 @@
     if (redesenha) S.avisa = redesenha;
     if (S.on) return; var d; try { d = global.firebase && global.firebase.apps && global.firebase.apps.length ? global.firebase.database() : null; } catch (_) {} if (!d) return;
     S.on = true;
-    [['ped', 'giaFm/lmVarrPedido'], ['and', 'giaFm/lmPend/andamento'], ['mod', 'giaFm/lmPend/confMod']].forEach(function (x) { d.ref(x[1]).on('value', function (s) { S[x[0]] = s.val() || (x[0] === 'mod' ? {} : null); if (S.avisa) S.avisa(); poe(); }, function () {}); });
+    [['ped', 'giaFm/lmVarrPedido'], ['and', 'giaFm/lmPend/andamento'], ['mod', 'giaFm/lmPend/confMod']].forEach(function (x) { d.ref(x[1]).on('value', function (s) { S.leu[x[0]] = 1; S[x[0]] = s.val() || (x[0] === 'mod' ? {} : null); if (S.avisa) S.avisa(); poe(); }, function () {}); });
     d.ref('giaFm/lmPend/conf').on('value', function (s) { S.v = s.val() || null; if (S.avisa) S.avisa(); }, function () { S.on = false; });
   }
   /* o motivo vem do SPX ou da extensão; aqui vira frase */
@@ -69,9 +69,10 @@
     if (pronta) { r.st = 'ok'; r.at = ms(C.at); r.nao = (C.itens || []).filter(function (i) { return !i.ok; }).map(function (i) { return NOME[i.k] || i.k; }); }
     return r;
   }
-  function pede(mod) {
-    var ehRep = mod === 'rep', d; try { d = global.firebase.database(); } catch (_) {} if (!d || !(ehRep ? fechaTurno() : admin()) || S.pede || (ehRep ? rep().st === 'indo' || espera() && !correndo() : espera())) return Promise.resolve(false);
-    S.pede = true; S.erro = ''; poe(); if (ehRep && S.avisa) S.avisa(); var u = currentUser, por = String(u.name || u.username || u.id || '').slice(0, 60), b = 'giaFm/lmVarrPedido/';
+  /* auto: o robô do Inventário (pedido do Giovani, 31/12/2026) pede sozinho, no lugar de alguém tocar no botão. Quem decide a hora é rele(), em gia-robo-dia.js */
+  function pede(mod, auto) {
+    var ehRep = mod === 'rep', d; try { d = global.firebase.database(); } catch (_) {} if (!d || !(ehRep || auto ? fechaTurno() : admin()) || S.pede || (ehRep ? rep().st === 'indo' || espera() && !correndo() : espera())) return Promise.resolve(false);
+    S.pede = true; S.erro = ''; poe(); if (ehRep && S.avisa) S.avisa(); var u = currentUser, por = auto ? 'Robô do G.ia' : String(u.name || u.username || u.id || '').slice(0, 60), b = 'giaFm/lmVarrPedido/';
     /* um campo por vez, a hora por último: a extensão só age quando vê a hora nova */
     return d.ref(b + 'mod').set(MOD[mod] ? mod : '').then(function () { return d.ref(b + 'por').set(por); }).then(function () { return d.ref(b + 'at').set(firebase.database.ServerValue.TIMESTAMP); }).then(function () { S.pede = false; poe(); return true; })
       .catch(function (e) { S.pede = false; S.erro = /permission/i.test(String(e && (e.code || e.message))) ? 'O banco não aceitou o pedido. Entre de novo no G.ia e tente outra vez.' : 'Sem conexão com o banco. Tente de novo.'; poe(); return false; });
@@ -99,6 +100,6 @@
     });
   }
   if (global.document && global.document.getElementById) setInterval(function () { if (!global.document.hidden) poe(); }, 3000);
-  global.GIA_VARR = { rep: rep, painel: painel, barra: barra, botao: botao, pede: pede, espera: espera, andando: andando, estado: S,
+  global.GIA_VARR = { rep: rep, painel: painel, barra: barra, botao: botao, pede: pede, espera: espera, andando: andando, liga: liga, podeAuto: fechaTurno, feito: function (mod) { liga(); return quadro(S.mod[mod], !!S.abMod[mod], "abre('" + mod + "')", 'O que a releitura corrigiu, '); }, estado: S,
     abre: function (m) { if (m) { S.abMod[m] = !S.abMod[m]; poe(); } else S.aberto = !S.aberto; if (S.avisa) S.avisa(); } };
 })(typeof window !== 'undefined' ? window : globalThis);
