@@ -197,8 +197,9 @@
     if (i.ok === 2) return 'A releitura ainda está andando.';
     if (i.ok !== 1 || i.d == null) { var m = String(i.m || ''); return 'Não deu para ler: ' + (/permiss|100301007/i.test(m) ? 'este login do SPX não abre esse dado.' : /retcode|HTTP|\/api\//i.test(m) ? 'o SPX recusou a consulta.' : esc(m || 'o SPX não respondeu') + '.') + ' O G.ia ficou com o número anterior.'; }
     if (i.a == null) return 'O G.ia ainda não tinha esse número. Entrou agora.'; if (i.a === i.d) return '';
-    var min = i.fu.reduce(function (s, f) { return s + (f[1] - f[0]); }, 0) / MIN;
-    return (min >= 1 ? 'Causa provável: a extensão ficou ' + pl(Math.round(min), 'minuto', 'minutos') + ' sem ler nesse dia (' + i.fu.slice(-3).map(function (f) { return hm(f[0]) + ' às ' + hm(f[1]); }).join(', ') + ').' : 'Causa não provada. O número pode só ter mudado no SPX entre uma leitura e outra.') + ' Já corrigido.';
+    /* só a parada que terminou até 30 min antes da releitura explica: depois disso a leitura ao vivo já se corrigiu sozinha */
+    var fu = i.fu.filter(function (f) { return f[0] <= ms(i.at) && ms(i.at) - f[1] <= 30 * MIN; }), min = fu.reduce(function (s, f) { return s + (f[1] - f[0]); }, 0) / MIN, pouco = i.a > 0 && Math.abs(i.d - i.a) <= Math.max(5, i.a * 0.03);
+    return (min >= 1 ? 'Causa provável: a extensão ficou ' + pl(Math.round(min), 'minuto', 'minutos') + ' sem ler pouco antes (' + fu.slice(-3).map(function (f) { return hm(f[0]) + ' às ' + hm(f[1]); }).join(', ') + ').' : pouco ? 'Diferença pequena: deve ter mudado no SPX entre uma leitura e outra.' : 'Causa não provada. O número pode só ter mudado no SPX entre uma leitura e outra.') + ' Já corrigido.';
   }
   function telaSpx() {
     var M = analisa(); if (!M) return vazio(); if (S.ab) return telaBR(M); var I = itens(), dif = I.l.filter(function (i) { return i.ok !== 1 || i.a !== i.d; }), ig = I.l.length - dif.length, R = romaneio(), h = topo(M);
