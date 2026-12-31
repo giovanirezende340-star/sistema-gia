@@ -184,6 +184,8 @@
   function horas(M) { var a = S.L.trat && S.L.trat.at; return (M.piso ? 'Contagem do piso: ' + dm(S.ct.dia) + ', ' + hm(S.ct.fim) + '. ' : 'Sem a lista da contagem do piso. ') + 'Hub: ' + qd(M.at) + '. Tratativas: ' + (a ? qd(a) : '—') + '.'; }
 
   /* ---------- telas ---------- */
+  /* o anel e o que o robô sabe (gia-robo-mente.js). Falhou ou não carregou: a tela segue sem eles */
+  var mente = function (f, x) { var G = global.GIA_ROBO_MENTE; try { return G ? G[f](x) : ''; } catch (_) { return ''; } };
   var aviso = function (t) { return '<div class="rb-av">' + t + '</div>'; };
   var bot = function (f, t, cor) { return '<button type="button" class="btn btn-' + (cor || 'secondary') + ' btn-sm" onclick="' + f + '">' + t + '</button>'; };
   function vazio() {
@@ -242,7 +244,7 @@
   var encam = function (M) { return [[M.ok.rota, 'já estão em rota'], [M.ok.to, 'já estão em TO'], [M.ok.mesa, 'a mesa da rota certa ainda vai buscar'], [M.ok.saiu, 'contados no piso, já saíram do hub'], [M.ok.proc, 'já processados quando foram bipados']].filter(function (x) { return x[0]; }); };
   var resolvidas = function (M) { return Object.keys(S.dono).map(function (k) { var a = T[k] && !M.t[k] && andamento(k, null); return a && a.nova && dia(ms(a.o.at)) === dia(Date.now()) ? [k, a] : null; }).filter(Boolean); };
   function telaFazer() {
-    var M = analisa(); if (!M) return vazio(); if (!global.GIA_VIZ) return '<div class="fm-glass">Carregando…</div>';
+    var M = analisa(); if (!M) return vazio() + (S.erro || S.lido && !(S.P && S.lAt !== S.P.at) ? '' : mente('carregando')); if (!global.GIA_VIZ) return '<div class="fm-glass">Carregando…</div>';
     var C = M.piso, nPar = M.l.reduce(function (s, t) { return s + (t.id === 'noshow' || T[t.id].p > 2 ? 0 : t.parado); }, 0), blc = function (t, d, l) { l = l.join(''); return l ? '<div class="ip-t"><span><b>' + t + '</b><small>' + d + '</small></span></div><div class="ip-g">' + l + '</div>' : ''; }, de = function (b) { return CATS.filter(function (c) { return c[3] === b; }).map(function (c) { return cartaoCat(M, c); }); };
     var ok = encam(M).reduce(function (s, x) { return s + x[0]; }, 0), rs = resolvidas(M);
     return topo(M) + (C ? '' : aviso('Sem a lista de BRs da contagem do piso. Não dá para separar o que está no piso do que não está.')) + '<div class="fm-glass rb-res"><div><b>' + nf(C ? C.agora : null) + '</b> pacotes no piso agora</div><div><b>' + nf(M.n) + '</b> para tratar' + (C ? ' no piso' : '') + '</div>' + (nPar ? '<div class="rb-verm"><b>' + nf(nPar) + '</b> parados há ' + PARADO + ' dias ou mais</div>' : '') + '<small>' + (C ? 'Contagem de ' + dm(S.ct.dia) + ', ' + hm(S.ct.fim) + ': ' + nf(C.n) + ' bipados' + (C.saiu ? ', menos ' + nf(C.saiu) + ' que saíram' : '') + (C.depois ? ', mais ' + nf(C.depois) + ' que chegaram depois' : '') + '. ' : '') + 'Hub lido ' + qd(M.at) + '.</small><div class="rb-bt">' + bot('GIA_ROBO.excel()', 'Baixar em Excel') + bot('GIA_ROBO.copiaTudo()', S.copiou === 'tudo' ? 'Copiado: cole no Google Sheets' : 'Copiar para o Google Sheets') + '</div></div>' +
@@ -304,7 +306,7 @@
     h += '<div class="ip-t"><span><b>Número por número</b><small>' + (I.l.length ? pl(ig, 'igual', 'iguais') + ' nos dois · ' + pl(dif.length, 'diferente ou sem leitura', 'diferentes ou sem leitura') : '') + '</small></span></div>';
     h += !I.l.length ? '<div class="fm-glass rb-c">Sem comparação gravada. Ela vem junto com a varredura.</div>' : dif.length ? '<div class="fm-glass rb-c"><ul class="ip-fo">' + dif.map(function (i) { return '<li class="rb-df"><span>' + esc(NOME[i.k] || i.k) + '<small>' + motivoDif(i) + ' Lido ' + qd(i.at) + '.</small></span><span class="rb-ab"><small>G.ia tinha</small><b>' + nf(i.a) + '</b><small>SPX</small><b>' + nf(i.ok === 1 ? i.d : null) + '</b></span></li>'; }).join('') + '</ul></div>' : '<div class="fm-glass rb-c">Todos os números relidos estão iguais ao SPX.</div>';
     var fu = I.furos.length ? '<p class="rb-nota">Hoje a extensão ficou sem ler: ' + I.furos.slice(-6).map(function (f) { return hm(f[0]) + ' às ' + hm(f[1]); }).join(', ') + '.</p>' : '';
-    return h + fu + '<p class="rb-nota">Para comparar com um arquivo baixado do SPX, use a aba Planilhas.</p>';
+    return h + fu + mente('caminhos') + '<p class="rb-nota">Para comparar com um arquivo baixado do SPX, use a aba Planilhas.</p>';
   }
   /* romaneio que já está na memória da página: BR → onda, gaiola e AT. Montado só quando uma aba do robô precisa e quando o arquivo muda */
   var RM = { k: [], v: new Map() };
@@ -406,7 +408,7 @@
   var TELA = { robo: telaFazer, robospx: telaSpx, roboplan: function () { return global.GIA_ROBO_PLAN ? global.GIA_ROBO_PLAN.html() : '<div class="fm-glass">Carregando…</div>'; }, robofecha: telaFecha, robodia: telaExtra, roborep: telaExtra };
   global.GIA_ROBO = {
     tem: function (id) { return !!TELA[id]; }, aoMudar: function (f) { redesenha = function () { f(); if (global.GIA_VIZ) global.GIA_VIZ.atualiza('robo'); }; },
-    html: function (id) { if (S.sub !== id) { S.sub = id; S.ab = null; S.max = 60; } try { carrega(); } catch (_) { S.busy = false; } if (global.GIA_VIZ && !S.reg) { S.reg = 1; global.GIA_VIZ.registra('robo', detalhe); } return '<div id="rb-raiz">' + (S.ab && /^robo(dia|rep)$/.test(id) ? telaBR(analisa()) : TELA[id]()) + '</div>'; },
+    html: function (id) { if (S.sub !== id) { S.sub = id; S.ab = null; S.max = 60; } try { carrega(); } catch (_) { S.busy = false; } if (global.GIA_VIZ && !S.reg) { S.reg = 1; global.GIA_VIZ.registra('robo', function (id) { var d = detalhe(id); if (d && !S.ab) d.corpo += mente('saiba', id); return d; }); } return '<div id="rb-raiz">' + (S.ab && /^robo(dia|rep)$/.test(id) ? telaBR(analisa()) : TELA[id]()) + '</div>'; },
     abre: function (id) { if (!doc.getElementById('gx-tela')) global.GIA_VIZ.abre('robo:' + catDe(id)); S.ab = { id: id }; S.max = 60; redesenha(); }, cats: function () { var M = analisa(); return CATS.map(function (c) { return [c[0], resumoCat(M, c).n, c[3]]; }); }, parcel: function () { return parcel(analisa()); }, dif: function (k) { S.ab = { t: S.dif[k][0], l: S.dif[k][1] }; S.max = 60; redesenha(); }, fecha: function () { S.ab = null; redesenha(); }, mais: function () { S.max += 100; redesenha(); },
     assume: assume, solta: solta, copiar: copiar,
     copia: function () { var X = S.ab, M = analisa(); if (X && M) copiar((X.id ? (M.t[X.id] || { br: [] }).br : X.l).map(function (x) { return x[0]; }).join('\n'), 'br'); },
