@@ -247,14 +247,25 @@
   function paraLevar() {
     var vt = vtAtual(), t = Date.now(), l = { ja: [] };
     all().forEach(function (o) {
+      juntaAud(o); if (o.saiu) return;
       var r = o.r, f = o.rc && Number(o.rc.fim) * 1000 || 0;
       if (!o.certa || !o.rc || r.peguei || r.salvamento || (r.resultado && r.resultado.tipo === 'BUSCADO') || (o.rc.status > 1 && normOps(o.rc.ops) === normOps(r.ops))) return;
       if (vt && r.vt && vt.vt && r.vt !== vt.vt && (r.rotaCertaSpx || !r.rotaCertaAt)) return;      // a gaiola se repete na outra onda
       if (o.rc.status === 4 && t - Math.max(f, Math.min(o.det, t)) >= 10 * 60000) return;
-      o.est = o.rc.status === 4 ? 1 : o.rc.status === 2 ? 0 : 2; l.ja.push(poe(o, o.rc.at));
+      o.est = o.rc.status === 4 ? 1 : o.rc.status === 2 ? 0 : 2; o.lida = Math.max(o.rc.t || 0, o.audT || 0); l.ja.push(poe(o, o.rc.at));
     });
     l.ja.sort(ordem); return l;
   }
+  /* a leitura das mesas (vtRotas) para quando o PC dela desliga; a da conferência (lmAud) pode saber mais: vale a etapa mais adiantada.
+     Em 30/12/2026 a G-10 apareceu "Aguardando conferência" às 20:57 sem ter sido isso: fechou e o carro saiu às 08:33, e só a lmAud sabia. */
+  function juntaAud(o) {
+    var c = o.rc, a = c && S.aud && S.aud[String(c.at || '').toUpperCase()]; if (!a) return o;
+    o.saiu = !!a.sai; o.audT = Date.parse(S.audEm || 0) || 0;
+    if (Number(a.s) > Number(c.status)) o.rc = { t: c.t, at: c.at, g: c.g, status: Number(a.s), ops: a.o, nome: a.n, fim: a.t1 };
+    return o;
+  }
+  /* rota sem leitura há mais de 10 min: o cartão diz a hora da última, em vez de afirmar como a rota está agora */
+  function semLeitura(o) { return o.est !== 1 && o.lida && Date.now() - o.lida > 10 * 60000 ? hhmm(o.lida) : ''; }
   /* est 0 conferindo agora · 1 já conferida · 2 aguardando conferência. No topo, a que está quase fechando; no fim, a que espera */
   function poe(o, at) { o.q = o.est ? null : quanto(at); o.quase = !!o.q && o.q.falta <= QUASE; return o; }
   function ordem(a, b) { return (b.quase ? 1 : 0) - (a.quase ? 1 : 0) || (a.quase ? a.q.falta - b.q.falta : 0) || a.est - b.est || b.det - a.det; }
@@ -285,14 +296,14 @@
     return t - L.v[o.key] < NOVO;
   }
   /* um pacote para levar, igual nas duas abinhas: rota e mesa bem grandes, nomes em letra pequena */
-  var CEL = function (rot, grande, peq, menor) { return '<div style="flex:1;min-width:' + (rot === 'Rota' ? 110 : 190) + 'px' + (rot === 'Rota' ? ';flex:0 0 auto' : '') + '"><div style="font-size:12px;color:#fecaca">' + rot + '</div><div style="font-size:' + (menor || 34) + 'px;line-height:1.15;font-weight:800;color:#fde047' + (rot === 'Rota' ? ';white-space:nowrap' : '') + '">' + grande + '</div><div style="font-size:13px;color:#fff">' + peq + '</div></div>'; };
+  var CEL = function (rot, grande, peq, menor) { return '<div style="flex:1;min-width:' + (rot === 'Rota' ? '110px' : /^GAIOLA/.test(grande) ? 'min(260px,100%)' : '190px') + (rot === 'Rota' ? ';flex:0 0 auto' : '') + '"><div style="font-size:12px;color:#fecaca">' + rot + '</div><div style="font-size:' + (menor ? menor + 'px' : 'min(34px,7.6vw)') + ';line-height:1.15;font-weight:800;color:#fde047;white-space:nowrap">' + grande + '</div><div style="font-size:13px;color:#fff">' + peq + '</div></div>'; };
   var pessoa = function (nome, ops) { return esc(nome || 'sem nome no SPX') + ' · OPS ' + esc(normOps(ops) || '—'); };
   function cartaoLevar(modo, o, g, peq, meio, dest, botao) {
-    var novo = ehNovo(modo, o), falta = o.q ? (o.q.falta === 1 ? 'falta 1 pacote' : 'faltam ' + o.q.falta + ' pacotes') : '', quem = String(dest.nome || '').trim().split(/\s+/)[0] || 'OPS ' + normOps(dest.ops);
+    var velha = semLeitura(o), novo = ehNovo(modo, o), falta = o.q ? (o.q.falta === 1 ? 'falta 1 pacote' : 'faltam ' + o.q.falta + ' pacotes') : '', quem = String(dest.nome || '').trim().split(/\s+/)[0] || 'OPS ' + normOps(dest.ops);
     return '<div style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;border:' + (o.quase ? '3px solid #facc15' : o.est === 2 ? '1px solid #64748b' : '1px solid #ef4444') + ';background:' + (o.est === 2 ? 'rgba(30,41,59,.7)' : 'rgba(127,29,29,.55)') + ';border-radius:12px;padding:12px 14px;margin-top:8px">' +
       (o.quase ? '<div style="flex:1 0 100%;font-size:22px;font-weight:800;color:#fff">Leve primeiro: ' + esc(quem) + ' está quase fechando a ' + esc(g) + ', <span class="inc-pisca" style="color:#fde047">' + (o.q.falta ? falta : 'todos bipados') + '</span></div>' : '') +
       CEL('Rota', '<span' + (novo || o.quase ? ' class="inc-pisca"' : '') + '>' + esc(g || '—') + '</span>', (novo ? '<b>NOVO</b> · ' : '') + peq) + meio +
-      (o.est === 2 ? CEL('Aguardando conferência', 'GAIOLA ' + esc(g || '—'), 'Levar na gaiola da rota. Quando uma mesa abrir, aparece aqui.') : CEL(o.est ? 'Rota já conferida, levar logo para' : 'Conferindo agora, levar para', dest.mesa ? esc(dest.mesa.toUpperCase()) : 'Mesa não informada', pessoa(dest.nome, dest.ops), dest.mesa ? 0 : 18)) +
+      (o.est === 2 ? CEL(velha ? 'Aguardava conferência às ' + velha : 'Aguardando conferência', 'GAIOLA ' + esc(g || '—'), velha ? 'Sem leitura da rota desde então. Confira se ela ainda está no piso antes de levar.' : 'Levar na gaiola da rota. Quando uma mesa abrir, aparece aqui.') : CEL(o.est ? 'Rota já conferida, levar logo para' : velha ? 'Conferia às ' + velha + ', sem leitura depois' : 'Conferindo agora, levar para', dest.mesa ? esc(dest.mesa.toUpperCase()) : 'Mesa não informada', pessoa(dest.nome, dest.ops), dest.mesa ? 0 : 18)) +
       '<div style="min-width:170px;font-size:13px;color:#fff"><b>' + esc(o.br) + '</b>' + (o.q ? '<br>' + falta + ' às ' + hhmm(o.q.em) : '') + '</div>' + botao + '</div>';
   }
   function moldura(titulo, sub, l, um, vazio, fim) {
@@ -302,14 +313,16 @@
       (l.length > TELA ? '<button class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_INC.levarTudo()">' + (S.levarTudo ? 'Mostrar menos' : 'Ver os ' + l.length) + '</button>' : '') + (fim ? '<div style="font-size:12px;color:var(--text-muted);margin-top:10px">' + fim + '</div>' : '') + '</div>';
   }
   var parou = function () { var v = vtAtual(), t = v && Date.parse(v.at || 0); return t && Date.now() - t > 3 * 60000 ? ' A leitura da conferência no SPX parou às ' + hhmm(t) + '.' : ''; };
+  /* mesa pelo login; sem login, a mesa que o SPX informou para a rota dessa mesma pessoa */
+  function mesaSpx(ops, at) { var a = S.aud && S.aud[String(at || '').toUpperCase()]; return mesaDe(ops) || (a && a.ms && normOps(a.o) === normOps(ops) ? { mesa: String(a.ms) } : null); }
   function levarHtml() {
     if (S.levarModo === 'aa') return aaHtml();
     var T = 'Notificações das mesas: pacotes para levar', vz = function (t) { return moldura(T, '', [], null, t); };
     if (S.day && S.day !== dayKey()) return vz('A tela Incorretos está aberta em outro dia. Volte para hoje para ver os avisos de agora.');
     if (!vtAtual()) return vz('Ainda não há leitura da conferência de hoje.');
     return moldura(T, 'Bipados na rota errada, por erro de sorting ou de etiqueta. Pegue na gaiola de erros da mesa que bipou.' + parou(), paraLevar().ja, function (o) {
-      var de = mesaDe(o.r.ops), para = mesaDe(o.rc.ops); o.br = o.r.br;
-      return cartaoLevar('mesas', o, o.certa, 'bipado na ' + esc(o.r.achadoEm || '—'), CEL('Pegar na gaiola de erros da', de ? esc(de.mesa.toUpperCase()) : 'Mesa não informada', pessoa(o.r.nome, o.r.ops), de ? 0 : 18), { mesa: para && para.mesa, nome: o.rc.nome, ops: o.rc.ops },
+      var de = mesaSpx(o.r.ops, o.r.at), para = mesaSpx(o.rc.ops, o.rc.at); o.br = o.r.br;
+      return cartaoLevar('mesas', o, o.certa, 'bipado na ' + esc(o.r.achadoEm || '—') + (o.det ? ' às ' + hhmm(o.det) : ''), CEL('Pegar na gaiola de erros da', de ? esc(de.mesa.toUpperCase()) : 'Mesa não informada', pessoa(o.r.nome, o.r.ops), de ? 0 : 18), { mesa: para && para.mesa, nome: o.rc.nome, ops: o.rc.ops },
         botaoLevei('mesas', o.key, o.est));
     }, 'Nenhum para levar agora.', '') + desfazer('mesas');
   }
@@ -318,12 +331,12 @@
      Rota cujo carro já saiu não dá mais para levar: só o número, embaixo. "Levei" grava giaFm/aaLevei/<dia>/<BR> {by, at, g, mesa ou "gaiola"}. */
   function daRota(at) {
     at = String(at || '').toUpperCase(); var v = at && rotaInfo('', at), a = at && S.aud && S.aud[at] || {}, sv = v ? Number(v.status) || 0 : 0, sa = Number(a.s) || 0, s = Math.max(sv, sa), usaV = v && sv === s, ops = s >= 2 ? (usaV ? v.ops : a.o) : '', m = ops && mesaDe(ops);
-    return { g: (v && v.g) || a.g || '', s: s, ops: ops, nome: s >= 2 ? (usaV ? v.nome : a.n) : '', mesa: m && m.mesa || (s >= 2 && a.ms) || '', saiu: !!a.sai };
+    return { g: (v && v.g) || a.g || '', s: s, ops: ops, nome: s >= 2 ? (usaV ? v.nome : a.n) : '', mesa: m && m.mesa || (s >= 2 && a.ms) || '', saiu: !!a.sai, t: Math.max(v ? v.t || 0 : 0, sa ? Date.parse(S.audEm || 0) || 0 : 0) };
   }
   function aaPara() {
     var o = { l: [], fora: 0, sem: 0 }; (S.aaL || []).forEach(function (x) {
       if (x[3] || (S.levei && S.levei[x[0]])) return; var R = daRota(x[1]); if (R.saiu) { o.fora++; return; } if (!R.g) { o.sem++; return; }
-      o.l.push(poe({ key: x[0], br: x[0], R: R, det: Number(x[2]) || 0, est: R.s === 4 ? 1 : R.s === 2 ? 0 : 2 }, x[1]));
+      o.l.push(poe({ key: x[0], br: x[0], R: R, det: Number(x[2]) || 0, lida: R.t, est: R.s === 4 ? 1 : R.s === 2 ? 0 : 2 }, x[1]));
     });
     o.l.sort(ordem); return o;
   }
@@ -343,7 +356,7 @@
   function baixa(modo, k) {
     var d = fbdb(), id = modo + k, eu = { by: who(), at: Date.now() }, p, g = '', br = k; S.indo = S.indo || {}; if (!d || S.indo[id]) return;
     if (modo === 'aa') { var x = (S.aaL || []).filter(function (a) { return a[0] === k; })[0]; if (!x || !/^BR\w+$/i.test(k)) return; var R = daRota(x[1]); g = R.g; eu.g = g; eu.mesa = R.s >= 2 ? R.mesa || '' : 'gaiola'; p = 'giaFm/aaLevei/' + dayKey() + '/' + k; }
-    else { var o = S.recs[k] && derive(k, S.recs[k]); if (!o) return; g = o.certa; br = o.r.br; if (!o.rc || o.rc.status < 2) eu.onde = 'gaiola da rota'; p = base() + '/' + k + '/peguei'; }
+    else { var o = S.recs[k] && juntaAud(derive(k, S.recs[k])); if (!o) return; g = o.certa; br = o.r.br; if (!o.rc || o.rc.status < 2) eu.onde = 'gaiola da rota'; p = base() + '/' + k + '/peguei'; }
     S.indo[id] = eu.at; renderLevar(); setTimeout(renderLevar, 5100);
     d.ref(p).transaction(function (v) { return v ? undefined : eu; }, null, false).then(function (r) {
       delete S.indo[id]; if (!r || r.committed !== false) (S.dei = S.dei || []).unshift({ p: p, at: eu.at, by: eu.by, g: g, br: br, modo: modo }); renderLevar(); setTimeout(renderLevar, DESFAZ + 500);
