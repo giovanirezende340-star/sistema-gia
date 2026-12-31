@@ -104,7 +104,7 @@
     .linha { display: flex; gap: 6px 20px; flex-wrap: wrap; font-size: 14px; color: #cbd5e1; } .linha b { color: #fff; }
     .vazio { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
     .buscar { border: 2px solid #ef4444; background: rgba(153, 27, 27, .82); display: flex; gap: 14px; justify-content: space-between; align-items: center; flex-wrap: wrap; } .buscar > div { flex: 1; min-width: 210px; }
-    .buscar h2 { font-size: 32px; line-height: 1.15; font-weight: 800; color: #fff; margin: 0; } .buscar p { font-size: 15px; margin-top: 6px; } .buscar .quem { font-size: 20px; font-weight: 700; } .buscar .br { font-size: 14px; color: #fecaca; } .buscar .mais { color: #fde68a; font-weight: 700; }
+    .buscar h2 { font-size: 32px; line-height: 1.15; font-weight: 800; color: #fff; margin: 0; } .buscar p { font-size: 15px; margin-top: 6px; } .buscar .quem { font-size: 20px; font-weight: 700; } .buscar .br { font-size: 17px; font-weight: 600; color: #fecaca; } .buscar .mais { color: #fde68a; font-weight: 700; }
     .buscar .btn { font-size: 18px; padding: 14px 22px; } .cx .dest { color: #fde047; }
     .buscar.busca { animation: chama 1s steps(1) infinite; } @keyframes chama { 50% { border-color: #facc15; background: rgba(185, 28, 28, .9); } }
     .separar { padding: 12px 18px; } .separar + .separar { margin-top: 14px; } .separar h2 { margin-bottom: 4px; }
@@ -231,20 +231,22 @@
     var peso = function (o) { return o.papel === 'busca' ? (o.fase === 3 ? 0 : 1) : 2; };
     return l.filter(function (o) { return o.g1; }).sort(function (a, b) { return peso(a) - peso(b) || b.vi - a.vi; });
   }
+  function primeiro(n) { return String(n || '').trim().split(/\s+/)[0]; }
+  function lugar(ops, nome) { var m = mesaDe(ops); return m ? esc(m) + (nome ? ' ' + esc(primeiro(nome)) : '') : ops ? (nome ? esc(primeiro(nome)) + ', ' : '') + 'OPS ' + esc(ops) : 'mesa não informada'; }
   function avisoGrande(o, mais) {
     var m = mesaDe(o.ops), quem = o.ops || o.nome ? '<p class="quem">' + (m ? '' : 'Mesa não informada · ') + 'operador ' + esc(o.nome || 'sem nome no SPX') + ' · OPS ' + esc(o.ops || '—') + '</p>' : '', t, f, b;
     if (o.papel === 'busca') {
-      t = o.meu ? '<span class="dest">' + esc(o.g) + '</span>: você bipou na rota ' + esc(o.r.achadoEm) : 'Pacote <span class="dest">' + esc(o.g) + '</span> foi bipado na ' + (m ? '<span class="dest">' + esc(m.toUpperCase()) + '</span>' : 'rota ' + esc(o.r.achadoEm)); if (o.meu) quem = '';
-      var ir = (o.meu ? 'pegue o pacote' : 'vá buscar o pacote' + (m ? ' na ' + esc(m) : '')) + ' e coloque na ' + esc(o.g) + ' em Atribuição de entrega.';
-      var tr = triagemOn() && !o.meu;       // com ou sem alguém na triagem o aviso chega igual: em dia de equipe reduzida quem busca é a própria mesa
-      f = o.fase === 3 ? 'Rota finalizada: ' + (tr ? 'se ninguém trouxe, ' : '') + ir : (tr ? 'Se ninguém trouxer o pacote, a' : 'A') + 'pós finalizar a rota, ' + ir;
+      /* texto do Giovani (30/12/2026): "Mesa 1 João, buscar na Mesa 15 Júlia. Caso ninguém tenha levado o pacote até você, favor buscar". Vale com ou sem triagem */
+      t = o.meu ? '<span class="dest">' + esc(o.g) + '</span>: você bipou na rota ' + esc(o.r.achadoEm) : esc(S.ses.mesa) + ' ' + esc(primeiro(nomeDe(dig(S.ses.ops)))) + ', buscar na ' + (m ? '<span class="dest">' + esc(m.toUpperCase()) + ' ' + esc(primeiro(o.nome)) + '</span>' : 'rota <span class="dest">' + esc(o.r.achadoEm) + '</span>'); if (o.meu) quem = '';
+      var rota = ' e colocar na ' + esc(o.g) + ' em Atribuição de entrega.';
+      f = (o.fase === 3 ? 'Rota finalizada: ' : 'Após finalizar a rota: ') + (o.meu ? 'pegar o pacote' : 'caso ninguém tenha levado o pacote até você, favor buscar' + (m ? ' na ' + esc(m) : '')) + rota;
       b = '<button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button>';
     } else {
       t = m ? 'Você bipou pacote da <span class="dest">' + esc(m.toUpperCase()) + '</span>' : o.g ? 'Você bipou pacote da rota <span class="dest">' + esc(o.g) + '</span>' : 'Você bipou pacote que não é da ' + esc(o.r.achadoEm);
       f = !o.g ? semRota(o.r) + ' Confira a etiqueta e deixe separado.' : 'Rota certa: ' + esc(o.g) + (o.fase === 1 ? ', que ainda não abriu' : '') + '. Confira a etiqueta deste BR e deixe separado. ' + (triagemOn() ? 'A triagem vem buscar.' : 'O colega vem buscar.');
       b = '<button class="btn btn-secondary" data-separei="' + esc(o.k) + '" data-fase="c' + o.fase + '">Conferi</button>';
     }
-    return '<div class="cx buscar ' + o.papel + '"><div><h2>' + t + '</h2>' + quem + '<p>' + f + '</p><p class="br">' + esc(o.r.br) + '</p>' + (mais ? '<p class="mais">Mais ' + mais + ' para buscar, na lista do fim da página.</p>' : '') + '</div>' + b + '</div>';
+    return '<div class="cx buscar ' + o.papel + '"><div><h2>' + t + '</h2>' + quem + '<p>' + f + '</p><p class="br">' + esc(o.r.br) + (o.g ? ' · rota ' + esc(o.g) : '') + '</p>' + (mais ? '<p class="mais">Mais ' + mais + ' para buscar, na lista do fim da página.</p>' : '') + '</div>' + b + '</div>';
   }
   function telaTriagem() {
     var l = casos(TRIAGEM), peso = { 2: 0, 3: 1, 1: 2 }, hora1 = function (o) { return Date.parse(o.r.detectado) || 0; }; l.sort(function (a, b) { return peso[a.fase] - peso[b.fase] || hora1(b) - hora1(a); });
@@ -255,15 +257,14 @@
     }).join('') || '<div class="cx"><p class="vazio">' + (S.vt ? 'Nenhum pacote para levar agora.' : 'Aguardando a leitura do SPX.') + '</p></div>');
     por('antigos', [['Ainda para levar', function (o) { return o.fase !== 1; }], ['A rota certa ainda não abriu', function (o) { return o.fase === 1; }]].map(function (t, i) {
       var x = resto.filter(t[1]), id = 'tr' + i, tudo = S.todos[id] || x.length <= NA_LISTA; if (!x.length) return '';
-      return '<div class="cx separar"><h2>' + t[0] + ' (' + x.length + ')</h2>' + (tudo ? x : x.slice(0, NA_LISTA)).map(function (o) { return '<div class="sep"><div>De <b>' + esc(mesaDe(o.de) || 'OPS ' + o.de) + '</b> para <b>' + (o.ops ? esc(mesaDe(o.ops) || 'OPS ' + o.ops) + '</b>, ' : '</b>') + 'rota <b>' + esc(o.g) + '</b> <small>' + esc(o.r.br) + '</small></div>' + (i ? '' : '<button class="btn btn-success btn-sm" data-pegou="' + esc(o.k) + '">Levei</button>') + '</div>'; }).join('') + (x.length > NA_LISTA ? '<button class="btn btn-secondary btn-sm" data-todos="' + id + '">' + (tudo ? 'Mostrar menos' : 'Ver os ' + x.length) + '</button>' : '') + '</div>';
+      return '<div class="cx separar"><h2>' + t[0] + ' (' + x.length + ')</h2>' + (tudo ? x : x.slice(0, NA_LISTA)).map(function (o) { return '<div class="sep"><div>De <b>' + lugar(o.de, o.deNome) + '</b> para <b>' + (o.ops ? lugar(o.ops, o.nome) + '</b>, ' : '</b>') + 'rota <b>' + esc(o.g) + '</b> <small>' + esc(o.r.br) + '</small></div>' + (i ? '' : '<button class="btn btn-success btn-sm" data-pegou="' + esc(o.k) + '">Levei</button>') + '</div>'; }).join('') + (x.length > NA_LISTA ? '<button class="btn btn-secondary btn-sm" data-todos="' + id + '">' + (tudo ? 'Mostrar menos' : 'Ver os ' + x.length) + '</button>' : '') + '</div>';
     }).join(''));
     var novos = vai.filter(function (o) { if (S.avisados['t' + o.k]) return false; S.avisados['t' + o.k] = 1; return true; }); if (novos.length) som();
     piscar(vai.map(function (o) { return 'LEVAR da ' + (mesaDe(o.de) || 'OPS ' + o.de) + ' para ' + (mesaDe(o.ops) || o.g); }));
   }
   function semRota(r) { return r.outraOnda ? 'É de outra onda: ' + esc(r.outraOnda) + '.' : r.mesmaRota ? 'O romaneio diz que é desta mesma rota: veja com o líder.' : r.foraRomaneio ? 'Não está no romaneio até agora: veja com o líder.' : 'Procurando a rota certa.'; }
   function linhaPeq(o) {
-    var m = mesaDe(o.ops), q = m || (o.ops ? 'OPS ' + o.ops : '');
-    return '<div class="sep"><div><b>' + esc(o.g || 'Sem rota') + '</b> ' + (o.papel === 'busca' ? (o.meu ? 'você bipou na ' + esc(o.r.achadoEm) : 'está na ' + esc(q || 'mesa não informada')) : (o.fase === 1 ? 'ainda não abriu' : o.g ? 'é da ' + esc(q || 'mesa não informada') : semRota(o.r))) + ' <small>' + esc(o.r.br) + '</small></div>'
+    return '<div class="sep"><div><b>' + esc(o.g || 'Sem rota') + '</b> ' + (o.papel === 'busca' ? (o.meu ? 'você bipou na ' + esc(o.r.achadoEm) : 'buscar: ' + lugar(o.ops, o.nome)) : (o.fase === 1 ? 'ainda não abriu' : o.g ? 'vai para ' + lugar(o.ops, o.nome) : semRota(o.r))) + ' <small>' + esc(o.r.br) + '</small></div>'
       + (o.papel === 'busca' ? '<button class="btn btn-success btn-sm" data-pegou="' + esc(o.k) + '">Peguei</button>' : '<button class="btn btn-secondary btn-sm" data-separei="' + esc(o.k) + '" data-fase="x">Tirar</button>') + '</div>';
   }
   /* ---------- Firebase ---------- */
