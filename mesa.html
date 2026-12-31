@@ -104,7 +104,7 @@
     .linha { display: flex; gap: 6px 20px; flex-wrap: wrap; font-size: 14px; color: #cbd5e1; } .linha b { color: #fff; }
     .vazio { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
     .buscar { border: 2px solid #ef4444; background: rgba(153, 27, 27, .82); display: flex; gap: 14px; justify-content: space-between; align-items: center; flex-wrap: wrap; } .buscar > div { flex: 1; min-width: 210px; }
-    .buscar h2 { font-size: 32px; line-height: 1.15; font-weight: 800; color: #fff; margin: 0; } .buscar p { font-size: 15px; margin-top: 6px; } .buscar .quem { font-size: 20px; font-weight: 700; } .buscar .br { font-size: 24px; font-weight: 700; color: #fff; letter-spacing: .5px; overflow-wrap: anywhere; } .buscar .mais { color: #fde68a; font-weight: 700; }
+    .buscar h2 { font-size: 28px; line-height: 1.15; font-weight: 800; color: #fff; margin: 0; } .buscar p { font-size: 16px; margin-top: 6px; } .buscar .quem { font-size: 14px; } .buscar h2 .dest { font-size: 48px; white-space: nowrap; } .buscar .br { font-size: 24px; font-weight: 700; color: #fff; letter-spacing: .5px; overflow-wrap: anywhere; } .buscar .mais { color: #fde68a; font-weight: 700; }
     .buscar .btn { font-size: 18px; padding: 14px 22px; } .cx .dest { color: #fde047; }
     .buscar.busca { animation: chama 1s steps(1) infinite; } @keyframes chama { 50% { border-color: #facc15; background: rgba(185, 28, 28, .9); } }
     .separar { padding: 12px 18px; } .separar + .separar { margin-top: 14px; } .separar h2 { margin-bottom: 4px; }
@@ -113,7 +113,7 @@
     .rolar { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: var(--text-muted); font-size: 12px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     .pc { font-size: 14px; line-height: 1.5; text-align: left; border-left: 4px solid #f59e0b; } .login-card .pc { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); } .pc strong { display: block; font-size: 30px; letter-spacing: 3px; margin: 4px 0; font-variant-numeric: tabular-nums; } .pc[hidden] { display: none; }
     #aviso { display: none; background: rgba(120, 53, 15, 0.85); border-color: #f59e0b; color: #fde68a; font-size: 14px; padding: 12px 16px; }
-    @media (max-width: 700px) { .rotas { grid-template-columns: 1fr; } .rota { font-size: 38px; } .buscar h2 { font-size: 26px; } .buscar .btn { width: 100%; } #painel { padding: 10px; } }
+    @media (max-width: 700px) { .rotas { grid-template-columns: 1fr; } .rota { font-size: 38px; } .buscar h2 { font-size: 22px; } .buscar h2 .dest { font-size: 40px; } .buscar .btn { width: 100%; } #painel { padding: 10px; } }
   </style>
 </head>
 <body>
@@ -192,6 +192,7 @@
   /* quem é a pessoa do aviso, sempre com a mesa na frente: nem todo mundo conhece os nomes (pedido do Giovani, 30/12/2026). A mesa sai da entrada dela nesta página; quem não entrou só tem nome e OPS (do SPX) */
   function mesaDe(ops) { var m = S.mesas[dig(ops)]; return m && m.mesa ? String(m.mesa) : ''; }
   /* ---------- pacote bipado na rota errada: o mesmo aviso nas duas mesas (processo do Giovani, 30/12/2026) ----------
+     Cada mesa tem ao lado uma gaiola só para erro de etiqueta e de separação: é nela que o pacote espera. Não confundir com a gaiola da rota (A-15).
      busca = mesa da rota certa: finaliza a rota, vai até a outra mesa, busca o pacote e atribui na rota (atribuição de entrega).
      conf  = mesa que bipou: confere a etiqueta do BR e deixa separado para o colega.
      fase: 0 sem rota certa, 1 a rota certa ainda não abriu, 2 aberta, 3 finalizada. O aviso continua depois de finalizar: é aí que o pacote é buscado.
@@ -239,23 +240,24 @@
     var m = mesaDe(o.ops), quem = o.ops || o.nome ? '<p class="quem">' + (m ? '' : 'Mesa não informada · ') + 'operador ' + esc(o.nome || 'sem nome no SPX') + ' · OPS ' + esc(o.ops || '—') + '</p>' : '', t, f, b;
     if (o.papel === 'busca') {
       /* texto do Giovani (30/12/2026): "Mesa 1 João, buscar na Mesa 15 Júlia. Caso ninguém tenha levado o pacote até você, favor buscar". Vale com ou sem triagem */
-      t = o.meu ? '<span class="dest">' + esc(o.g) + '</span>: você bipou na rota ' + esc(o.r.achadoEm) : esc(S.ses.mesa) + ' ' + esc(primeiro(nomeDe(dig(S.ses.ops)))) + ', buscar na ' + (m ? '<span class="dest">' + esc(m.toUpperCase()) + ' ' + esc(primeiro(o.nome)) + '</span>' : 'rota <span class="dest">' + esc(o.r.achadoEm) + '</span>'); if (o.meu) quem = '';
+      t = o.meu ? '<span class="dest">' + esc(o.g) + '</span> você bipou na rota ' + esc(o.r.achadoEm) : '<span class="dest">' + esc(o.g) + '</span> buscar na ' + (m ? '<span class="dest">' + esc(m.toUpperCase()) + '</span>' : 'mesa de quem bipou'); if (o.meu) quem = '';
+      else quem = '<p class="quem">' + esc(S.ses.mesa) + ' ' + esc(primeiro(nomeDe(dig(S.ses.ops)))) + ', quem bipou foi ' + (m ? '' : 'mesa não informada, ') + 'operador ' + esc(o.nome || 'sem nome no SPX') + ' · OPS ' + esc(o.ops || '—') + '</p>';
       var rota = ' e colocar na ' + esc(o.g) + ' em Atribuição de entrega.';
-      f = (o.fase === 3 ? 'Rota finalizada: ' : 'Após finalizar a rota: ') + (o.meu ? 'pegar o pacote' : 'caso ninguém tenha levado o pacote até você, favor buscar' + (m ? ' na ' + esc(m) : '')) + rota;
+      f = (o.fase === 3 ? 'Rota finalizada: ' : 'Após finalizar a rota: ') + (o.meu ? 'pegar o pacote' : 'caso ninguém tenha levado o pacote até você, favor buscar' + (m ? ' na gaiola de erros da ' + esc(m) : ' na gaiola de erros da mesa dessa pessoa')) + rota;
       b = '<button class="btn btn-success" data-pegou="' + esc(o.k) + '">Peguei</button>';
     } else {
-      t = m ? 'Você bipou pacote da <span class="dest">' + esc(m.toUpperCase()) + '</span>' : o.g ? 'Você bipou pacote da rota <span class="dest">' + esc(o.g) + '</span>' : 'Você bipou pacote que não é da ' + esc(o.r.achadoEm);
-      f = !o.g ? semRota(o.r) + ' Separe este BR e confira a etiqueta.' : '<b>Separe este BR' + (o.fase === 1 ? '</b>: a rota ' + esc(o.g) + ' ainda não abriu. Quando abrir, esta tela diz quem vem buscar.' : ': o operador da ' + (m ? esc(m) : 'rota ' + esc(o.g)) + ' vem buscar.</b>' + (triagemOn() ? ' Ou alguém da triagem leva.' : ''));
+      t = !o.g ? 'Você bipou pacote que não é da ' + esc(o.r.achadoEm) : 'Você bipou <span class="dest">' + esc(o.g) + '</span>' + (m ? ' da <span class="dest">' + esc(m.toUpperCase()) + '</span>' : '');
+      f = !o.g ? semRota(o.r) + ' Separe este BR na gaiola de erros da sua mesa e confira a etiqueta.' : '<b>Separe este BR na gaiola de erros da sua mesa' + (o.fase === 1 ? '</b>: a rota ' + esc(o.g) + ' ainda não abriu. Quando abrir, esta tela diz quem vem buscar.' : ': o operador da ' + (m ? esc(m) : 'rota ' + esc(o.g)) + ' vem buscar.</b>' + (triagemOn() ? ' Ou alguém da triagem leva.' : ''));
       b = '<button class="btn btn-secondary" data-separei="' + esc(o.k) + '" data-fase="c' + o.fase + '">Separei</button>';
     }
-    return '<div class="cx buscar ' + o.papel + '"><div><h2>' + t + '</h2>' + quem + '<p>' + f + '</p><p class="br">' + brFim(o.r.br) + (o.g ? ' · rota ' + esc(o.g) : '') + '</p>' + (mais ? '<p class="mais">Mais ' + mais + ' para buscar, na lista do fim da página.</p>' : '') + '</div>' + b + '</div>';
+    return '<div class="cx buscar ' + o.papel + '"><div><h2>' + t + '</h2>' + quem + '<p>' + f + '</p><p class="br">' + brFim(o.r.br) + '</p>' + (mais ? '<p class="mais">Mais ' + mais + ' para buscar, na lista do fim da página.</p>' : '') + '</div>' + b + '</div>';
   }
   function telaTriagem() {
     var l = casos(TRIAGEM), peso = { 2: 0, 3: 1, 1: 2 }, hora1 = function (o) { return Date.parse(o.r.detectado) || 0; }; l.sort(function (a, b) { return peso[a.fase] - peso[b.fase] || hora1(b) - hora1(a); });
     var vai = l.filter(function (o) { return o.fase === 2 || (o.fase === 3 && Date.now() - Math.max(o.fim || 0, Math.min(hora1(o), Date.now())) < GRANDE_BUSCA); }), cartoes = vai.slice(0, 3), resto = l.filter(function (o) { return cartoes.indexOf(o) < 0; });
     var mz = function (ops) { return '<span class="dest">' + esc((mesaDe(ops) || 'mesa não informada').toUpperCase()) + '</span>'; }, op = function (n, ops) { return 'operador ' + esc(n || 'sem nome no SPX') + ' · OPS ' + esc(ops || '—'); };
     por('buscar', cartoes.map(function (o) {
-      return '<div class="cx buscar busca leva"><div><h2>Pegue na ' + mz(o.de) + '</h2><p class="quem">' + op(o.deNome, o.de) + ' · bipou na ' + esc(o.r.achadoEm) + '</p><h2>Leve para a ' + (mesaDe(o.ops) ? mz(o.ops) : 'rota <span class="dest">' + esc(o.g) + '</span>') + '</h2><p class="quem">' + op(o.nome, o.ops) + (mesaDe(o.ops) ? ' · rota ' + esc(o.g) : ' · mesa não informada') + '</p><p>' + (o.fase === 3 ? 'A rota já foi finalizada: leve logo, para entrar em Atribuição de entrega.' : 'A rota ainda está aberta: dá tempo de entrar nela.') + '</p><p class="br">' + esc(o.r.br) + '</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Levei</button></div>';
+      return '<div class="cx buscar busca leva"><div><h2><span class="dest">' + esc(o.g) + '</span> pegue na ' + mz(o.de) + '</h2><p class="quem">' + op(o.deNome, o.de) + ' · bipou na ' + esc(o.r.achadoEm) + '</p><h2>Leve para ' + (mesaDe(o.ops) ? 'a ' + mz(o.ops) : esc(primeiro(o.nome) || 'OPS ' + o.ops) + ', mesa não informada') + '</h2><p class="quem">' + op(o.nome, o.ops) + '</p><p>' + 'O pacote está na gaiola de erros da ' + (mesaDe(o.de) ? esc(mesaDe(o.de)) : 'mesa dessa pessoa') + '. ' + (o.fase === 3 ? 'A rota já foi finalizada: leve logo, para entrar em Atribuição de entrega.' : 'A rota ainda está aberta: dá tempo de entrar nela.') + '</p><p class="br">' + esc(o.r.br) + '</p></div><button class="btn btn-success" data-pegou="' + esc(o.k) + '">Levei</button></div>';
     }).join('') || '<div class="cx"><p class="vazio">' + (S.vt ? 'Nenhum pacote para levar agora.' : 'Aguardando a leitura do SPX.') + '</p></div>');
     por('antigos', [['Ainda para levar', function (o) { return o.fase !== 1; }], ['A rota certa ainda não abriu', function (o) { return o.fase === 1; }]].map(function (t, i) {
       var x = resto.filter(t[1]), id = 'tr' + i, tudo = S.todos[id] || x.length <= NA_LISTA; if (!x.length) return '';
