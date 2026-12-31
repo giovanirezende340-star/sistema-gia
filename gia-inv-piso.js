@@ -592,13 +592,21 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     var P = S.pend, b = P && P.nb, l = S.lista; if (!P || !P.cont || !l || P.cont.dia !== l.dia || msAt(P.at) < msAt(l.fim)) return null;
     if (!b) return P.listas.naoBip != null ? { so: P.listas.naoBip, at: P.at } : null;
     var n = function (k) { return Number(b[k]) || 0; }, g = noPisoBR(), nao = n('h') + n('r') + n('t') + n('d'), bip = P.total - nao - n('v'); if (!g || bip < 0 || bip > g.n + g.proc) return null;
-    return { h: n('h'), r: n('r'), t: n('t'), d: n('d'), v: n('v'), nao: nao, bip: bip, fora: g.n + g.proc - bip, tot: nao + bip, at: P.at };
+    return { h: n('h'), r: n('r'), t: n('t'), d: n('d'), v: n('v'), nao: nao, bip: bip, fora: g.n + g.proc - bip, tot: nao - n('r') + bip, at: P.at };
+  }
+  /* 30/12/2026: a leitura parou às 08:16, as varreduras das 08:30 e das 20:00 não rodaram e a tela dizia "está no piso" com o hub das 04:04, cheio de rotas que iam sair.
+   * Devolve a hora da varredura automática que devia ter vindo depois desta leitura e não veio (45 min de folga), ou '' */
+  function varrFaltou(at) {
+    var h = new Date(dia(Date.now()) + 'T00:00:00-04:00').getTime(), l = [[h - 4 * 36e5, 'das 20:00 de ontem'], [h + 8.5 * 36e5, 'das 08:30 de hoje'], [h + 20 * 36e5, 'das 20:00 de hoje']].filter(function (x) { return Date.now() > x[0] + 45 * 6e4; }).pop();
+    return l && msAt(at) < l[0] ? l[1] : '';
   }
   function topoPiso() {
     var g = noPisoBR(); if (!g) return ''; var X = cruzaSPX(), lid = g.n + g.proc, cheio = X && X.tot != null, ct = 'Contagem de ' + dm(S.lista.dia) + ', terminada às ' + hora(S.lista.fim);
+    var falta = cheio ? varrFaltou(X.at) : '';
+    if (falta) return '<div class="fm-kpi ip-dd ip-ps"><small>Está no piso, pelo SPX</small><b>—</b><span>Sem leitura atual. A última varredura foi ' + quando(X.at) + ', e a ' + falta + ' não rodou.</span><span class="ip-o">O número volta sozinho quando a extensão ler o hub de novo. Confira se o SPX está aberto e com login no PC da extensão.</span><span class="ip-o">Bipados no Parcel Sweeper: ' + nf(lid) + '. ' + ct + '.</span></div>';
     var parte = function (n, t, l) { return '<div><b>' + nf(n) + '</b><strong>' + t + '</strong><ul>' + l.filter(function (x) { return x[0]; }).map(function (x) { return '<li><span>' + x[1] + '</span><i>' + nf(x[0]) + '</i></li>'; }).join('') + '</ul></div>'; };
     return '<div class="fm-kpi ip-dd ip-ps"><small>' + (cheio ? 'Está no piso, pelo SPX' : 'Bipado no piso') + '</small><b>' + nf(cheio ? X.tot : lid) + '</b><span>' + (cheio ? 'O que o SPX registra no hub, bipado ou não. Varredura ' + quando(X.at) + '.' : 'Pelo Parcel Sweeper, cada BR uma vez. ' + ct + '.') + '</span>' +
-      (cheio ? '<div class="ip-pt">' + parte(lid, 'Bipados no Parcel Sweeper', [[X.bip, 'Ainda no hub'], [X.fora, 'Já saíram depois']]) + parte(X.nao, 'Não bipados', [[X.h, 'Recebidos, sem rota'], [X.t, 'Em TO'], [X.d, 'Em devolução'], [X.r, 'Em rota']]) + '</div><span class="ip-o">' + nf(X.tot) + ' = ' + nf(X.bip) + ' bipados + ' + nf(X.nao) + ' não bipados. ' + ct + '.</span>' + (X.v ? '<span class="ip-o">À parte: ' + nf(X.v) + ' voltaram da rota e ninguém recebeu. Podem estar com o motorista.</span>' : '')
+      (cheio ? '<div class="ip-pt">' + parte(lid, 'Bipados no Parcel Sweeper', [[X.bip, 'Ainda no hub'], [X.fora, 'Já saíram depois']]) + parte(X.nao - X.r, 'Não bipados', [[X.h, 'Recebidos, sem rota'], [X.t, 'Em TO'], [X.d, 'Em devolução']]) + '</div><span class="ip-o">' + nf(X.tot) + ' = ' + nf(X.bip) + ' bipados + ' + nf(X.nao - X.r) + ' não bipados. ' + ct + '.</span>' + (X.r ? '<span class="ip-o">À parte: ' + nf(X.r) + ' em rota que ainda não tinha saído nessa hora. Não contam como piso.</span>' : '') + (X.v ? '<span class="ip-o">À parte: ' + nf(X.v) + ' voltaram da rota e ninguém recebeu. Podem estar com o motorista.</span>' : '')
         : X ? '<span class="ip-o">No SPX, mais ' + nf(X.so) + ' estão recebidos, sem rota, e não foram bipados (varredura ' + quando(X.at) + ').</span>' : '') + '</div>';
   }
   /* rotas prontas e lista de roteirizar: moram em Pendentes no piso */

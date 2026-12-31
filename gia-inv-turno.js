@@ -68,8 +68,11 @@
     }
     /* o que está no piso: leitura do botão (lmPend/agora). Sem ela, só o total da varredura do dia, sem divisão */
     var A = x[9], U = x[4];
+    /* leitura feita com a expedição andando (antes das 07:00) traz as rotas que ainda vão sair: não é o que ficou no piso */
+    var cedo = function (v) { return ms(v) < Date.parse(d + 'T07:00:00-04:00'); };
+    if (A && A.dia === d && A.n != null && cedo(A.at)) A = null;
     if (A && A.dia === d && A.n != null) f.ficou = { n: A.n, at: ms(A.at), rot: A.rot || null, sem: A.sem ? A.sem.n : null, to: A.sit && A.sit.t || 0, dest: A.dest || {}, cid: A.cid || {}, nb: A.nb == null ? null : A.nb, nbDia: A.nbDia || '', bk: A.bk || null, fora: A.fora || null, dev: A.dev || null };
-    else if (d === hoje && U && U.sit && dia(ms(U.at)) === d) f.ficou = { n: (U.sit.h || 0) + (U.sit.r || 0) + (U.sit.t || 0), at: ms(U.at), varr: 1, fora: U.nb && U.cont ? { n: (U.nb.h || 0) + (U.nb.r || 0) + (U.nb.t || 0) - (U.depois || 0) } : null, nbDia: U.cont && U.cont.dia || '' };
+    else if (d === hoje && U && U.sit && dia(ms(U.at)) === d && !cedo(U.at)) f.ficou = { n: (U.sit.h || 0) + (U.sit.r || 0) + (U.sit.t || 0), at: ms(U.at), varr: 1, fora: U.nb && U.cont ? { n: (U.nb.h || 0) + (U.nb.r || 0) + (U.nb.t || 0) - (U.depois || 0) } : null, nbDia: U.cont && U.cont.dia || '' };
     /* mandados para roteirizar: pacotes das rotas já criadas para os próximos dias (pedido do Giovani, 29/12/2026: é o backlog do reporte do analista) */
     var Z = x[2], E = x[5]; if (d === hoje && Z && Z.l && dia(ms(E && E.at || Z.at)) === d) { var pz = [].concat(Z.l).filter(function (k) { return k && k.dia > d; }); if (pz.length) { f.rotz = pz.reduce(function (t, k) { return t + (Number(k.q) || 0); }, 0); f.rotzN = pz.length; f.rotzAt = ms(E && E.at || Z.at); } }
     if (f.ficou && f.ficou.varr && f.ficou.fora) f.ficou.bk = { n: f.ficou.n - f.ficou.fora.n };
