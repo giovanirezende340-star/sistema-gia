@@ -1,5 +1,5 @@
-/* G.ia — Privacidade: apaga do Firebase o endereço e o CEP dos romaneios já enviados. Só o dono vê e usa (Configurações).
- * Mexe em duas posições de cada pacote (15 = CEP, 16 = endereço) e em mais nada. Cada parte é trocada em transação e lida de novo para conferir. */
+/* G.ia — Privacidade: apaga do Firebase o endereço, o CEP e a localização (latitude e longitude) dos romaneios já enviados. Só o dono vê e usa (Configurações).
+ * Mexe em quatro posições de cada pacote (13 = latitude, 14 = longitude, 15 = CEP, 16 = endereço) e em mais nada. Cada parte é trocada em transação e lida de novo para conferir. */
 (function (global) {
   'use strict';
   if (global.GIA_PRIV) return;
@@ -10,14 +10,14 @@
   var eu = function () { try { return firebase.auth().currentUser; } catch (_) { return null; } };
   var ref = function (p) { return firebase.database().ref(RAIZ + '/' + p); };
 
-  /* texto da parte -> texto sem endereço/CEP + quantos pacotes tinham */
+  /* texto da parte -> texto sem endereço, CEP e localização + quantos pacotes tinham */
   function limpar(txt) {
     var o = JSON.parse(txt), n = 0, vazio, uso = {}, cep = {}, COLS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 17, 18];
     if (!o || !Array.isArray(o.d) || !Array.isArray(o.p)) throw new Error('formato desconhecido');
-    o.p.forEach(function (r) { COLS.forEach(function (c) { uso[r[c]] = 1; }); if (r[16] || o.d[r[15]]) { n++; cep[r[15]] = 1; } });
+    o.p.forEach(function (r) { COLS.forEach(function (c) { uso[r[c]] = 1; }); if (r[16] || o.d[r[15]] || r[13] || r[14]) { n++; if (o.d[r[15]]) cep[r[15]] = 1; } });
     if (!n) return { txt: txt, n: 0 };
     vazio = o.d.indexOf(''); if (vazio < 0) vazio = o.d.push('') - 1;
-    o.p.forEach(function (r) { r[15] = vazio; r[16] = ''; });
+    o.p.forEach(function (r) { r[13] = null; r[14] = null; r[15] = vazio; r[16] = ''; });
     Object.keys(cep).forEach(function (i) { if (!uso[i]) o.d[i] = ''; });   // tira o CEP também da lista de textos
     return { txt: JSON.stringify(o), n: n };
   }
@@ -56,7 +56,7 @@
   }
   async function apagar() {
     if (S.ocupado || !S.partes || !S.partes.length || !(await souDono())) return;
-    if (!confirm('Apagar o endereço e o CEP de ' + grupos(S.partes).length + ' romaneio(s) guardados no Firebase?\n\nBR, rota, gaiola, cidade, bairro e LH continuam.\nIsto não pode ser desfeito.')) return;
+    if (!confirm('Apagar o endereço, o CEP e a localização de ' + grupos(S.partes).length + ' romaneio(s) guardados no Firebase?\n\nBR, rota, gaiola, cidade, bairro e LH continuam.\nIsto não pode ser desfeito.')) return;
     trava(true); var pac = 0, ja = 0, falhas = [], motivo = '', i;
     for (i = 0; i < S.partes.length; i++) {
       var x = S.partes[i], n = 0, erro = null; diz('Limpando ' + x.onda + ' de ' + br(x.dia) + '… ' + (i + 1) + '/' + S.partes.length + '. Não feche o G.ia.');
@@ -65,19 +65,19 @@
         /* transação: se alguém reenviar o romaneio no mesmo instante, limpa o que está lá, nunca volta o antigo */
         await rf.transaction(function (v) { n = 0; erro = null; if (typeof v !== 'string') return v; try { var r = limpar(v); n = r.n; return n ? r.txt : undefined; } catch (e) { erro = e; return undefined; } }, undefined, false);
         if (erro) throw erro;
-        var s = (await rf.once('value')).val(); if (typeof s === 'string' && limpar(s).n) throw new Error('ainda tem endereço');
+        var s = (await rf.once('value')).val(); if (typeof s === 'string' && limpar(s).n) throw new Error('ainda tem endereço ou localização');
         if (n) pac += n; else ja++;
       } catch (e) { falhas.push(x); motivo = String(e && (e.code || e.message) || e); console.warn('[GIA-PRIV] ' + x.dia + '/' + x.onda + '/' + x.k, e && (e.code || e.message)); }
     }
-    try { registrarLog('PRIVACIDADE', '-', 'Endereço e CEP apagados do Firebase: ' + pac + ' pacotes, ' + falhas.length + ' partes com falha'); } catch (_) {}
+    try { registrarLog('PRIVACIDADE', '-', 'Endereço, CEP e localização apagados do Firebase: ' + pac + ' pacotes, ' + falhas.length + ' partes com falha'); } catch (_) {}
     S.partes = falhas; trava(false); $('gia-priv-ok').style.display = falhas.length ? '' : 'none';
-    diz(falhas.length ? 'Limpei ' + nf(pac) + ' pacotes, mas ' + falhas.length + ' parte(s) falharam. Clique de novo para tentar só as que faltam. Motivo: ' + motivo + '.' : pac ? 'Pronto: endereço e CEP apagados de ' + nf(pac) + ' pacotes e conferidos.' : 'Já estava limpo: nenhum endereço ou CEP encontrado.', falhas.length ? 'var(--yellow-vol)' : 'var(--green-ok)');
+    diz(falhas.length ? 'Limpei ' + nf(pac) + ' pacotes, mas ' + falhas.length + ' parte(s) falharam. Clique de novo para tentar só as que faltam. Motivo: ' + motivo + '.' : pac ? 'Pronto: endereço, CEP e localização apagados de ' + nf(pac) + ' pacotes e conferidos.' : 'Já estava limpo: nenhum endereço, CEP ou localização encontrado.', falhas.length ? 'var(--yellow-vol)' : 'var(--green-ok)');
   }
   async function souDono() { var u = eu(); if (!u || !global.GIA_FM || !global.GIA_FM.ehDono) return false; if (S.uid !== u.uid) { S.dono = await global.GIA_FM.ehDono(u); S.uid = u.uid; } return S.dono; }
   async function painel() {
     var v = $('view-config'); if (!v || !v.classList.contains('active') || S.ocupado) return;
     var ok = await souDono(), b = $('gia-priv'); if (!ok) { if (b) b.remove(); return; } if (b) return;
-    v.insertAdjacentHTML('beforeend', '<div class="panel-box" id="gia-priv" data-gia-no-translate><div class="panel-title"><span>Privacidade: endereços no Firebase</span></div><p style="font-size:13px;color:var(--text-muted);margin:0 0 12px">Apaga o endereço e o CEP dos clientes nos romaneios já enviados. BR, rota, gaiola, cidade, bairro e LH não mudam.</p><button type="button" class="btn btn-secondary" id="gia-priv-ver">1. Verificar romaneios</button> <button type="button" class="btn btn-danger" id="gia-priv-ok" style="display:none">2. Apagar endereço e CEP</button><div id="gia-priv-msg" role="status" style="font-size:13px;margin-top:12px"></div></div>');
+    v.insertAdjacentHTML('beforeend', '<div class="panel-box" id="gia-priv" data-gia-no-translate><div class="panel-title"><span>Privacidade: endereços no Firebase</span></div><p style="font-size:13px;color:var(--text-muted);margin:0 0 12px">Apaga o endereço, o CEP e a localização no mapa dos clientes nos romaneios já enviados. BR, rota, gaiola, cidade, bairro e LH não mudam.</p><button type="button" class="btn btn-secondary" id="gia-priv-ver">1. Verificar romaneios</button> <button type="button" class="btn btn-danger" id="gia-priv-ok" style="display:none">2. Apagar endereço, CEP e localização</button><div id="gia-priv-msg" role="status" style="font-size:13px;margin-top:12px"></div></div>');
     $('gia-priv-ver').onclick = verificar; $('gia-priv-ok').onclick = apagar;
   }
   global.GIA_PRIV = { limpar: limpar };
