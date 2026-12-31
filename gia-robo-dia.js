@@ -40,15 +40,36 @@
   function leituras() {
     var l = [], a = ag(), G = global.GIA_DESC, X = R() && R().state || {}, h = G && tenta(G.health, null);
     if (h) l.push({ id: 'ext', n: 'Extensão lendo o SPX', at: Math.floor((h.desde || 0) / 1000), ruim: h.parado, d: h.parado ? h.desde ? h.msg + ' Carretas, XPT, conferência e incorretos ficaram com o número dessa hora. ' + (/sessão/.test(h.msg) ? 'O que fazer: a pessoa entra de novo no SPX nesse PC.' : 'O que fazer: conferir se o PC da leitura está ligado, com o SPX aberto e a extensão ativa.') : 'Nenhum PC mandou leitura hoje.' : 'Carretas, XPT e incorretos em dia.' });
-    var pcs = G ? recentes(G) : [], er = []; if (pcs[0] && !(h && h.parado)) Object.keys(pcs[0].fontes || {}).forEach(function (k) { var f = pcs[0].fontes[k]; if (f && f.err && FONTE[k]) er.push(FONTE[k] + (f.ok ? ' (última boa ' + qd(seg(f.ok)) + ')' : ' (nunca leu)')); });
-    if (er.length) l.push({ id: 'fonte', n: 'Parte da leitura falhou', at: seg(pcs[0].at), ruim: true, d: 'O SPX não respondeu: ' + er.join(', ') + '.' });
+    var pcs = G ? recentes(G) : [], er = [], C = conf();
+    /* alarme falso visto no real em 31/12: com dois PCs, a falha de um não conta se o outro leu a mesma coisa depois; e rota errada só é lida com conferência aberta */
+    if (pcs[0] && !(h && h.parado)) Object.keys(FONTE).forEach(function (k) {
+      var l2 = pcs.map(function (v) { return v.fontes && v.fontes[k]; }).filter(Boolean).sort(function (x, y) { return seg(y.ok) - seg(x.ok); }), f = l2[0]; if (!f || !f.err || k === 'incorretos' && C.l.length && !C.falta) return; er.push(FONTE[k] + (f.ok ? ' (última boa ' + qd(seg(f.ok)) + ')' : ' (nunca leu)')); });
+    if (er.length) l.push({ id: 'fonte', n: 'Parte da leitura falhou', at: seg(pcs[0].at), ruim: true, d: 'O SPX não respondeu: ' + er.join(', ') + '. A extensão tenta de novo sozinha.' });
     var ver = {}; pcs.forEach(function (v) { if (v.ver) ver[v.ver] = 1; }); ver = Object.keys(ver);
     if (ver.length > 1) l.push({ id: 'ver', n: 'PCs com versões diferentes da extensão', at: 0, ruim: true, d: 'Lendo agora: ' + ver.sort().join(' e ') + '. Um PC pode gravar por cima do outro. O que fazer: instalar a mesma versão nos dois.' });
-    var C = conf(); if (C.at) l.push({ id: 'conf', n: 'Conferência das mesas', at: C.at, ruim: !C.vivo && C.falta > 0, d: C.vivo ? 'Em dia.' : C.falta > 0 ? 'Parada com ' + pl(C.falta, 'rota', 'rotas') + ' a conferir. O que as mesas fizeram depois disso não aparece.' : 'Última leitura do dia.' });
+    if (C.at) l.push({ id: 'conf', n: 'Conferência das mesas', at: C.at, ruim: !C.vivo && C.falta > 0, d: C.vivo ? 'Em dia.' : C.falta > 0 ? 'Parada com ' + pl(C.falta, 'rota', 'rotas') + ' a conferir. O que as mesas fizeram depois disso não aparece.' : 'Última leitura do dia.' });
     var dv = varreduraDevida(), at = seg(X.P && X.P.at), velha = at > 0 && at < dv.at;
-    if (at) l.push({ id: 'varr', n: 'Varredura do hub', at: at, ruim: velha, d: velha ? 'A das ' + dv.n + ' não chegou. Os números de piso, pendentes e tratativas são ' + (dia(at) === dia(ag()) ? 'das ' + hm(at) : 'de ' + qd(at)) + ': não use como os de agora. O que fazer: tocar em "Varredura deste módulo".' : 'É a mais nova que devia existir. Os números de piso são dessa hora.' });
+    if (at) l.push({ id: 'varr', n: 'Varredura do hub', at: at, ruim: velha, d: velha ? 'A das ' + dv.n + ' não chegou. Os números de piso, pendentes e tratativas são ' + (dia(at) === dia(ag()) ? 'das ' + hm(at) : 'de ' + qd(at)) + ': não use como os de agora. ' + textoRele() : 'É a mais nova que devia existir. Os números de piso são dessa hora.' });
     var ct = X.ct; if (ct && ct.dia) { var n = Math.round((Date.parse(dia(a)) - Date.parse(ct.dia)) / D); l.push({ id: 'cont', n: 'Contagem do piso (Parcel Sweeper)', at: seg(ct.fim) || seg(ct.at), ruim: n > 1, d: n > 1 ? 'Há ' + n + ' dias sem contagem nova. O que o robô diz que "não foi achado" pode já ter mudado.' : 'Contagem de ' + dm(ct.dia) + '.' }); }
     return l;
+  }
+  /* ---------- a releitura sozinha ----------
+   * Pedido do Giovani, 31/12/2026: "quando achar uma leitura velha, o boot atualiza e corrige com os dados do SPX". O robô não entra no SPX: grava o mesmo pedido do botão
+   * (giaFm/lmVarrPedido) e a extensão, que já sabe onde está cada número, relê e grava por cima do errado. Só das 09:10 às 22:00, para não pesar no recebimento nem na expedição;
+   * uma vez a cada 3 horas, contando os pedidos de todos; nunca com a extensão parada (login ou PC desligado é com a pessoa). */
+  var GAP = 3 * 3600;
+  function podeReler() { var a = ag(), t = function (h) { return Math.floor(Date.parse(hoje() + 'T' + h + ':00-04:00') / 1000); }; return a >= t('09:10') && a < t('22:00'); }
+  function textoRele() {
+    var V = global.GIA_VARR, p = V && V.estado.ped, t = seg(p && p.at); if (!V) return '';
+    if (V.espera()) return (p.por === 'Robô do G.ia' ? 'O robô já pediu' : 'Já foi pedida') + ' a releitura às ' + hm(t) + '; os números se corrigem sozinhos quando ela terminar.';
+    if (t && ag() - t < GAP) return 'A releitura das ' + hm(t) + ' não resolveu. O robô tenta de novo às ' + hm(t + GAP) + (podeReler() ? '' : ', se der') + '.';
+    return podeReler() ? 'O robô vai pedir a releitura sozinho.' : 'O robô pede a releitura depois das 09:10, para não pesar na operação.';
+  }
+  function rele() {
+    var V = global.GIA_VARR, G = global.GIA_DESC, h = G && tenta(G.health, null); if (!V || !V.podeAuto() || !podeReler() || !h || h.parado) return '';
+    V.liga(); if (!V.estado.leu.ped || !V.estado.leu.and || V.estado.pede || V.espera()) return '';
+    var p = V.estado.ped, a = V.estado.and; if (p && ag() - seg(p.at) < GAP) return ''; if (a && a.ok && !a.pronto && ag() - seg(a.at) < 15 * MIN) return '';   /* já há uma varredura andando, a automática */
+    var L = leituras().filter(function (x) { return x.ruim; }), tem = function (id) { return L.some(function (x) { return x.id === id; }); }, mod = tem('varr') ? 'inv' : tem('conf') ? 'aud' : ''; if (mod) V.pede(mod, true); return mod;
   }
   /* PCs que gravaram nos últimos 30 min, o mais novo na frente */
   function recentes(G) { var l = [], e = G.state && G.state.estados || {}; Object.keys(e).forEach(function (n) { Object.keys(e[n] || {}).forEach(function (pc) { var v = e[n][pc]; if (v && v.at && ag() - seg(v.at) < 30 * MIN && !(v.estado && v.estado.ok === false)) l.push(v); }); }); return l.sort(function (a, b) { return seg(b.at) - seg(a.at); }); }
@@ -123,7 +144,7 @@
     var o = modelo(), L = leituras(), F = global.GIA_FM, h = '<div class="fm-glass rb-res"><div class="rb-op"><b>' + frase(o) + '</b></div>' + (o.ini ? '<small>Começou ' + qd(o.ini) + (o.ult > o.ini ? ' · último movimento ' + qd(o.ult) + ' · ' + dur(o.ult - o.ini) + ' de operação' : '') + '</small>' : '') + (o.am ? '<small>A de ' + dm(mais(o.dia, 1)) + ' já começou: ' + pl(o.am.n, 'carreta', 'carretas') + ' desde as ' + hm(o.am.ini) + '.</small>' : '') + '</div>';
     if (o.e.length) h += '<div class="rb-et">' + o.e.map(function (e) { var ab = e.v === 'robo' || !F || !F.podeVer || F.podeVer(e.v); return '<div class="fm-glass" ' + (ab ? 'role="button" tabindex="0" onclick="GIA_ROBO_DIA.ir(\'' + e.v + '\')" onkeydown="if(event.key===\'Enter\')this.click()"' : '') + '><div class="rb-ec"><strong>' + e.t + '</strong><i class="rb-s-' + e.st + '">' + ST[e.st] + '</i></div><b>' + e.n + '</b> <small>' + e.u + '</small><p>' + (e.hora || (e.ini ? hm(e.ini) + (e.fim ? ' às ' + hm(e.fim) : ' até agora') : '')) + '</p><small>' + esc(e.d) + '</small></div>'; }).join('') + '</div>'; else h += '<div class="fm-glass rb-c">Ainda sem leitura de hoje.</div>';
     var p = parados(o); h += tit('Parado agora', o.C.vivo ? 'Mesas lidas às ' + hm(o.C.at) : '') + '<div class="fm-glass rb-c">' + (p.length ? '<ul class="ip-fo">' + p.map(function (x) { return '<li class="rb-df"><span>' + esc(x[0]) + '<small>' + esc(x[1]) + '</small></span></li>'; }).join('') + '</ul>' : o.st === 'vazio' || !o.C.vivo && o.C.falta ? 'Sem leitura recente das mesas: o robô não afirma o que está parado.' : 'Nada parado nas leituras de agora.') + '</div>';
-    h += tit('Vigia da leitura', 'Se um número está velho, ele aparece aqui') + '<div class="fm-glass rb-c">' + (L.length ? '<ul class="ip-fo">' + L.map(function (x) { return '<li class="rb-df"><span>' + esc(x.n) + '<small>' + esc(x.d) + '</small></span><small class="' + (x.ruim ? 'rb-verm' : 'rb-bom') + '">' + (x.ruim ? 'Conferir' : 'Em dia') + (x.at ? '<br>' + qd(x.at) : '') + '</small></li>'; }).join('') + '</ul>' : 'Sem leitura da extensão.') + '</div>';
+    h += tit('Vigia da leitura', 'Se um número está velho, ele aparece aqui') + '<div class="fm-glass rb-c">' + (L.length ? '<ul class="ip-fo">' + L.map(function (x) { return '<li class="rb-df"><span>' + esc(x.n) + '<small>' + esc(x.d) + '</small></span><small class="' + (x.ruim ? 'rb-verm' : 'rb-bom') + '">' + (x.ruim ? 'Conferir' : 'Em dia') + (x.at ? '<br>' + qd(x.at) : '') + '</small></li>'; }).join('') + '</ul>' : 'Sem leitura da extensão.') + '</div>' + (global.GIA_VARR ? tenta(function () { GIA_VARR.liga(R().redesenha); return '<div style="margin-top:12px">' + GIA_VARR.feito('inv') + GIA_VARR.feito('aud') + '</div>'; }, '') : '');
     return h;
   }
 
@@ -199,11 +220,11 @@
     b.__k = k; b.__v = l.reduce(function (o, x) { o[x.t.n] = x.p; return o; }, n);
   }
   function okDesc() { var b = doc.getElementById('rb-desc'); if (!b) return; tenta(function () { localStorage.setItem(VPROB, JSON.stringify(b.__v)); }, null); b.remove(); }
-  if (doc) { setInterval(function () { tenta(vigia, null); }, 60000); setTimeout(function () { tenta(vigia, null); }, 20000); setInterval(function () { tenta(descarga, null); }, 30000);
+  if (doc) { setInterval(function () { tenta(vigia, null); }, 60000); setTimeout(function () { tenta(vigia, null); }, 20000); setInterval(function () { tenta(descarga, null); }, 30000); setTimeout(function () { tenta(rele, null); setInterval(function () { tenta(rele, null); }, 120000); }, 45000 + Math.random() * 60000);   /* cada PC numa hora diferente: o segundo já vê o pedido do primeiro */
     var st = doc.createElement('style'); st.textContent = '.rb-c>.ip-fo{margin-top:0}.rb-op{flex-basis:100%}.rb-op>b{font-size:20px!important;line-height:1.35}.rb-et{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:12px}.rb-et>div[role=button]{cursor:pointer}.rb-et>div[role=button]:hover,.rb-et>div[role=button]:focus-visible{border-color:#fb923c}.rb-ec{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.rb-ec strong{font-size:15px}.rb-ec i{font-style:normal;font-size:12.5px;font-weight:700;white-space:nowrap;color:#cbd5e1}.rb-ec i::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#64748b}i.rb-s-and::before{background:#fb923c}i.rb-s-fim::before{background:#22c55e}i.rb-s-par::before,i.rb-s-sem::before{background:#ef4444}.rb-et b{font-size:26px;line-height:1.1}.rb-et p{margin:6px 0 2px;font-size:14px;color:#cbd5e1}.rb-et small{font-size:13px;color:var(--text-muted);line-height:1.45}.rb-bom{color:#86efac!important}.rb-df>small:last-child{text-align:right;white-space:nowrap;line-height:1.5}'; doc.head.appendChild(st); }
 
   global.GIA_ROBO_DIA = {
-    html: function (id) { return id === 'roborep' ? telaRep() : telaDia(); }, faixa: faixa, leituras: leituras, modelo: modelo, resumo: resumo, frase: frase, acha: acha, state: S,
+    html: function (id) { return id === 'roborep' ? telaRep() : telaDia(); }, faixa: faixa, leituras: leituras, rele: rele, modelo: modelo, resumo: resumo, frase: frase, acha: acha, state: S,
     ir: function (v) { if (v === 'robo') return global.GIA_INV.sub('robo'); global.openView(v, '', doc.querySelector('.nav-item[onclick*="' + v + '"]')); },
     descarga: descarga, okDesc: okDesc, verDesc: function () { okDesc(); this.ir('view-descarga'); },
     verVoltam: function () { R().lista('Voltaram da rota 3 vezes ou mais', voltam()); }, okParou: function (s) { tenta(function () { localStorage.setItem('giaRoboParou', String(s)); }, null); var b = doc.getElementById('rb-parou'); if (b) b.remove(); }
