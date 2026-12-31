@@ -794,8 +794,10 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     verBR: function (b, denovo) { var k = global.document.querySelector('#inv-tela .ip-c'); if (!S.ab) S.ab = {}; else if (!S.ab.br && k) S.ab.y = k.scrollTop; verBR(b, denovo); },
     rota: function (at) { var F = ficM(), x = F && F.rotas.filter(function (r) { return r.at === at; })[0]; if (!x) return; ABRE.ficR = ['Rota ' + x.g + ': ' + nf(x.i) + ' planejados, ' + nf(x.i - x.n) + ' subiram', ['fic'], function (a) { return a[4] === at; }]; this.abre('ficR'); },
     maisRotas: function () { S.limR = 999; redesenha(); },
+    /* BR como botão em qualquer tela: o toque abre o trajeto, que mostra onde o SPX registrou o pacote por último */
+    br: function (b) { b = String(b || ''); return /^[A-Za-z0-9]{6,40}$/.test(b) ? '<button type="button" title="Ver onde está" style="border:0;background:none;padding:6px 0;color:#38bdf8;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer" onclick="GIA_INV_PISO.verBR(\'' + b + '\')">' + b + '</button>' : '<b>' + esc(b) + '</b>'; },
     volta: function () { solta(); if (S.ab) S.ab.br = ''; tela(); },
-    fecha: function () { solta(); S.ab = null; tela(); },
+    fecha: function () { solta(); S.ab = null; tela(); if (global.document.getElementById('gx-tela')) global.document.body.style.overflow = 'hidden'; },
     ir: function (v) { var n = global.document.querySelector('.nav-item[onclick*="' + v + '"]'); if (n) n.click(); },
     mais: function () { if (S.ab) { S.ab.max = (S.ab.max || 100) + 100; tela(); } },
     busca: function (v) { S.q = v; if (S.ab) S.ab.max = 100; clearTimeout(S.t); S.t = setTimeout(tela, 300); },
