@@ -28,6 +28,7 @@
   ];
   /* abas que a própria tela só abre para certos perfis: não oferecer para os outros, senão o botão aparece e não funciona */
   const SO_PERFIL = { 'view-escalas': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR', 'ANALISTA'], 'view-reportes-ia': ['ADMIN', 'GESTOR'], 'view-historico': ['ADMIN'], 'view-pcs': ['ADMIN', 'GESTOR', 'LIDER', 'SUPERVISOR'] };
+  /* view-pcs também abre para quem o Giovani marcou para liberar PC (gia-pcs.js) */
   const FORA_DO_CURSO = ['view-inventario', 'view-erros', 'view-descarga', 'view-xpt', 'view-incorretos', 'view-fm'];
   /* role = perfil que o banco e as telas já conhecem (não criar perfil novo: as regras do Firebase não o conhecem).
    * fixos = módulos que já vêm marcados. solto = o Giovani escolhe tudo. especial = não usa módulo, segue como sempre foi. */
@@ -65,7 +66,7 @@
   const pessoa = () => { try { return currentUser; } catch (_) { return null; } };
   const porModulo = (u) => Boolean(u && u.acesso && u.acesso.v);
   const modulosDe = (a) => { const m = lista(a && a.modulos); return a && a.v === 1 && m.includes('PRODUTIVIDADE') && !m.includes('AUDITORIA') ? [...m, 'AUDITORIA'] : m; };
-  const perfilAbre = (tela, role) => { const v = base(tela), r = maius(role); if (r === 'OPERADOR_CURSO' && FORA_DO_CURSO.includes(v)) return false; return !SO_PERFIL[v] || SO_PERFIL[v].includes(r); };
+  const perfilAbre = (tela, role) => { const v = base(tela), r = maius(role); if (r === 'OPERADOR_CURSO' && FORA_DO_CURSO.includes(v)) return false; return !SO_PERFIL[v] || SO_PERFIL[v].includes(r) || (v === 'view-pcs' && Boolean(global.GIA_PCS && global.GIA_PCS.marcada() && r === maius((pessoa() || {}).role))); };
   /* cadastro antigo que recebe todos os módulos. Outro hub, curso, conta técnica e operador ficam de fora */
   const hubCG = (n) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(semAcento(n).replace(/[^a-z0-9]/g, ''));
   const liberado = (u) => Boolean(u && !porModulo(u) && u.active !== false && ['ANALISTA', 'LIDER', 'SUPERVISOR', 'GESTOR'].includes(maius(u.role)) && hubCG(u.hubName));

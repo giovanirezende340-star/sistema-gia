@@ -1403,4 +1403,4 @@
 /* barra de dúvidas do SOP nos módulos e perguntas das mesas */
 (function(){ try { var s=document.createElement('script'); s.src='gia-duvidas.js?v=4'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
 /* liberação única dos computadores das mesas */
-(function(){ try { var s=document.createElement('script'); s.src='gia-pcs.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-pcs.js?v=2'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
