@@ -238,11 +238,42 @@
     host.innerHTML = list.map(function (o) {
       return '<div style="background:rgba(30,41,59,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.35);color:#fff">' +
         '<div style="font-weight:700;margin-bottom:4px">📦 ' + esc(o.r.br) + ' foi bipado na ' + esc(o.ondeMesa || 'mesa não identificada') + ' (rota ' + esc(o.r.achadoEm) + ') por [ops' + esc(o.r.ops) + '] ' + esc(o.r.nome) + '.</div>' +
-        '<div style="font-size:13px;opacity:.9;margin-bottom:8px">Vá buscar antes de finalizar a sua rota <strong>' + esc(o.certa) + '</strong>. Detectado há ' + dur(Date.now() - o.det) + '.</div>' +
+        '<div style="font-size:13px;opacity:.9;margin-bottom:8px">Após finalizar a rota <strong>' + esc(o.certa) + '</strong>: caso ninguém tenha levado o pacote até você, favor buscar. Detectado há ' + dur(Date.now() - o.det) + '.</div>' +
         '<button class="btn btn-primary btn-sm" onclick="giaIncAct(\'' + esc(o.key) + '\',\'peguei\')">Peguei</button></div>'; }).join('');
   }
 
-  function renderAll() { try { renderLeader(); } catch (e) { console.warn('[GIA-INC]', e); } try { renderMesaCards(); } catch (e) { console.warn('[GIA-INC]', e); } }
+  /* ---------- pacotes errados para levar: a mesma lista da Triagem (mesa.html), dentro da tela do auto add (Inventário, "Voltaram da rota"; pedido do Giovani, 30/12/2026) ----------
+     Quem leva os pacotes vê de qual mesa pegar e para qual mesa vai. "Levei" grava o mesmo "peguei" das mesas: some daqui e das duas mesas. */
+  function paraLevar() {
+    var vt = vtAtual(), t = Date.now(), l = { ja: [], espera: 0 };
+    all().forEach(function (o) {
+      var r = o.r, f = o.rc && Number(o.rc.fim) * 1000 || 0;
+      if (!o.certa || !o.rc || r.peguei || r.salvamento || (r.resultado && r.resultado.tipo === 'BUSCADO') || normOps(o.rc.ops) === normOps(r.ops)) return;
+      if (vt && r.vt && vt.vt && r.vt !== vt.vt && (r.rotaCertaSpx || !r.rotaCertaAt)) return;      // a gaiola se repete na outra onda
+      if (o.rc.status === 2) l.ja.push(o); else if (o.rc.status === 4) { if (t - Math.max(f, Math.min(o.det, t)) < 10 * 60000) { o.fechou = true; l.ja.push(o); } } else l.espera++;
+    });
+    l.ja.sort(function (a, b) { return (a.fechou ? 1 : 0) - (b.fechou ? 1 : 0) || b.det - a.det; }); return l;
+  }
+  function levarHtml() {
+    var vazio = function (t) { return '<div class="fm-glass"><div class="fm-gt">Notificações das mesas</div><div style="color:var(--text-muted);font-size:13px">' + t + '</div></div>'; };
+    if (S.day && S.day !== dayKey()) return vazio('A tela Incorretos está aberta em outro dia. Volte para hoje para ver os avisos de agora.');
+    if (!vtAtual()) return vazio('Ainda não há leitura da conferência de hoje.');
+    var l = paraLevar(), v = vtAtual(), velha = v && Date.now() - Date.parse(v.at || 0) > 3 * 60000;
+    var um = function (rot, ops, nome, fim) { var m = mesaDe(ops); return '<div style="flex:1;min-width:190px"><div style="font-size:12px;color:#fecaca">' + rot + '</div><div style="font-size:34px;line-height:1.15;font-weight:800;color:#fde047">' + (m ? esc(m.mesa.toUpperCase()) : '<span style="font-size:18px">Mesa não informada</span>') + '</div><div style="font-size:13px;color:#fff">' + esc(nome || 'sem nome no SPX') + ' · OPS ' + esc(normOps(ops) || '—') + fim + '</div></div>'; };
+    return '<div class="fm-glass" style="margin-bottom:14px"><div class="fm-gt">Notificações das mesas: pacotes para levar' + (l.ja.length ? ' (' + l.ja.length + ')' : '') + '</div>' +
+      '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Bipados na rota errada, por erro de sorting ou de etiqueta. Pegue na gaiola de erros da mesa que bipou e leve para a mesa da rota certa.' + (velha ? ' A leitura do SPX parou às ' + hhmm(Date.parse(v.at || 0)) + '.' : '') + '</div>' +
+      (l.ja.slice(0, S.levarTudo ? 200 : 6).map(function (o) {
+        return '<div style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;border:1px solid #ef4444;background:rgba(127,29,29,.55);border-radius:12px;padding:12px 14px;margin-top:8px"><div style="min-width:110px"><div style="font-size:12px;color:#fecaca">Rota</div><div style="font-size:34px;line-height:1.15;font-weight:800;color:#fde047;white-space:nowrap">' + esc(o.certa) + '</div><div style="font-size:13px;color:#fff">bipado na ' + esc(o.r.achadoEm || '—') + '</div></div>' + um('Pegar na gaiola de erros da', o.r.ops, o.r.nome, '') + um('Levar para', o.rc.ops, o.rc.nome, '') +
+          '<div style="min-width:170px;font-size:13px;color:#fff"><b>' + esc(o.r.br) + '</b><br>' + (o.fechou ? 'Rota finalizada: leve logo' : 'Rota ainda aberta') + '</div><button class="btn btn-success btn-sm" onclick="this.disabled=true;giaIncAct(\'' + esc(o.key) + '\',\'peguei\')">Levei</button></div>';
+      }).join('') || '<div style="color:var(--text-muted);font-size:13px">Nenhum para levar agora.</div>') +
+      (l.ja.length > 6 ? '<button class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="GIA_INC.levarTudo()">' + (S.levarTudo ? 'Mostrar menos' : 'Ver os ' + l.ja.length) + '</button>' : '') +
+      (l.espera ? '<div style="font-size:12px;color:var(--text-muted);margin-top:10px">Mais ' + l.espera + ' esperando a rota certa abrir.</div>' : '') + '</div>';
+  }
+  function levar() { S.levarH = levarHtml(); return '<div id="inc-levar">' + S.levarH + '</div>'; }
+  function levarN() { var n = vtAtual() && (!S.day || S.day === dayKey()) ? paraLevar().ja.length : 0; return n ? ' (' + n + ')' : ''; }
+  function renderLevar() { var c = $('inc-levar-n'), t = c && levarN(); if (c && c.textContent !== t) c.textContent = t; var e = $('inc-levar'); if (!e) return; var h = levarHtml(); if (h !== S.levarH) { S.levarH = h; e.innerHTML = h; } }
+
+  function renderAll() { try { renderLevar(); } catch (e) { console.warn('[GIA-INC]', e); } try { renderLeader(); } catch (e) { console.warn('[GIA-INC]', e); } try { renderMesaCards(); } catch (e) { console.warn('[GIA-INC]', e); } }
 
   /* ---------- integração: seção, botão de menu e gancho de abertura (só adiciona) ---------- */
   function canSee() { var u = curUser(); if (!u || isMesa()) return false; var r = String(u.role || '').toUpperCase(); return r !== 'OPERADOR' && r !== 'OPERADOR_CURSO' && r !== 'EXT'; }
@@ -266,7 +297,7 @@
   if (typeof document !== 'undefined') {
     setInterval(tick, 5000); setTimeout(tick, 2500);
     setInterval(function () { try { publishMesa(); } catch (_) {} }, 10 * 60000);           // sinal de vida do login da mesa
-    setInterval(function () { try { var s = $(VIEW); if (s && s.classList.contains('active')) renderLeader(); renderMesaCards(); } catch (_) {} }, 10000);
+    setInterval(function () { try { var s = $(VIEW); if (s && s.classList.contains('active')) renderLeader(); renderMesaCards(); renderLevar(); } catch (_) {} }, 10000);
   }
-  global.GIA_INC = { derive: derive, state: S, setDiag: function (v) { S.openDiag = !!v; }, normOps: normOps, publishMesa: publishMesa, tick: tick, renderAll: renderAll };
+  global.GIA_INC = { derive: derive, state: S, setDiag: function (v) { S.openDiag = !!v; }, normOps: normOps, publishMesa: publishMesa, tick: tick, renderAll: renderAll, levar: levar, levarN: levarN, levarTudo: function () { S.levarTudo = !S.levarTudo; renderLevar(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,5 @@
 /* G.ia (LM) — Erros avisados x corrigidos: o aviso de pacote incorreto está fazendo menos pacote ficar para trás?
- * Só lê. É desenhado dentro da Gestão de Auditoria (gia-auditoria.js), grupo "Erros": Avisos e correções, Quem corrigiu, Antes e depois.
+ * Só lê. É desenhado dentro da Gestão de Auditoria (gia-auditoria.js), grupo "Erros": Avisos e correções, Quem foi buscar, Antes e depois.
  * A lista BR por BR com os botões continua em "Incorretos" (gia-incorretos.js); aqui fica só o resultado.
  *
  * De onde vem: giaFm/incorretos/<dia>/<VT>__<BR>
@@ -15,6 +15,10 @@
  *   tarde  a rota certa já tinha fechado quando o erro apareceu: nenhum aviso resolveria
  *   sem    sem rota certa conhecida · aberto  hoje, ainda em andamento · semres  dia passado sem resultado lido
  *   % corrigidos = ok / (ok + ficou + tarde). O que não teve resultado fica de fora e é dito na tela.
+ * Quem foi buscar (pedido do Giovani, 30/12/2026): a mesa da rota certa finaliza a rota e busca o pacote, ou a triagem leva.
+ *   spx    o SPX mostrou o pacote na rota certa · peg  alguém apertou "Peguei" ou "Levei" (peguei.by)
+ *   nao    o aviso chegou na mesa certa, a rota fechou e ninguém marcou. Não prova que não foi buscar: por isso "não marcou"
+ *   semav  o aviso não chegou na mesa certa (página fechada ou OPS fora da mesa) · esp  rota ainda aberta · sem  sem rota certa
  * "Depois" começa no primeiro dia em que alguma mesa registrou aviso. Hoje não entra na comparação, porque ainda não acabou. */
 (function (global) {
   'use strict';
@@ -126,10 +130,49 @@
     });
     return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.ok - a.ok || a.fic - b.fic; });
   }
+  /* ---------- quem foi buscar ---------- */
+  var BUSCA = { spx: ['Confirmado no SPX', VERDE], peg: ['Marcou que pegou', AZUL], nao: ['Não marcou', VERMELHO], semav: ['O aviso não chegou', CINZA], esp: ['Rota ainda aberta', AMARELO], sem: ['Sem rota certa', CINZA] };
+  function busca(o) {
+    var r = o.r, g = r.peguei && /^(.*?)\s*\(\s*(?:ops)?\s*(\d+)\s*\)\s*$/i.exec(String(r.peguei.by || '')), a = r.avisado || {}, b = { mesa: '', ops: '', nome: '', at: 0 };
+    b.t = o.t === 'ok' ? 'spx' : r.peguei || r.salvamento ? 'peg' : !o.certa ? 'sem' : o.t === 'aberto' ? 'esp' : r.avisado ? 'nao' : 'semav';
+    if (r.peguei) { b.at = Number(r.peguei.at) || 0; b.mesa = g ? g[1] : String(r.peguei.by || ''); b.ops = g ? g[2] : ''; b.nome = b.ops && b.ops === dig(a.ops) ? a.nome || '' : ''; if (!g) { b.nome = b.mesa; b.mesa = 'Marcado pelo G.ia'; } }
+    else if (r.salvamento) { b.at = Number(r.salvamento.at) || 0; b.mesa = 'Salvamento'; }
+    else { b.mesa = a.mesa || ''; b.ops = o.ops; b.nome = o.nome; }
+    return b;
+  }
+  function quemBusca(l) {
+    var m = {}, nomes = {}; l.forEach(function (o) { [o.r.avisado, o.r.avisoOrigem, o.r].forEach(function (a) { if (a && a.nome) nomes[dig(a.ops)] = a.nome; }); });
+    l.forEach(function (o) {
+      var b = o.b; if (!b.nome) b.nome = nomes[b.ops] || ''; if (!b.ops && !b.nome || b.t === 'sem') return;
+      var p = m[b.ops || b.nome] || (m[b.ops || b.nome] = { ops: b.ops, nome: b.nome, mesas: {}, av: 0, spx: 0, peg: 0, nao: 0, semav: 0, esp: 0 }); if (b.mesa) p.mesas[b.mesa] = 1; if (o.r.avisado && dig(o.r.avisado.ops) === b.ops) p.av++; p[b.t]++;
+    });
+    return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.nao - a.nao || (b.spx + b.peg) - (a.spx + a.peg); });
+  }
+  function planilha() {
+    if (!global.XLSX || !S.recs) { alert('A planilha não carregou neste computador. Confira a internet e abra a página de novo.'); return; }
+    var l = comBusca(S.dia), H = function (ms) { return ms ? hm(ms) : ''; }, W = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(W, XLSX.utils.aoa_to_sheet([['OPS', 'Nome', 'Mesa', 'Avisos recebidos', 'Marcou que pegou', 'Confirmado no SPX', 'Não marcou', 'O aviso não chegou', 'Rota ainda aberta']].concat(quemBusca(l).map(function (p) { return [p.ops, p.nome, Object.keys(p.mesas).join(', '), p.av, p.peg, p.spx, p.nao, p.semav, p.esp]; }))), 'Por pessoa');
+    XLSX.utils.book_append_sheet(W, XLSX.utils.aoa_to_sheet([['Dia', 'BR', 'Bipado na rota', 'Mesa que bipou', 'OPS de quem bipou', 'Nome de quem bipou', 'Rota certa', 'Mesa de quem busca', 'OPS de quem busca', 'Nome de quem busca', 'Achado às', 'Aviso na mesa certa', 'Buscado às', 'Situação']].concat(l.map(function (o) {
+      var r = o.r, b = o.b; return [diaBR(S.dia), r.br, r.achadoEm || '', r.avisoOrigem && r.avisoOrigem.mesa || '', dig(r.ops), r.nome || '', o.certa, b.mesa, b.ops, b.nome, H(o.det), H(r.avisado && Number(r.avisado.at)), H(b.at), BUSCA[b.t][0]]; }))), 'BR por BR');
+    XLSX.writeFile(W, 'quem-foi-buscar-' + S.dia + '.xlsx');
+  }
+  function comBusca(dia) { var l = lista(S.recs, dia).sort(function (x, y) { return y.det - x.det; }); l.forEach(function (o) { o.b = busca(o); }); quemBusca(l); return l; }
   function telaPessoas(dia) {
-    var f = prontas(dia); if (f) return f; var l = lista(S.recs, dia), semNome = l.filter(function (o) { return (o.t === 'ok' || o.t === 'ficou') && !o.ops && !o.nome; }).length;
-    return caixa('Quem estava com a rota certa', tab(['OPS e nome', 'Avisos recebidos', 'Corrigidos', 'Com aviso', 'Ficaram', 'Tempo até corrigir'], pessoas(l).filter(function (p) { return p.av || p.ok || p.fic; }).map(function (p) { return ['<b>' + quem(p.ops, p.nome) + '</b>', nf(p.av), nf(p.ok), nf(p.okAv), nf(p.fic), dur(meio(p.t))]; }), 'Ninguém corrigiu erro neste dia até agora.'),
-      'Quem bipou errado está em Incorretos.' + (semNome ? ' Em ' + plural(semNome, 'erro', 'erros') + ' a leitura não trouxe quem estava com a rota.' : ''));
+    S.cart = {}; var f = prontas(dia); if (f) return f; var l = comBusca(dia), n = {}; l.forEach(function (o) { n[o.b.t] = (n[o.b.t] || 0) + 1; });
+    var tb = function (x) { return tab(['BR', 'Quem bipou', 'Rota certa', 'Quem busca', 'Aviso', 'Buscado', 'Situação'], x.slice(0, 150).map(function (o) {
+      var r = o.r, b = o.b, s = BUSCA[b.t], mo = r.avisoOrigem && r.avisoOrigem.mesa;
+      return [global.GIA_INV_PISO && GIA_INV_PISO.br ? GIA_INV_PISO.br(r.br) : '<b>' + esc(r.br) + '</b>', '<b>' + esc(mo || 'Mesa não informada') + '</b><br><small>' + quem(r.ops, r.nome) + ' · na ' + esc(r.achadoEm || '—') + '</small>', esc(o.certa || '—'), b.mesa || b.ops ? '<b>' + esc(b.mesa || 'Mesa não informada') + '</b><br><small>' + quem(b.ops, b.nome) + '</small>' : '—', r.avisado ? hm(Number(r.avisado.at)) : '—', b.at ? hm(b.at) : '—', '<span style="color:' + s[1] + ';font-weight:700">' + s[0] + '</span>'];
+    }), 'Nenhum.') + (x.length > 150 ? nota('Mostrando os 150 mais recentes de ' + nf(x.length) + '. A planilha traz todos.') : ''); };
+    var c = function (id, t, sub, cls, txt) { return n[id] ? cartao('b' + id, t, nf(n[id]), sub, cls, nota(txt) + tb(l.filter(function (o) { return o.b.t === id; }))) : ''; };
+    return '<div style="margin-top:12px"><button class="btn btn-primary btn-sm" onclick="GIA_AVISOS.planilha()">Baixar planilha</button></div>' + kpis([
+      c('peg', 'Marcou que pegou', 'apertou Peguei ou Levei', 'ok', 'Quem buscou apertou o botão. Pacote colocado depois da rota finalizada, em Atribuição de entrega, pode não aparecer como confirmado no SPX.'),
+      c('spx', 'Confirmado no SPX', 'apareceu na rota certa', 'ok', 'O SPX mostrou o pacote conferido na rota certa.'),
+      c('nao', 'Não marcou', 'recebeu o aviso e a rota fechou', 'bad', 'O aviso chegou na mesa e ninguém marcou que pegou. Pode ter buscado e esquecido de apertar o botão: confirme com a pessoa.'),
+      c('semav', 'O aviso não chegou', 'página fechada ou OPS fora da mesa', 'warn', 'A mesa da rota certa não recebeu o aviso, então não dá para cobrar de ninguém.'),
+      c('esp', 'Rota ainda aberta', 'busca depois de finalizar', '', 'A rota certa ainda não fechou.'),
+      c('sem', 'Sem rota certa', 'não há para onde levar', '', 'O pacote não está no romaneio lido.')
+    ]) + caixa('Por pessoa', tab(['Quem', 'Avisos', 'Marcou que pegou', 'Confirmado no SPX', 'Não marcou'], quemBusca(l).filter(function (p) { return p.av || p.spx || p.peg || p.nao; }).map(function (p) { return ['<b>' + esc(Object.keys(p.mesas).join(', ') || 'Mesa não informada') + '</b><br><small>' + quem(p.ops, p.nome) + '</small>', nf(p.av), nf(p.peg), nf(p.spx), nf(p.nao)]; }), 'Nenhum aviso chegou nas mesas neste dia.'), 'Cada pacote conta para uma pessoa só: quem marcou que pegou ou, sem marca, quem estava com a rota certa.')
+      + caixa('BR por BR', tb(l));
   }
   function junta(l, D) { var t = { dias: l.length }; l.forEach(function (d) { Object.keys(D[d]).forEach(function (k) { t[k] = (t[k] || 0) + D[d][k]; }); }); return t; }
   function telaAntes() {
@@ -153,7 +196,7 @@
 
   global.GIA_AVISOS = {
     tela: function (qual, dia) { GIA_VIZ.registra('avc', function (id) { var c = S.cart[id]; return c ? { t: c.t, v: c.v, sub: c.sub, corpo: c.corpo } : null; }); return qual === 'antes' ? telaAntes() : qual === 'pessoas' ? telaPessoas(dia) : telaDia(dia); },
-    le: le, soma: soma, lista: lista, state: S
+    planilha: planilha, le: le, soma: soma, lista: lista, state: S
   };
   /* saiu da tela: para de ouvir o banco */
   setInterval(function () { if (!S.dia) return; var v = document.getElementById('view-auditoria'), a = global.GIA_AUD; if (!v || !v.classList.contains('active') || !a || !/^avc/.test(a.state.sub)) larga(); }, 15000);
