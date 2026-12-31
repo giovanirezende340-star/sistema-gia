@@ -766,10 +766,13 @@
     var ref = db.ref('giaLive/bipEvents/' + day), fn = function (sn) { S.bip = sn.val() || {}; };
     ref.on('value', fn, function () { S.bip = null; }); S.bipOff = function () { ref.off('value', fn); };
   }
+  /* dois PCs lendo o mesmo romaneio: o que acabou de ligar começa a conferir do zero, e a leitura mais nova apagava os bipes já provados (30/12/2026: 914 virou 0).
+   * Vale quem já conferiu mais BRs; empate, a mais nova. Romaneio diferente, a mais nova, como sempre foi */
+  function bkVence(x, b) { var p = x.rom, q = b.rom, t = Date.parse(x.at || 0) > Date.parse(b.at || 0); return p && q && p.n === q.n && p.conf != null && q.conf != null && p.conf !== q.conf ? p.conf > q.conf : t; }
   function bindBk(day) {
     var db = fbdb(); if (!db || !canSee() || S.bkDay === day) return; S.bkDay = day; S.bk = null; S.bkLista = null; S.bkHoje = null;
     if (S.bkOff) { try { S.bkOff(); } catch (_) {} }
-    var ref = db.ref('giaFm/lmBacklog/' + day), fn = function (sn) { var o = sn.val() || {}, b = null; S.bkLista = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x && x.semLog && x.naVolta != null; }).sort(function (a, c) { return Date.parse(c.at || 0) - Date.parse(a.at || 0); })[0] || null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && (x.bipados != null) && (!b || Date.parse(x.at || 0) > Date.parse(b.at || 0))) b = x; }); S.bk = b;
+    var ref = db.ref('giaFm/lmBacklog/' + day), fn = function (sn) { var o = sn.val() || {}, b = null; S.bkLista = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x && x.semLog && x.naVolta != null; }).sort(function (a, c) { return Date.parse(c.at || 0) - Date.parse(a.at || 0); })[0] || null; Object.keys(o).forEach(function (k) { var x = o[k]; if (x && (x.bipados != null) && (!b || bkVence(x, b))) b = x; }); S.bk = b;
       /* o que falta sair (BRs no hub em rotas pendentes) é piso: sem leitura hoje, fica a última. Os bipes são movimento do dia e zeram. */
       var temN = function (x) { return x.naVolta != null; }; S.bkHoje = maisNova(o, temN);
       if (S.bkHoje) S.bkAntes = null;
