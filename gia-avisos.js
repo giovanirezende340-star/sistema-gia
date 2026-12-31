@@ -135,7 +135,7 @@
   function busca(o) {
     var r = o.r, g = r.peguei && /^(.*?)\s*\(\s*(?:ops)?\s*(\d+)\s*\)\s*$/i.exec(String(r.peguei.by || '')), a = r.avisado || {}, b = { mesa: '', ops: '', nome: '', at: 0 };
     b.t = o.t === 'ok' ? 'spx' : r.peguei || r.salvamento ? 'peg' : !o.certa ? 'sem' : o.t === 'aberto' ? 'esp' : r.avisado ? 'nao' : 'semav';
-    if (r.peguei) { b.at = Number(r.peguei.at) || 0; b.mesa = g ? g[1] : String(r.peguei.by || ''); b.ops = g ? g[2] : ''; b.nome = b.ops && b.ops === dig(a.ops) ? a.nome || '' : ''; }
+    if (r.peguei) { b.at = Number(r.peguei.at) || 0; b.mesa = g ? g[1] : String(r.peguei.by || ''); b.ops = g ? g[2] : ''; b.nome = b.ops && b.ops === dig(a.ops) ? a.nome || '' : ''; if (!g) { b.nome = b.mesa; b.mesa = 'Marcado pelo G.ia'; } }
     else if (r.salvamento) { b.at = Number(r.salvamento.at) || 0; b.mesa = 'Salvamento'; }
     else { b.mesa = a.mesa || ''; b.ops = o.ops; b.nome = o.nome; }
     return b;

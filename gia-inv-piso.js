@@ -706,7 +706,7 @@ if (typeof window !== 'undefined') window.GIA_INV_ROM = function () { try { retu
     var vz = '<p style="color:var(--text-muted);font-size:12px">Nenhum insucesso lido hoje.</p>';
     var P = S.pend, pm = P && P.mot || {};
     aaVivo();
-    return autoAdd() + '<div class="ip-g">' + C.naoRecebido() + C.endereco() + C.insucesso() + '</div>' + graficos([grafico('De onde vem o insucesso', r, function () { return maior(gr).length ? V().donut(maior(gr).map(function (k) { return { l: k === 'Conferir' ? 'Conferir (regra a definir)' : k, v: gr[k], c: GCOR[k] }; }), 'voltaram') : vz; }),
+    return (global.GIA_INC && GIA_INC.levar ? GIA_INC.levar() : '') + autoAdd() + '<div class="ip-g">' + C.naoRecebido() + C.endereco() + C.insucesso() + '</div>' + graficos([grafico('De onde vem o insucesso', r, function () { return maior(gr).length ? V().donut(maior(gr).map(function (k) { return { l: k === 'Conferir' ? 'Conferir (regra a definir)' : k, v: gr[k], c: GCOR[k] }; }), 'voltaram') : vz; }),
       grafico('Motivo dos que não foram recebidos', P, function () { return maior(pm).length ? barras(maior(pm).slice(0, 10).map(function (k) { var x = motivo(k); return [x[0], pm[k], GCOR[x[1]], x[1]]; })) : '<p style="color:var(--text-muted);font-size:12px">Nenhum.</p>'; }),
       grafico('Motivo do insucesso hoje', r, function () { return maior(m).length ? barras(maior(m).map(function (k) { var x = motivo(k); return [x[0], m[k], GCOR[x[1]], x[1]]; })) : vz; })]) + nota((r ? 'Lido ' + quando(r.at) + '. ' : '') + 'O G.ia só informa. Quem tira a restrição ou abre a tratativa é a pessoa, no SPX.');
   }
