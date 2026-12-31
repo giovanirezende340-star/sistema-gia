@@ -95,7 +95,7 @@
     var xc = mg && mg.xpt.length ? tenta(G.xptConta, null) : null;
     if (xc && (xc.saiuHoje || xc.emTo)) E.push({ id: 'xpt', t: 'XPT', n: nf(xc.saiuHoje), u: 'pacotes saíram', st: !xc.emTo ? 'fim' : xc.saiuHoje ? 'and' : 'nao', ini: min(xc.saiu.map(function (t) { return t.f; })), fim: xc.emTo ? 0 : max(xc.saiu.map(function (t) { return t.f; })), d: xc.emTo ? nf(xc.emTo) + ' em TO, ainda no piso' : 'Nenhuma TO aberta no piso', v: 'view-xpt' });
     /* 6. inventário: o que o robô pôs na lista */
-    var I = R() && tenta(R().analisa, null); if (I) { var p1 = 0, p2 = 0; I.l.forEach(function (t) { if (t.id === 'noshow') return; var p = R().tarefa(t.id).p; if (p === 1) p1 += t.br.length; else if (p === 2) p2 += t.br.length; }); E.push({ id: 'inv', t: 'Inventário', n: nf(p1), u: 'BRs ainda podem sair', st: seg(I.at) < varreduraDevida().at ? 'sem' : p1 + p2 ? 'and' : 'fim', hora: 'Varredura ' + qd(seg(I.at)), d: nf(p2) + ' BRs para tratar', v: 'robo' }); }
+    var I = R() && tenta(R().analisa, null); if (I) { var p1 = 0, p2 = 0; I.l.forEach(function (t) { if (t.id === 'noshow') return; var p = R().tarefa(t.id).p; if (p === 1) p1 += t.br.length; else if (p === 2) p2 += t.br.length; }); E.push({ id: 'inv', t: 'Inventário', n: nf(p1), u: 'BRs ainda podem sair', st: seg(I.at) < varreduraDevida().at ? 'sem' : p1 + p2 ? 'and' : 'fim', hora: 'Varredura ' + qd(seg(I.at)), d: nf(p2) + ' BRs do piso para tratar', v: 'robo' }); }
     /* extensão parada: o que ela lê não pode aparecer como andando */
     var hl = G && tenta(G.health, null); if (hl && hl.parado) E.forEach(function (e) { if (/^(car|rec|xpt|mob)$/.test(e.id) && e.st !== 'fim') e.st = 'sem'; });
     /* começo e fim do dia */

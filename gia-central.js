@@ -1405,4 +1405,4 @@
 /* liberação única dos computadores das mesas */
 (function(){ try { var s=document.createElement('script'); s.src='gia-pcs.js?v=2'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
 /* robô analista do Inventário: tarefas e diferenças; planilhas */
-(function(){ try { ['gia-robo.js?v=2','gia-robo-dia.js?v=2','gia-robo-planilha.js?v=1'].forEach(function(u){ var s=document.createElement('script'); s.src=u; s.async=false; s.onerror=function(){}; document.head.appendChild(s); }); } catch(e){} })();
+(function(){ try { ['gia-robo.js?v=3','gia-robo-dia.js?v=3','gia-robo-planilha.js?v=1'].forEach(function(u){ var s=document.createElement('script'); s.src=u; s.async=false; s.onerror=function(){}; document.head.appendChild(s); }); } catch(e){} })();
