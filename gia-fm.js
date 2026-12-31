@@ -1953,27 +1953,27 @@
   /* ================= 7) EXTENSÃO + INSTRUÇÕES ================= */
   function extRender() {
     const root = $('fm-ext-root'); if (!root) return; injectCss();
-    const c = cfg(), e = { ...c, ...(st.ext || {}) }, manager = isManager();
+    const c = cfg(), e = { ...c, ...(st.ext || {}) }, manager = isManager(), dono = String((user() || {}).role || '').toUpperCase() === 'ADMIN', linkOk = /^https:\/\//i.test(String(e.extLink || '').trim());      // o link vale para todos os PCs: só o administrador muda (a regra do banco também recusa os outros)
     const analyst = `<ol><li>Baixe a extensão pelo link desta tela, extraia o ZIP e, em <code>chrome://extensions</code>, ative o modo desenvolvedor e use <b>Carregar sem compactação</b>.</li>
       <li>Para atualizar, copie os arquivos novos por cima da mesma pasta e clique em <b>Recarregar</b>. Não remova (remover cria um aparelho novo).</li>
       <li>Entre no SPX e deixe aberta a guia de <b>Recebimento</b>. A extensão só lê, não altera nada.</li><li>Acompanhe o FM ao vivo, bipe os BRs e trate as divergências do seu hub.</li></ol>`;
     const mgr = `<ol><li>Acompanhe o recebimento e as cargas em tempo real, por hub ou no <b>Consolidado</b>.</li><li>Use o resumo por onda e os gargalos/divergências para cobrar o hub.</li>
       <li>Ao final do dia, abra <b>Reporte Diário</b>, revise o texto e clique em <b>Enviar Reporte</b>.</li><li>Em Usuários &amp; Acessos, aprove pedidos e confira a função e os módulos de cada pessoa.</li></ol>`;
     root.innerHTML = `<div class="panel-box"><div class="panel-title"><span>Extensão G.ia Monitor</span><span class="fm-chip on">v${esc(e.extVersion || '—')}</span></div>
-      <div class="fm-row">${e.extLink ? `<a class="btn btn-primary" target="_blank" rel="noopener" href="${esc(e.extLink)}">Baixar extensão</a>` : '<span style="color:var(--text-muted)">O administrador ainda não informou o link de download.</span>'}</div>
+      <div class="fm-row">${linkOk ? `<a class="btn btn-primary" target="_blank" rel="noopener" href="${esc(e.extLink)}">Baixar extensão</a>` : '<span style="color:var(--text-muted)">O administrador ainda não informou o link de download.</span>'}</div>
       ${e.extNotes ? `<div class="fm-pre">${esc(e.extNotes)}</div>` : ''}
       <div class="fm-grid2" style="margin-top:14px"><div class="panel-box"><div class="panel-title"><span>Instruções — Analista</span></div>${analyst}</div>
       ${manager ? `<div class="panel-box"><div class="panel-title"><span>Instruções — Gestor</span></div>${mgr}</div>` : ''}</div></div>
-      ${manager ? `<div class="panel-box"><div class="panel-title"><span>Configurar extensão (gestor/admin)</span></div>
+      ${dono ? `<div class="panel-box"><div class="panel-title"><span>Configurar extensão (administrador)</span></div>
         <div class="fm-row"><input id="fm-ex-ver" class="form-control" placeholder="Versão (ex.: 1.5.4)" value="${esc(e.extVersion)}"><input id="fm-ex-link" class="form-control" style="min-width:320px" placeholder="Link de download" value="${esc(e.extLink)}"></div>
         <textarea id="fm-ex-notes" class="form-control" rows="2" placeholder="Notas da versão">${esc(e.extNotes)}</textarea>
         <label style="font-size:12px;color:var(--text-muted)">URLs/guias do SPX para abrir ao iniciar o monitoramento (uma por linha)</label>
         <textarea id="fm-ex-urls" class="form-control" rows="3" placeholder="https://spx.shopee.com.br/#/generalReceiveTaskMgt">${esc(e.extUrls)}</textarea>
         <div class="fm-row"><button class="btn btn-primary" id="fm-ex-save">Salvar (para todos)</button><button class="btn btn-secondary" id="fm-ex-send">Enviar URLs à extensão</button><button class="btn btn-secondary" id="fm-ex-notify">Avisar analistas (WhatsApp)</button><span id="fm-ex-msg" class="fm-msg"></span></div>
         <div id="fm-ex-list"></div></div>` : ''}`;
-    if (!manager) return;
+    if (!dono) return;
     const val = () => ({ extVersion: $('fm-ex-ver').value.trim(), extLink: $('fm-ex-link').value.trim(), extNotes: $('fm-ex-notes').value, extUrls: $('fm-ex-urls').value });
-    $('fm-ex-save').onclick = async () => { const v = val(); saveCfg(v); try { await fbSet('giaAccess/ext', { ...v, updatedAt: nowIso() }); } catch (_) {} safeLog('EXT_CONFIG', '-', `Extensão v${v.extVersion} configurada`); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = 'Salvo'; };
+    $('fm-ex-save').onclick = async () => { const v = val(), ms = $('fm-ex-msg'); if (v.extLink && !/^https:\/\//i.test(v.extLink)) { ms.className = 'fm-msg bad'; ms.textContent = 'O link precisa começar com https://. Nada foi salvo.'; return; } try { await fbSet('giaAccess/ext', { ...v, updatedAt: nowIso() }); } catch (_) { ms.className = 'fm-msg bad'; ms.textContent = 'O banco recusou ou a internet caiu. Nada foi salvo.'; return; } saveCfg(v); safeLog('EXT_CONFIG', '-', `Extensão v${v.extVersion} configurada`); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = 'Salvo'; };
     $('fm-ex-send').onclick = () => { const urls = $('fm-ex-urls').value.split('\n').map((x) => x.trim()).filter(Boolean); global.postMessage({ source: 'GIA_WEB_APP', type: 'FM_SET_URLS', urls }, global.location.origin); $('fm-ex-msg').className = 'fm-msg ok'; $('fm-ex-msg').textContent = `${urls.length} URL(s) enviada(s) à extensão`; };
     $('fm-ex-notify').onclick = async () => {
       const v = val(); let users = {}; try { users = (await fbGet('giaAccess/users')) || {}; } catch (_) {}

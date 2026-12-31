@@ -803,6 +803,7 @@
             <div class="legend-item"><span class="dot-c" style="background:var(--yellow-vol);"></span> Volumoso Original da Rota</div>
             <div class="legend-item"><span class="dot-c" style="background:var(--red-realoc);"></span> Volumoso Realocado (Transferido)</div>
           </div>
+          <p id="map-sem-pontos" role="status" style="display:none;font-size:15px;line-height:1.5;margin:0 0 12px;">Os pontos no mapa só aparecem no computador que carregou o romaneio. A localização dos clientes não vai para a nuvem.</p>
           <div id="map-container"></div>
           <div id="map-packages-list" style="margin-top:16px;"></div>
         </div>
@@ -2496,6 +2497,8 @@ function carregarMapaRota(cageCode) {
       Bairro: ${p.neighborhood || '-'}
     `);
   });
+
+  document.getElementById('map-sem-pontos').style.display = pkgs.length && !coords.length ? '' : 'none';
 
   if (coords.length > 1) {
     L.polyline(coords, { color: '#38bdf8', weight: 2.5, opacity: 0.65, dashArray: '6, 6' }).addTo(mapLayerGroup);
@@ -5851,6 +5854,6 @@ window.importarArquivoRomaneio = async function importarRomaneioResponsivo() {
 };
 
 </script>
-  <script src="gia-central.js?v=157"></script>
+  <script src="gia-central.js?v=158"></script>
 </body>
 </html>
