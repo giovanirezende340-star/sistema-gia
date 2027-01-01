@@ -16,7 +16,8 @@ Aqui cada agente tem uma função, e as decisões ficam registradas. Quem chega 
 | `gia-analista-frota` | Carretas: pátio, ETA, lacre, ocupação, pontualidade |
 | `gia-qa-dados` | Confere números contra as regras e contra o SPX; procura erro e caso extremo |
 | `gia-software` | Código do site e da extensão, Firebase, versões `?v=` |
-| `gia-seguranca` | Chaves, regras do Firebase, dado pessoal, privacidade |
+| `gia-seguranca` | Chaves, regras do Firebase, dado pessoal, privacidade; revisa cada mudança antes de subir |
+| `gia-revisor-regras` | Testa regra nova no emulador contra os fluxos de hoje (mesa, extensão, painéis) antes de o Giovani colar |
 | `gia-visual` | Tela escura, leitura rápida, nada some da tela sem perguntar |
 
 ## Como trabalham juntos
@@ -33,6 +34,7 @@ Aqui cada agente tem uma função, e as decisões ficam registradas. Quem chega 
 - 23/12/2026 — OFF não sai no domingo (nem AM nem PM). XPT e OFF nunca se misturam.
 - 23/12/2026 — Hora de corte do OFF = início do PM, cerca de 6h00–6h30 (usar o início real do PM).
 - 23/12/2026 — Motor de conferência (`gia-conferencia.js`) implantado, só leitura.
+- 01/01/2027 — Segurança por camadas, etapa 1 aprovada pelo Giovani: só registro e aviso (`gia-seguranca.js`), sem afetar as notificações das mesas. Bloqueio só na etapa 3, no que ele escolher.
 
 ## Pendências (precisam do Giovani)
 - Código da extensão no repositório (ou pasta `extensao/`) para implantar a conferência horária e a saúde da extensão.
