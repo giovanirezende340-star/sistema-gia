@@ -1412,6 +1412,6 @@
 /* liberação única dos computadores das mesas */
 (function(){ try { var s=document.createElement('script'); s.src='gia-pcs.js?v=2'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
 /* segurança, etapa 1: só registra e avisa (Configurações / Segurança, só o administrador) */
-(function(){ try { var s=document.createElement('script'); s.src='gia-seguranca.js?v=1'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
+(function(){ try { var s=document.createElement('script'); s.src='gia-seguranca.js?v=2'; s.async=false; s.onerror=function(){}; document.head.appendChild(s); } catch(e){} })();
 /* robô analista do Inventário: tarefas e diferenças; planilhas */
 (function(){ try { ['gia-robo.js?v=5','gia-robo-dia.js?v=3','gia-robo-mente.js?v=3','gia-robo-planilha.js?v=1'].forEach(function(u){ var s=document.createElement('script'); s.src=u; s.async=false; s.onerror=function(){}; document.head.appendChild(s); }); } catch(e){} })();

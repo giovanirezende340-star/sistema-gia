@@ -10,7 +10,7 @@
  * Nada aqui chama login: só grava quando o Firebase já tem uma conta (a página cuida do login, como sempre).
  *
  * Bots (regras fixas; os números estão em LIMITES e só mudam com o APROVADO do Giovani):
- *   coordenador  = a tela Configurações / Segurança: junta os avisos, do mais grave ao mais leve, com a fonte; mostra as marcações e sugere ajuste
+ *   coordenador  = a tela Configurações / Segurança (lê sozinho de hora em hora no G.ia do administrador, com o número de avisos no botão): junta os avisos, do mais grave ao mais leve, com a fonte; mostra as marcações e sugere ajuste
  *   entradas     = senhas erradas seguidas, muitos aparelhos no mesmo dia, aparelho novo
  *   exportação   = arquivo grande, muitas exportações no dia
  *   permissões   = cadastro novo, perfil/ativo/módulos/liberaPc mudados, administrador novo, PC liberado ou tirado, link da extensão trocado
@@ -19,7 +19,7 @@
   'use strict';
   if (global.GIA_SEG) return;
   const doc = global.document, VIEW = 'view-seguranca', TZ = 'America/Campo_Grande', $ = (id) => doc.getElementById(id);
-  const LIMITES = { errosSeguidos: 5, errosJanelaMin: 15, aparelhosDia: 3, linhasGrande: 5000, exportsDia: 10, extParadoMin: 20, diasLidos: 7, falsoParaAjuste: 5 };
+  const LIMITES = { errosSeguidos: 5, errosJanelaMin: 15, aparelhosDia: 3, linhasGrande: 5000, exportsDia: 10, extParadoMin: 20, diasLidos: 7, falsoParaAjuste: 5, leituraMin: 60 };
   const NOME_REGRA = { erros: 'senhas erradas seguidas', aparelhos: 'muitos aparelhos no mesmo dia', novoAp: 'aparelho novo', grande: 'arquivo grande', muitos: 'muitas exportações no dia',
     perm: 'mudança de permissão', admin: 'administrador novo', pc: 'PC liberado ou tirado', link: 'link da extensão trocado', extVer: 'extensão em outra versão', extParado: 'extensão sem gravar' };
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
@@ -164,7 +164,7 @@
   }
 
   /* ---------- coordenador: a tela ---------- */
-  const S = { av: [], marcas: {}, lendo: false, msg: '', primeira: false };
+  const S = { av: [], marcas: {}, lendo: false, msg: '', primeira: false, lido: 0 };
   async function olhar() {
     const d = banco(); if (!d || !admin() || S.lendo) return; S.lendo = true; S.msg = 'Lendo…'; desenha();
     const dias = diasAtras(LIMITES.diasLidos), porDia = async (tipo) => { const o = {}; await Promise.all(dias.map(async (x) => { o[x] = await ler(d, 'giaSeg/' + tipo + '/' + x); })); return o; };
@@ -175,8 +175,16 @@
       .sort((a, b) => GRAV[a.g] - GRAV[b.g] || (b.at || 0) - (a.at || 0));
     S.marcas = marcas || {}; S.primeira = P.primeira; S.lendo = false;
     S.msg = semSeg ? 'O banco ainda não deixa ler giaSeg: cole a regra do giaSeg no console para os registros começarem. Permissões e extensão já são vigiados.' : `Lido às ${hora(Date.now())}, últimos ${LIMITES.diasLidos} dias.`;
-    desenha();
+    S.lido = Date.now(); desenha(); selo();
   }
+  /* número no botão Segurança: avisos ainda não marcados como certo ou alarme falso */
+  function selo() {
+    const b = doc.querySelector('[data-seg-nav]'); if (!b) return;
+    const n = S.av.filter((a) => !(S.marcas[a.id] || {}).v).length, t = n ? `Segurança (${n})` : 'Segurança';
+    if (b.textContent !== t) b.textContent = t;
+  }
+  /* leitura sozinha de hora em hora (decisão do Giovani, 01/01/2027), só no G.ia aberto do administrador; a primeira logo depois de entrar */
+  function deHora() { if (admin() && banco() && !S.lendo && Date.now() - (S.lido || 0) >= LIMITES.leituraMin * 60000) olhar(); }
   function ajustes() {
     const c = {}; Object.keys(S.marcas).forEach((id) => { const m = S.marcas[id] || {}; if (!m.r) return; c[m.r] = c[m.r] || { certo: 0, falso: 0 }; if (m.v === 'falso') c[m.r].falso++; else if (m.v === 'certo') c[m.r].certo++; });
     return Object.keys(c).filter((r) => c[r].falso >= LIMITES.falsoParaAjuste && c[r].falso / (c[r].falso + c[r].certo) >= 0.6)
@@ -199,7 +207,7 @@
   function marcar(id, r, val) {
     const d = banco(); if (!d || !admin()) return;
     const m = { v: val === 'falso' ? 'falso' : 'certo', r: corta(r, 20), at: TS(), por: corta(quem().nome || quem().k, 60) };
-    d.ref('giaSeg/marcas/' + chaveOk(id)).set(m).then(() => { S.marcas[id] = m; desenha(); }).catch(() => { S.msg = 'O banco não aceitou a marcação. Confira a regra do giaSeg.'; desenha(); });
+    d.ref('giaSeg/marcas/' + chaveOk(id)).set(m).then(() => { S.marcas[id] = m; desenha(); selo(); }).catch(() => { S.msg = 'O banco não aceitou a marcação. Confira a regra do giaSeg.'; desenha(); });
   }
 
   /* ---------- botão em Configurações, ao lado de "PCs das mesas" (só o administrador vê) ---------- */
@@ -213,7 +221,7 @@
       Object.keys(antes).forEach((k) => { w[k] = antes[k]; }); w.__seg = true; global.openView = w;
     }
   }
-  function volta() { try { ganchos(); entrada(); olhaErro(); coloca(); } catch (_) {} }
+  function volta() { try { ganchos(); entrada(); olhaErro(); coloca(); deHora(); } catch (_) {} }
   global.GIA_SEG = { LIMITES, registra: grava, vigias: { entradas: vigiaEntradas, export: vigiaExport, permissoes: vigiaPermissoes, extensao: vigiaExtensao }, olhar };
   volta(); setInterval(volta, 3000);
 })(window);
