@@ -160,16 +160,22 @@
    * Romaneio: quem envia e quem recebe. Aqui é só a tela; quem protege de verdade são as regras do Firebase.
    * Fora do ADMIN, vale só para login da nuvem (OPS próprio) e dos hubs de Campo Grande: EXTERNO, curso, conta técnica e mesa ficam de fora. */
   const ROM_PERFIS = ['ADMIN', 'ANALISTA', 'LIDER', 'GESTOR'];
+  /* Quem SOBE o romaneio (regra do Giovani, 01/01/2027): analista de inventário, gestor e administrador, porque quem sobe responde pelo arquivo.
+   * Líder, Parcel, auxiliar de inventário e analista de FM continuam recebendo e vendo, mas não sobem. Cadastro antigo de analista, sem função, continua subindo.
+   * A regra do Firebase em giaLive/romaneio faz a mesma conta. */
+  const NAO_SOBE = ['ANALISTA_FM', 'PARCEL', 'AUX_INV'];
+  const sobe = (u, r) => r === 'ADMIN' || r === 'GESTOR' || (r === 'ANALISTA' && !NAO_SOBE.includes(String((u.acesso || {}).funcao || '').toUpperCase()));
   const hubCG = (nome) => ['lmhubmscampogrande', 'fmhubmscampogrande02'].includes(String(nome || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''));
   const romPode = (envia) => {
     if (isMesaMode || !currentUser) return false;
     const r = String(currentUser.role || '').toUpperCase();
     if (!ROM_PERFIS.includes(r)) return false;
+    if (envia && !sobe(currentUser, r)) return false;
     return r === 'ADMIN' || Boolean(currentUser.cloud && (hubCG(currentUser.hubName) || (!envia && r === 'GESTOR' && currentUser.hubScope === 'ALL')));
   };
   /* login de outro hub (perfil EXTERNO ou cadastro fora de Campo Grande): nada do que ele carrega pode gravar nos dados de Campo Grande */
   const outroHub = () => { const r = String(currentUser?.role || '').toUpperCase(); return r === 'EXTERNO' || Boolean(currentUser?.cloud && r !== 'ADMIN' && !hubCG(currentUser.hubName)); };
-  const porQueNaoEnvia = () => (outroHub() ? T('Este arquivo ficou só neste PC. O seu login é de outro hub, e daqui só se envia o romaneio de Campo Grande.') + (currentUser?.hubName ? ` (${currentUser.hubName})` : '') : T('Seu perfil não envia romaneio. Peça a alguém do hub de Campo Grande.'));
+  const porQueNaoEnvia = () => (outroHub() ? T('Este arquivo ficou só neste PC. O seu login é de outro hub, e daqui só se envia o romaneio de Campo Grande.') + (currentUser?.hubName ? ` (${currentUser.hubName})` : '') : T('Seu perfil não envia romaneio. Quem sobe é o analista de inventário, o gestor ou o administrador.'));
   const podeEnviar = () => romPode(true);
   const podeReceber = () => romPode(false);
   const activeView = () => [...document.querySelectorAll('.view-section.active')].pop()?.id || '';          // a de dentro: uma tela pode estar encaixada em um módulo
